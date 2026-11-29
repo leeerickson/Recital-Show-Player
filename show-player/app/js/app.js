@@ -80,7 +80,8 @@
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
-    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null
+    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null,
+    geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
   };
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
   // "Use recommended" leaves them alone, because they're set for the room.
@@ -90,7 +91,7 @@
   const ROOM_KEYS = ['masterDb', 'balance', 'trimL', 'trimR'];
   const newShow = () => ({ id: uid(), name: 'Recital', tracks: [], filler: [], fillerOpts: { loop: true, shuffle: false, levelDb: -6 }, hotCues: Array(8).fill(null) });
   const S = {
-    settings: { ...DEFAULTS }, show: newShow(), filePath: null, dirty: false, selectedId: null,
+    settings: { ...DEFAULTS, geq: Array(32).fill(0) }, show: newShow(), filePath: null, dirty: false, selectedId: null,
     live: { state: 'idle', currentId: null, standbyId: null, nextId: null, played: new Set(), lastId: null, cueFrom: null, failed: null, lastCue: null, lastPos: 0, busy: false, fadingOut: false, xfade: null, endsAt: 0 },
     phones: { message: '', intermissionEnds: 0 }
   };
@@ -1637,6 +1638,7 @@
     sl('sBal', 'balance', 'sBalTxt', v => v === 0 ? 'centre' : v < 0 ? `${Math.round(-v * 100)}% left` : `${Math.round(v * 100)}% right`);
     nm('sTrimL', 'trimL', -12, 12, ' dB'); nm('sTrimR', 'trimR', -12, 12, ' dB');
     ck('sEqOn', 'eqOn'); ck('sHpf', 'hpf');
+    renderGeqSettings();
     $('sEq').replaceChildren(...E.EQ_BANDS.map((b, i) => {
       const val = h('span', null, `${S.settings.eq[i] > 0 ? '+' : ''}${S.settings.eq[i]} dB`);
       const inp = h('input', { type: 'range', min: -12, max: 12, step: 0.5, value: S.settings.eq[i], 'aria-label': `EQ ${b.f} Hz` });
@@ -1891,6 +1893,8 @@
     add(E.ctx.state === 'running' ? 'ok' : 'bad', E.ctx.state === 'running' ? 'Audio engine is running' : `Audio engine is ${E.ctx.state}`, `${E.ctx.sampleRate} Hz, about ${Math.round((E.ctx.baseLatency + (E.ctx.outputLatency || 0)) * 1000)} ms output delay`);
     add(S.settings.limiterOn ? 'ok' : 'warn', S.settings.limiterOn ? `Safety limiter on (ceiling ${S.settings.ceiling} dBFS)` : 'Safety limiter is off', S.settings.limiterOn ? '' : 'Turn it on in Settings so a loud file can\'t blast the room.');
     add(S.settings.normalize ? 'ok' : 'warn', S.settings.normalize ? `Song volumes evened out to ${S.settings.targetLufs} LUFS` : 'Volume evening-out is off');
+    if (S.settings.geqOn) { const m = geqMarkText(); add('ok', `32-band room EQ is on${m.text ? `: ${m.text}` : ''}`, S.settings.geqCal ? `${S.settings.geqCal.seats} seat${S.settings.geqCal.seats === 1 ? '' : 's'} measured with ${S.settings.geqCal.mic || 'the microphone'}.` : ''); }
+    else add('ok', 'The 32-band room EQ is off', 'Optional: Room calibration in Test & calibrate flattens the speakers in this room.', { label: 'Room calibration', fn: () => { $('dlgPreflight').close(); openTest(); } });
     // Files
     group('Show playlist');
     const all = S.show.tracks;
@@ -2163,6 +2167,191 @@
     return { verdict, level, rows };
   }
 
+  /* ---------- 32-band EQ (room) ---------- */
+  const GEQ_N = 32;
+  const geqGains = () => { const g = S.settings.geq; return Array.isArray(g) && g.length === GEQ_N ? g : (S.settings.geq = Array(GEQ_N).fill(0)); };
+  const hzLabel = f => f < 100 ? String(Math.round(f)) : f < 1000 ? String(Math.round(f / 10) * 10) : f < 10000 ? (Math.round(f / 100) / 10) + 'k' : Math.round(f / 1000) + 'k';
+  function geqMarkText() {
+    const c = S.settings.geqCal;
+    if (!c) return { text: S.settings.geqOn && geqGains().some(v => v) ? 'Set by hand' : '', cls: '' };
+    const when = new Date(c.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return S.settings.geqFlat ? { text: `FLAT ✓ Room-calibrated ${when} · within ±${c.afterDev} dB`, cls: 'flat' } : { text: `Room-calibrated ${when}, then changed by hand`, cls: 'edited' };
+  }
+  function renderGeqMark() { const m = geqMarkText(), el = $('gqMark'); if (!el) return; el.textContent = m.text; el.className = 'geq-mark ' + m.cls; }
+  function renderGeqSettings() {
+    const g = geqGains();
+    $('sGeqOn').checked = !!S.settings.geqOn;
+    $('sGeqOn').onchange = safe(() => { S.settings.geqOn = $('sGeqOn').checked; applySettings(); saveSettings(); renderGeqSettings(); });
+    $('sGeq').classList.toggle('off', !S.settings.geqOn);
+    $('sGeq').replaceChildren(...E.GEQ_FREQS.map((f, i) => {
+      const val = h('b', null, `${g[i] > 0 ? '+' : ''}${g[i]}`);
+      const r = h('input', { type: 'range', min: -12, max: 12, step: 0.5, value: g[i], title: `${hzLabel(f)} Hz`, 'aria-label': `${hzLabel(f)} Hz` });
+      r.oninput = safe(() => {
+        geqGains()[i] = +r.value; val.textContent = `${+r.value > 0 ? '+' : ''}${+r.value}`;
+        if (S.settings.geqFlat) S.settings.geqFlat = false; // changed by hand: no longer the calibrated flat curve
+        if (!S.settings.geqOn) { S.settings.geqOn = true; $('sGeqOn').checked = true; $('sGeq').classList.remove('off'); }
+        applySettings(); renderGeqMark(); drawGeqCurve($('sGeqCurve'));
+      });
+      r.onchange = safe(() => saveSettings());
+      return h('label', null, val, r, hzLabel(f));
+    }));
+    renderGeqMark(); drawGeqCurve($('sGeqCurve'));
+  }
+  on('sGeqZero', 'click', () => { S.settings.geq = Array(GEQ_N).fill(0); S.settings.geqCal = null; S.settings.geqFlat = false; applySettings(); saveSettings(); renderGeqSettings(); toast('32-band EQ reset to flat (0 dB).'); });
+  on('sGeqCal', 'click', () => { $('dlgSettings').close(); openTest(); setTimeout(() => $('rcBox').scrollIntoView({ block: 'center' }), 50); });
+  // Draws curves on a log-frequency grid, 20 Hz to 20 kHz, ±15 dB.
+  const CURVE_F = Array.from({ length: 240 }, (_, i) => 20 * Math.pow(1000, i / 239));
+  function drawCurves(c, series) {
+    if (!c) return;
+    const g = c.getContext('2d'), W = c.width, H = c.height, col = n => themeCss.getPropertyValue(n).trim() || '#888';
+    const X = f => (Math.log10(f / 20) / 3) * (W - 40) + 30, Y = db => H / 2 - clamp(db, -15, 15) / 15 * (H / 2 - 12);
+    g.clearRect(0, 0, W, H);
+    g.font = '11px ui-monospace, monospace'; g.fillStyle = col('--muted'); g.strokeStyle = col('--line'); g.lineWidth = 1;
+    for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) { g.beginPath(); g.moveTo(X(f), 4); g.lineTo(X(f), H - 14); g.stroke(); g.fillText(hzLabel(f), X(f) - 8, H - 2); }
+    for (const d of [-12, -6, 0, 6, 12]) { g.globalAlpha = d ? 0.5 : 1; g.beginPath(); g.moveTo(30, Y(d)); g.lineTo(W - 10, Y(d)); g.stroke(); g.globalAlpha = 1; g.fillText((d > 0 ? '+' : '') + d, 2, Y(d) + 4); }
+    for (const sr of series) {
+      if (!sr || !sr.db) continue;
+      g.beginPath(); g.strokeStyle = col(sr.color); g.lineWidth = sr.width || 2; g.setLineDash(sr.dash || []);
+      let started = false;
+      sr.db.forEach((v, i) => { if (v == null || !isFinite(v)) { started = false; return; } const x = X(sr.f[i]), y = Y(v); started ? g.lineTo(x, y) : g.moveTo(x, y); started = true; });
+      g.stroke(); g.setLineDash([]);
+    }
+  }
+  function drawGeqCurve(c) {
+    const cal = S.settings.geqCal, F = E.GEQ_FREQS;
+    drawCurves(c, [
+      cal && cal.before ? { f: F, db: cal.before, color: '--warn', width: 1.5, dash: [4, 3] } : null,
+      { f: CURVE_F, db: S.settings.geqOn ? E.geqResponse(CURVE_F, geqGains()) : CURVE_F.map(() => 0), color: '--accent', width: 2.5 },
+      cal && cal.after && S.settings.geqFlat ? { f: F, db: cal.after, color: '--ok', width: 1.5 } : null
+    ]);
+  }
+
+  /* ---------- room calibration ----------
+     Plays pink noise and listens with the microphone. For each of the 32 bands it compares what the mic hears with
+     what is being sent to the speakers at that moment, so the result is only what the speakers and the room do.
+     One or more seats are averaged. Then it works out the 32-band EQ that evens it out: cuts up to 12 dB, boosts
+     only up to 6 dB, no boosting where the speakers simply can't go (below their bass or above their treble),
+     and narrow dips are smoothed over rather than chased. The answer is checked against a model of the EQ and
+     then measured again through the EQ, and the EQ is marked FLAT with how even the room now is. */
+  const rc = { seats: [], running: false, abort: false, lastOut: null, measureSec: 6, noiseSec: 1.5 };
+  const sleepAbort = ms => new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (Date.now() - t0 >= ms || rc.abort) { clearInterval(iv); res(); } }, 50); });
+  const toDb = p => 10 * Math.log10(p + 1e-20), toP = db => Math.pow(10, db / 10);
+  async function rcListen(sec, prog0, prog1) { // averages the mic and sent-signal band powers over a few seconds
+    const F = E.GEQ_FREQS, mic = Array(GEQ_N).fill(0), out = Array(GEQ_N).fill(0); let n = 0;
+    const t0 = Date.now(), ms = sec * 1000;
+    while (Date.now() - t0 < ms && !rc.abort) {
+      const b = E.micBands(F); if (b) { b.mic.forEach((v, i) => { mic[i] += toP(v); }); b.out.forEach((v, i) => { out[i] += toP(v); }); n++; }
+      $('rcBar').style.width = `${Math.round((prog0 + (prog1 - prog0) * (Date.now() - t0) / ms) * 100)}%`;
+      await sleepAbort(100);
+    }
+    return n ? { mic: mic.map(p => toDb(p / n)), out: out.map(p => toDb(p / n)) } : null;
+  }
+  async function rcOpenMic() {
+    try { await E.micStart($('rcMic').value); return true; }
+    catch (err) { $('rcMsg').textContent = `Couldn't open the microphone: ${err.message}`; return false; }
+  }
+  function rcBusy() {
+    if (S.live.state === 'playing' || S.live.state === 'paused' || fillerState.playing || songTest) { $('rcMsg').textContent = 'Stop the music first: the room has to be quiet except for the test noise.'; return true; }
+    return rc.running;
+  }
+  // One measurement: room noise first (so bands drowned by noise are left alone), then pink noise.
+  async function rcMeasureOnce({ viaGeq = false } = {}) {
+    $('rcMsg').textContent = 'Listening to the room\'s background noise…';
+    await sleepAbort(300);
+    const quiet = await rcListen(rc.noiseSec, 0, 0.15);
+    if (rc.abort || !quiet) return null;
+    $('rcMsg').textContent = viaGeq ? 'Checking the result through the EQ…' : 'Playing pink noise and listening…';
+    E.testStart('pink', 'both', S.settings.targetLufs, { viaGeq });
+    await sleepAbort(1000);
+    const loud = await rcListen(rc.measureSec, 0.2, 1);
+    E.testStop();
+    if (rc.abort || !loud) return null;
+    return { quiet, loud };
+  }
+  async function rcMeasureSeat() {
+    if (rcBusy()) return;
+    if (!(await rcOpenMic())) return;
+    rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcGo').disabled = true;
+    try {
+      const m = await rcMeasureOnce();
+      if (!m) { $('rcMsg').textContent = 'Stopped.'; return; }
+      // response = what the mic heard minus what was sent, per band; a band counts if the noise was 10 dB above the room
+      const resp = m.loud.mic.map((v, i) => v - m.loud.out[i]);
+      const ok = m.loud.mic.map((v, i) => v - m.quiet.mic[i] >= 10);
+      const okN = ok.filter(Boolean).length;
+      if (okN < 12) { $('rcMsg').textContent = `The microphone barely heard the noise (only ${okN} of 32 bands were clearly above the room's background noise). Check that the right microphone is chosen and the speakers are on, turn the amplifier up a little, and try again.`; return; }
+      rc.seats.push({ resp, ok }); rc.lastOut = m.loud.out;
+      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel() });
+      const r = rcAnalyse();
+      drawCurves($('rcCurve'), [{ f: E.GEQ_FREQS, db: r.dev, color: '--warn', width: 2 }, { f: CURVE_F, db: E.geqResponse(CURVE_F, r.gains), color: '--accent', width: 2 }]);
+      $('rcMsg').textContent = `Seat ${rc.seats.length} measured: the room varies by ±${r.beforeDev} dB (${hzLabel(E.GEQ_FREQS[r.lo])} Hz – ${hzLabel(E.GEQ_FREQS[r.hi])} Hz, the speakers' range). Move the mic to another seat and measure again for a better average, or click Flatten the EQ. Leave the mic at this seat for the check afterwards.`;
+      $('rcGo').textContent = 'Measure another seat'; $('rcApply').hidden = false; $('rcReset').hidden = false;
+    } finally { rc.running = false; $('rcProg').hidden = true; $('rcGo').disabled = false; E.testStop(); }
+  }
+  // Averages the seats and works out the EQ.
+  function rcAnalyse() {
+    const F = E.GEQ_FREQS, n = rc.seats.length;
+    const ok = F.map((_, i) => rc.seats.filter(s => s.ok[i]).length >= Math.ceil(n / 2));
+    const avg = F.map((_, i) => { const v = rc.seats.filter(s => s.ok[i]).map(s => s.resp[i]); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
+    // light smoothing across neighbouring bands, so a narrow dip at one seat isn't chased
+    const sm = avg.map((v, i) => { if (v == null) return null; let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (avg[j] != null) { t += avg[j] * 0.25; w += 0.25; } return t / w; });
+    const mid = sm.filter((v, i) => v != null && ok[i] && F[i] >= 200 && F[i] <= 5000).sort((a, b) => a - b);
+    const ref = mid.length ? mid[Math.floor(mid.length / 2)] : 0;
+    const dev = sm.map(v => v == null ? null : v - ref);
+    // the speakers' range: below their lowest bass or above their highest treble, don't boost
+    let lo = 0, hi = GEQ_N - 1;
+    while (lo < GEQ_N - 1 && (dev[lo] == null || !ok[lo] || dev[lo] < -9)) lo++;
+    while (hi > 0 && (dev[hi] == null || !ok[hi] || dev[hi] < -9)) hi--;
+    const target = dev.map((d, i) => d == null || !ok[i] ? 0 : i < lo || i > hi ? clamp(-d, -12, 0) : clamp(-d, -12, 6));
+    // fit the 32 overlapping bands to the target with the EQ's own model (neighbouring bands add up)
+    let gains = target.slice();
+    for (let it = 0; it < 14; it++) { const m = E.geqResponse(F, gains); gains = gains.map((g, i) => clamp(g + 0.6 * (target[i] - m[i]), -12, 6)); }
+    gains = gains.map(g => Math.round(g * 2) / 2);
+    const spread = d => { const v = d.filter((x, i) => x != null && ok[i] && i >= lo && i <= hi).map(Math.abs); return v.length ? Math.round(Math.max(...v) * 10) / 10 : 0; };
+    return { dev, ok, lo, hi, ref, target, gains, beforeDev: spread(dev), spread };
+  }
+  async function rcApply() {
+    if (!rc.seats.length || rcBusy()) return;
+    if (!(await rcOpenMic())) return;
+    const r = rcAnalyse(), F = E.GEQ_FREQS;
+    S.settings.geq = r.gains; S.settings.geqOn = true; applySettings();
+    rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcApply').disabled = true; $('rcGo').disabled = true;
+    // the multiband compressor would change the noise's balance while checking, so it is bypassed for the check
+    const mbWas = S.settings.mbOn; if (mbWas) E.apply({ ...S.settings, mbOn: false });
+    try {
+      await sleepAbort(400);
+      const m = await rcMeasureOnce({ viaGeq: true });
+      if (!m) { $('rcMsg').textContent = 'Stopped. The EQ was set but not checked.'; saveSettings(); return; }
+      // measured through the EQ, against the plain noise sent at this seat before (the EQ is part of the result now)
+      const after = m.loud.mic.map((v, i) => v - rc.lastOut[i]);
+      const sm = after.map((v, i) => { let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (after[j] != null && isFinite(after[j])) { t += after[j] * 0.25; w += 0.25; } return t / w; });
+      const afterDev = sm.map(v => v - r.ref);
+      const before = r.dev, aSpread = r.spread(afterDev);
+      S.settings.geqCal = { at: Date.now(), seats: rc.seats.length, mic: E.micLabel(), before: before.map(v => v == null ? null : Math.round(v * 10) / 10), after: afterDev.map((v, i) => r.ok[i] ? Math.round(v * 10) / 10 : null),
+        lo: r.lo, hi: r.hi, beforeDev: r.beforeDev, afterDev: aSpread };
+      S.settings.geqFlat = true; // marks the EQ as the room-flattened ("FLAT") curve until it's changed by hand
+      saveSettings();
+      drawCurves($('rcCurve'), [{ f: F, db: before, color: '--warn', width: 1.5, dash: [4, 3] }, { f: CURVE_F, db: E.geqResponse(CURVE_F, r.gains), color: '--accent', width: 2 }, { f: F, db: S.settings.geqCal.after, color: '--ok', width: 2.5 }]);
+      $('rcMsg').textContent = aSpread < r.beforeDev ? `Done. The room went from ±${r.beforeDev} dB to ±${aSpread} dB (${hzLabel(F[r.lo])} Hz – ${hzLabel(F[r.hi])} Hz). The 32-band EQ is on and marked FLAT in Settings → Tone & width.`
+        : `The EQ was set, but the check didn't show an improvement (±${r.beforeDev} dB before, ±${aSpread} dB after). Was the mic moved? Measure again with the mic still, or reset the EQ in Settings.`;
+      log('room calibration done', { seats: rc.seats.length, before: r.beforeDev, after: aSpread });
+      rc.seats = []; $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true;
+    } finally {
+      if (mbWas) applySettings();
+      rc.running = false; $('rcProg').hidden = true; $('rcApply').disabled = false; $('rcGo').disabled = false; E.testStop();
+    }
+  }
+  on('rcGo', 'click', rcMeasureSeat);
+  on('rcApply', 'click', rcApply);
+  on('rcReset', 'click', () => { rc.seats = []; $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true; drawCurves($('rcCurve'), []); $('rcMsg').textContent = 'Measurements cleared.'; });
+  on('rcStop', 'click', () => { if (rc.running) { rc.abort = true; } E.testStop(); });
+  function renderRoomCal() {
+    const c = S.settings.geqCal;
+    if (c && !rc.seats.length) { drawGeqCurveInto($('rcCurve')); $('rcMsg').textContent = `Last calibration: ${new Date(c.at).toLocaleString()} (${c.seats} seat${c.seats === 1 ? '' : 's'}): ±${c.beforeDev} dB before, ±${c.afterDev} dB after.${S.settings.geqFlat ? '' : ' The EQ has been changed by hand since.'}`; }
+    else if (!rc.seats.length) { drawCurves($('rcCurve'), []); $('rcMsg').textContent = ''; }
+  }
+  const drawGeqCurveInto = c => drawGeqCurve(c);
+
   /* ---------- test & calibrate ---------- */
   let calTimer = 0, autoLevel = null;
   function openTest() {
@@ -2171,7 +2360,8 @@
     $('tOut').onchange = safe(async () => { await chooseOutput($('tOut').value); });
     $('tLevelTxt').textContent = `${$('tLevel').value} dBFS`;
     $('cTarget').value = S.settings.calTarget;
-    E.inputs().then(ins => { $('cMic').replaceChildren(...ins.map(i => h('option', { value: i.id }, i.label))); if (!ins.length) $('cMic').append(h('option', { value: '' }, 'No microphone found')); });
+    E.inputs().then(ins => { for (const id of ['cMic', 'rcMic']) { $(id).replaceChildren(...ins.map(i => h('option', { value: i.id }, i.label))); if (!ins.length) $(id).append(h('option', { value: '' }, 'No microphone found')); } });
+    renderRoomCal();
     $('cMsg').textContent = S.settings.micOffset == null ? 'The mic isn\'t calibrated yet, so readings are relative. Type a sound meter reading once and click Calibrate mic for real dB.' : 'Mic is calibrated.';
     $('dlgTest').showModal();
   }
@@ -2252,7 +2442,7 @@
     }
     if (autoLevel === run) autoLevel = null;
   });
-  on('dlgTest', 'close', () => { calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
+  on('dlgTest', 'close', () => { if (rc.running) rc.abort = true; calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
 
   /* ---------- LCARS mode (Easter egg) ---------- */
   function applyTheme() {
@@ -2786,7 +2976,7 @@
 
   /* ---------- start up ---------- */
   async function boot() {
-    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5) }; } catch (_) {}
+    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0) }; } catch (_) {}
     if (S.settings.outputId) { try { await E.setOutput(S.settings.outputId); } catch (err) { log('output not available at start', err.message); banner('output', "The sound output chosen last time isn't connected. Using the system default."); checkOutput.lost = true; } }
     let opened = false;
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
@@ -2806,7 +2996,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });

@@ -4,7 +4,7 @@
 //
 //  deck A ─┐
 //  deck B ─┼─ program ─ duck ─┐
-//  filler ─┘                  ├─ mix ─ high-pass ─ EQ ×5 ─┬─ dry ────────┬─ limiter ─ master ─ balance ─ out
+//  filler ─┘                  ├─ mix ─ high-pass ─ EQ ×5 ─ 32-band EQ ─┬─ dry ────────┬─ limiter ─ master ─ balance ─ out
 //  hot sounds ─ hotBus ───────┘                           └─ 3-band comp ─┘
 //  test signals ───────────────────────────────────────────────────────────────── master
 'use strict';
@@ -28,7 +28,30 @@ const Engine = (() => {
   ];
   const eq = EQ_BANDS.map(b => { const n = ctx.createBiquadFilter(); n.type = b.type; n.frequency.value = b.f; if (b.q) n.Q.value = b.q; n.gain.value = 0; return n; });
   hpf.connect(eq[0]); for (let i = 1; i < eq.length; i++) eq[i - 1].connect(eq[i]);
-  const eqOut = eq[eq.length - 1];
+  // 32-band graphic EQ, 20 Hz to 20 kHz (a band every third of an octave), for flattening the room. Off = bypassed.
+  const GEQ_FREQS = Array.from({ length: 32 }, (_, i) => 20 * Math.pow(1000, i / 31));
+  const GEQ_Q = (() => { const n = Math.log2(GEQ_FREQS[1] / GEQ_FREQS[0]), r = Math.pow(2, n); return Math.sqrt(r) / (r - 1); })();
+  const peak = f => { const n = ctx.createBiquadFilter(); n.type = 'peaking'; n.frequency.value = f; n.Q.value = GEQ_Q; n.gain.value = 0; return n; };
+  const geq = GEQ_FREQS.map(peak);
+  const geqIn = gain(), geqOn = gain(0), geqOff = gain(1), eqOut = gain();
+  eq[eq.length - 1].connect(geqIn);
+  geqIn.connect(geq[0]); for (let i = 1; i < geq.length; i++) geq[i - 1].connect(geq[i]);
+  geq[geq.length - 1].connect(geqOn); geqOn.connect(eqOut);
+  geqIn.connect(geqOff); geqOff.connect(eqOut);
+  // A second, unconnected set used only to work out what a set of gains would do (for room calibration).
+  const geqModel = GEQ_FREQS.map(peak);
+  // Combined response in dB at the given frequencies, of the gains given (or of the EQ as it is now).
+  function geqResponse(freqs, gains) {
+    const f = Float32Array.from(freqs), mag = new Float32Array(f.length), ph = new Float32Array(f.length), out = new Float64Array(f.length);
+    const nodes = gains ? geqModel : geq;
+    nodes.forEach((n, i) => {
+      if (gains) n.gain.value = gains[i] || 0;
+      n.getFrequencyResponse(f, mag, ph);
+      for (let k = 0; k < f.length; k++) out[k] += 20 * Math.log10(Math.max(1e-9, mag[k]));
+    });
+    if (!gains && geqOn.gain.value < 0.5) out.fill(0);
+    return Array.from(out);
+  }
 
   // 3-band compressor (crossovers at 200 Hz and 3 kHz, 4th-order Linkwitz-Riley), in parallel with a dry path.
   const dry = gain(1), wet = gain(0), limiterIn = gain();
@@ -210,7 +233,7 @@ const Engine = (() => {
   }
   let pinkBuf = null;
   // kind: tone | pink | sweep | voice ; channel: L | R | both | phase ; levelDb: RMS level in dBFS
-  function testStart(kind, channel = 'both', levelDb = -20) {
+  function testStart(kind, channel = 'both', levelDb = -20, { viaGeq = false } = {}) {
     testStop();
     let src;
     if (kind === 'pink') { pinkBuf = pinkBuf || pinkNoise(); src = ctx.createBufferSource(); src.buffer = pinkBuf; src.loop = true; }
@@ -226,7 +249,7 @@ const Engine = (() => {
     if (channel === 'R' || channel === 'both') lvl.connect(merge, 0, 1);
     let inv = null;
     if (channel === 'phase') { inv = gain(-1); lvl.connect(inv); inv.connect(merge, 0, 1); }
-    const env = gain(0); merge.connect(env); env.connect(testBus);
+    const env = gain(0); merge.connect(env); env.connect(viaGeq ? geqIn : testBus);
     ramp(env.gain, 1, 0.05);
     src.start();
     if (kind === 'sweep') src.stop(now() + 12.2);
@@ -247,9 +270,37 @@ const Engine = (() => {
     micStop();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(); an.fftSize = 4096; src.connect(an);
-    mic = { stream, src, an, buf: new Float32Array(an.fftSize), smooth: -100 };
+    const spec = ctx.createAnalyser(); spec.fftSize = 32768; spec.smoothingTimeConstant = 0; src.connect(spec);
+    mic = { stream, src, an, spec, buf: new Float32Array(an.fftSize), smooth: -100, label: (stream.getAudioTracks()[0] || {}).label || '' };
     return true;
   }
+  // Power in each third-octave band around the given centre frequencies, in dB, from one look at the mic, and the
+  // same for what is being sent to the speakers at that moment. Mic minus sent = what the speakers and room do.
+  let simRoom = null, outSpec = null;
+  function micBands(freqs) {
+    const an = simRoom ? simRoom.an : mic && mic.spec; if (!an) return null;
+    if (!outSpec) { outSpec = ctx.createAnalyser(); outSpec.fftSize = 32768; outSpec.smoothingTimeConstant = 0; merger.connect(outSpec); }
+    return { mic: bandsOf(an, freqs), out: bandsOf(outSpec, freqs) };
+  }
+  function bandsOf(an, freqs) {
+    const db = new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(db);
+    const hz = ctx.sampleRate / an.fftSize, half = Math.pow(2, 1 / 6);
+    return freqs.map(f => {
+      const lo = Math.max(1, Math.floor(f / half / hz)), hi = Math.min(db.length - 1, Math.max(lo, Math.ceil(f * half / hz)));
+      let p = 0; for (let k = lo; k <= hi; k++) p += Math.pow(10, db[k] / 10);
+      return 10 * Math.log10(p + 1e-20);
+    });
+  }
+  // For the automated test only: a pretend room (a few filters) between the speakers and the "microphone".
+  function simulateRoom(bands) {
+    if (simRoom) { try { simRoom.nodes.forEach(n => n.disconnect()); } catch (_) {} simRoom = null; }
+    if (!bands) return;
+    const nodes = bands.map(b => { const n = ctx.createBiquadFilter(); n.type = b.type || 'peaking'; n.frequency.value = b.f; n.Q.value = b.q || 1.4; n.gain.value = b.gain || 0; return n; });
+    const an = ctx.createAnalyser(); an.fftSize = 32768; an.smoothingTimeConstant = 0;
+    merger.connect(nodes[0]); for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]); nodes[nodes.length - 1].connect(an);
+    simRoom = { nodes, an };
+  }
+  const micLabel = () => simRoom ? 'simulated room' : mic ? mic.label : '';
   function micLevel() {
     if (!mic) return null;
     mic.an.getFloatTimeDomainData(mic.buf);
@@ -278,6 +329,9 @@ const Engine = (() => {
     s = s || {};
     const eqOn = s.eqOn !== false;
     (s.eq || [0, 0, 0, 0, 0]).forEach((v, i) => { if (eq[i]) ramp(eq[i].gain, eqOn ? Math.max(-12, Math.min(12, +v || 0)) : 0, 0.1); });
+    const gOn = !!s.geqOn;
+    (s.geq || []).forEach((v, i) => { if (geq[i]) ramp(geq[i].gain, Math.max(-12, Math.min(12, +v || 0)), 0.1); });
+    ramp(geqOn.gain, gOn ? 1 : 0, 0.08); ramp(geqOff.gain, gOn ? 0 : 1, 0.08);
     ramp(hpf.frequency, s.hpf ? 60 : 20, 0.1);
     const mbOn = !!s.mbOn;
     ramp(dry.gain, mbOn ? 0 : 1, 0.08); ramp(wet.gain, mbOn ? 1 : 0, 0.08);
@@ -355,5 +409,6 @@ const Engine = (() => {
   setInterval(() => { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); }, 1000);
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
-    outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS };
+    outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom };
 })();

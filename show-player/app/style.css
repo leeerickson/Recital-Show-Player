@@ -519,3 +519,19 @@ button.sys:hover{border-color:var(--line)}
 .rh-verdict{font-size:18px; font-weight:700; margin:10px 0 4px; padding:10px 14px; border-radius:10px; border:2px solid var(--line)}
 .rh-verdict.ok{border-color:var(--ok); color:var(--ok)} .rh-verdict.warn{border-color:var(--warn); color:var(--warn)} .rh-verdict.bad{border-color:var(--bad, #e5484d); color:var(--bad, #e5484d)}
 .pflist .pf .act{white-space:nowrap}
+
+/* 32-band EQ and room calibration */
+.geq-head{gap:10px; align-items:center} .geq-head .grow{flex:1}
+.geq-mark{font-size:12px; font-weight:650; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted)}
+.geq-mark:empty{display:none}
+.geq-mark.flat{color:var(--ok); border-color:var(--ok)} .geq-mark.edited{color:var(--warn); border-color:var(--warn)}
+.geq-curve{width:100%; height:auto; display:block; background:var(--panel-2, rgba(255,255,255,.03)); border:1px solid var(--line); border-radius:8px; margin:6px 0}
+.geq{display:grid; grid-template-columns:repeat(32, minmax(0, 1fr)); gap:2px; text-align:center}
+.geq label{display:grid; justify-items:center; gap:2px; font-family:var(--f-mono); font-size:9.5px; color:var(--muted); min-width:0}
+.geq label b{font-weight:500; font-size:9px; color:var(--text)}
+.geq input[type=range]{writing-mode:vertical-lr; direction:rtl; height:120px; width:18px; margin:0}
+.geq.off{opacity:.55}
+.rc-prog{margin:6px 0}
+.rc-legend{font-size:11.5px; color:var(--muted); display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0}
+.rc-legend .k{display:inline-block; width:18px; height:3px; border-radius:2px; margin-left:8px}
+.rc-legend .k.before{background:var(--warn)} .rc-legend .k.eq{background:var(--accent)} .rc-legend .k.after{background:var(--ok)}

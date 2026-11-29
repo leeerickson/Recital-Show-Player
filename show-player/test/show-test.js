@@ -669,6 +669,33 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(pf.items.some(i => /^Dress rehearsal test: /.test(i.title || '')), 'preflight remembers the last dress rehearsal result');
   await win.keyboard.press('Escape');
 
+  // 32-band EQ and room calibration, in a pretend room (+8 dB boom at 100 Hz, -6 dB dip at 2.5 kHz) heard by a pretend mic
+  await sp(() => { SP.stopNow(false); SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }]); });
+  await sp(() => SP.openSettings('tone')); await sleep(300);
+  ok((await win.$$('#sGeq input[type=range]')).length === 32 && !(await win.isChecked('#sGeqOn')), 'Settings → Tone & width has a 32-band EQ (off until used)');
+  await win.keyboard.press('Escape');
+  await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]');
+  await sp(() => document.getElementById('rcGo').click());
+  await waitFor(() => !document.getElementById('rcApply').hidden || /Stopped|barely|Couldn/.test(document.getElementById('rcMsg').textContent), null, 40000).catch(() => {});
+  ok(await sp(() => !document.getElementById('rcApply').hidden && SP.rc.seats.length === 1), `room calibration measures a seat with pink noise (${(await win.textContent('#rcMsg')).slice(0, 70)})`);
+  await sp(() => document.getElementById('rcApply').click());
+  await waitFor(() => /Done|didn't show|Stopped/.test(document.getElementById('rcMsg').textContent), null, 40000).catch(() => {});
+  const rcr = await sp(() => {
+    const g = SP.S.settings.geq, resp = SP.E.geqResponse([100, 1000, 2500], g);
+    return { on: SP.S.settings.geqOn, flat: SP.S.settings.geqFlat, cal: SP.S.settings.geqCal, r100: resp[0], r1k: resp[1], r2500: resp[2] };
+  });
+  ok(rcr.on && rcr.r100 < -5 && rcr.r2500 > 3 && Math.abs(rcr.r1k) < 1.5, `it sets the 32-band EQ against the room: ${rcr.r100.toFixed(1)} dB at 100 Hz (boom), ${rcr.r2500.toFixed(1)} dB at 2.5 kHz (dip), ${rcr.r1k.toFixed(1)} dB at 1 kHz`);
+  ok(rcr.cal && rcr.cal.afterDev < rcr.cal.beforeDev / 2 && rcr.cal.afterDev <= 3.5, `measured again through the EQ, the room is flatter (±${rcr.cal && rcr.cal.beforeDev} dB before, ±${rcr.cal && rcr.cal.afterDev} dB after)`);
+  await win.keyboard.press('Escape');
+  await sp(() => SP.openSettings('tone')); await sleep(300);
+  ok(rcr.flat && /^FLAT ✓ Room-calibrated .* within ±[\d.]+ dB$/.test(await win.textContent('#gqMark')), `the EQ is marked flat in Settings (${await win.textContent('#gqMark')})`);
+  await sp(() => { const r = document.querySelectorAll('#sGeq input[type=range]')[16]; r.value = '3'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); });
+  ok(/changed by hand/.test(await win.textContent('#gqMark')) && await sp(() => !SP.S.settings.geqFlat), 'changing a band by hand takes the FLAT mark off');
+  await win.click('#sGeqZero');
+  ok(await sp(() => SP.S.settings.geq.every(v => v === 0) && !SP.S.settings.geqCal) && (await win.textContent('#gqMark')) === '', 'Reset puts every band back to 0 dB');
+  await win.keyboard.press('Escape');
+  await sp(() => { SP.E.simulateRoom(null); SP.S.settings.geqOn = false; SP.applySettings(); });
+
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(300);

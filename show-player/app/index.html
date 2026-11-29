@@ -246,6 +246,12 @@
         <label class="chk"><input type="checkbox" id="sHpf"> Cut rumble below 60 Hz</label>
         <div class="eq" id="sEq"></div>
       </fieldset>
+      <fieldset class="span2" id="geqBox"><legend>32-band EQ (room)</legend>
+        <div class="inline geq-head"><label class="chk"><input type="checkbox" id="sGeqOn"> On</label><span class="geq-mark" id="gqMark"></span><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button><button class="btn small" type="button" id="sGeqCal">Room calibration…</button></div>
+        <canvas id="sGeqCurve" class="geq-curve" width="960" height="130" aria-label="The 32-band EQ's curve"></canvas>
+        <div class="geq" id="sGeq"></div>
+        <p class="muted">Evens out the speakers and the room, 20 Hz to 20 kHz. Set it automatically with <b>Room calibration</b> in Test &amp; calibrate (a microphone listens to pink noise). The 5-band EQ above is for taste, on top of this.</p>
+      </fieldset>
       <fieldset><legend>Spatial enhancer</legend>
         <label class="chk"><input type="checkbox" id="sSpatial"> On (widens the stereo picture)</label>
         <label>Width <span class="mono" id="sWidthTxt"></span><input type="range" id="sWidth" min="0" max="2" step="0.05"></label>
@@ -368,6 +374,20 @@
       <fieldset><legend>Song loudness check</legend>
         <p class="muted">Plays 20 seconds from the loudest part of the selected song at show level, through the limiter.</p>
         <div class="inline"><button class="btn" type="button" id="tSong">Play selected song</button><span class="muted" id="tSongMsg"></span></div>
+      </fieldset>
+      <fieldset class="span2" id="rcBox"><legend>Room calibration (32-band EQ)</legend>
+        <p class="muted">Flattens the sound of the speakers in this room. Put the microphone where the audience sits, in the middle of the room at head height, pointing at the stage. A measurement microphone gives the best result (a laptop's own mic isn't accurate enough). The room should be quiet. Each seat takes about 10 seconds of pink noise at show level; measuring two or three seats gives a better average.</p>
+        <div class="inline">
+          <label>Microphone<select id="rcMic"></select></label>
+          <button class="btn primary" type="button" id="rcGo">Measure this seat</button>
+          <button class="btn primary" type="button" id="rcApply" hidden>Flatten the EQ</button>
+          <button class="btn" type="button" id="rcReset" hidden>Start over</button>
+          <button class="btn danger" type="button" id="rcStop">Stop</button>
+        </div>
+        <div class="rc-prog" id="rcProg" hidden><div class="rh-bar"><i id="rcBar"></i></div></div>
+        <canvas id="rcCurve" class="geq-curve" width="960" height="170" aria-label="Room response before and after"></canvas>
+        <p class="rc-legend"><span class="k before"></span> the room before <span class="k eq"></span> EQ correction <span class="k after"></span> the room after</p>
+        <p id="rcMsg" class="muted"></p>
       </fieldset>
       <fieldset class="span2"><legend>Level the PA with a microphone</legend>
         <p class="muted">Put a measurement microphone (or a laptop mic) where the audience sits. The app plays pink noise at show level and listens. If you have a sound level meter, type its reading once to calibrate the mic.</p>
