@@ -256,10 +256,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.click('#dlgSettings button[value=close]');
 
   // On a 1366×768 laptop screen, everything that matters fits without scrolling
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1366, 768)); await sleep(700);
+  await app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).setContentSize(1366, 768)); await sleep(700);
   const fit = await win.evaluate(() => { const c = document.querySelector('.col.center'), b = c.getBoundingClientRect(); const ids = ['tLeft', 'cueNextBox', 'bGo', 'hots', 'nextDance', 'mMaster', 'fPlay', 'phoneMsg']; return { scrolls: c.scrollHeight > c.clientHeight + 2, offscreen: ids.filter(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.bottom > window.innerHeight + 1 || r.height === 0; }) }; });
   ok(!fit.scrolls && fit.offscreen.length === 0, `at 1366×768 the timers, cues, GO, hot sounds, master, pre-show and phone message are all on screen (${JSON.stringify(fit)})`);
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900)); await sleep(500);
+  await app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).setContentSize(1440, 900)); await sleep(500);
 
   // Pressing C opens the New cue box with the cursor in it (and the next-cue countdown counts down)
   await sp(() => { SP.S.show.tracks[0].cues.push({ id: 'cd1', t: 7.5, type: 'stage', text: 'Curtain' }); });
@@ -352,6 +352,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const nWin = app.windows().length;
   await win.click('#vOpen');
   await waitFor(() => SP.S.settings.videoDisplay && document.getElementById('vOpen').disabled, null, 5000);
+  for (let i = 0; i < 50 && app.windows().length < nWin + 1; i++) await sleep(100); // Playwright registers a new window a moment after it opens
   ok(app.windows().length === nWin + 1, 'Open on this screen opens the video window');
   ok((await win.textContent('#vScreens')).includes('Video is here'), 'the chooser shows which screen the video is on');
   ok((await win.textContent('#bVideo')).startsWith('Video: screen'), 'the top bar says which screen has the video');
@@ -876,9 +877,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await waitFor(() => SP.S.live.state === 'playing');
   await sleep(1500);
   const before = await sp(() => ({ id: SP.S.live.currentId, t: SP.active.time }));
-  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(), 50); });
+  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.forcefullyCrashRenderer(), 50); });
   // Playwright can't follow a page through a crash, so ask the window directly from the main process.
-  const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(code), js).catch(() => null), sleep(1500).then(() => null)]);
+  const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.executeJavaScript(code), js).catch(() => null), sleep(1500).then(() => null)]);
   let afterCrash = null;
   for (let i = 0; i < 60; i++) {
     await sleep(250);
@@ -893,7 +894,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (shots) {
     await inPage(`(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.cues = [{ id: 'x1', t: 3, type: 'light', text: 'LX 22 go' }, { id: 'x2', t: 7.5, type: 'prop', text: 'Crew strike chairs' }]; t.props = [{ id: 'q', text: 'Boombox DSR' }]; SP.S.selectedId = t.id; return 1; })()`);
     await sleep(1200);
-    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.capturePage()).toPNG().toString('base64'));
     fs.writeFileSync(path.join(shots, 'show-player.png'), Buffer.from(png, 'base64'));
   }
 
