@@ -62,10 +62,11 @@ process.on('uncaughtException', err => log('main uncaughtException', String(err 
 process.on('unhandledRejection', err => log('main unhandledRejection', String(err && err.stack || err)));
 
 /* ---------- files ---------- */
+let atomicN = 0;
 async function writeAtomic(file, text) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.promises.writeFile(tmp, text, 'utf8');
-  await fs.promises.rename(tmp, file);
+  const tmp = `${file}.${process.pid}.${++atomicN}.tmp`; // a unique temp file, so two slow writes can't mix
+  try { await fs.promises.writeFile(tmp, text, 'utf8'); await fs.promises.rename(tmp, file); }
+  catch (err) { fs.promises.unlink(tmp).catch(() => {}); throw err; }
 }
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return null; } }
 const friendly = err => (err && err.message) ? err.message : String(err);
@@ -91,6 +92,7 @@ function start() {
   fs.mkdirSync(path.join(userDir, 'logs'), { recursive: true });
   fs.mkdirSync(path.join(userDir, 'backups'), { recursive: true });
   logStream = fs.createWriteStream(path.join(userDir, 'logs', `show-${new Date().toISOString().slice(0, 10)}.log`), { flags: 'a' });
+  logStream.on('error', () => { logStream = null; }); // e.g. the disk is full: carry on without the log rather than fail
   log('start', app.getVersion(), process.platform, os.release());
   const prev = readJson(path.join(userDir, 'live.json'));
   if (prev && prev.state === 'playing') log('previous run ended while playing', prev);

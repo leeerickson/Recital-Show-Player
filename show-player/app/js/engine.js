@@ -282,8 +282,10 @@ const Engine = (() => {
     if (!outSpec) { outSpec = ctx.createAnalyser(); outSpec.fftSize = 32768; outSpec.smoothingTimeConstant = 0; merger.connect(outSpec); }
     return { mic: bandsOf(an, freqs), out: bandsOf(outSpec, freqs) };
   }
+  const binBufs = new WeakMap();
   function bandsOf(an, freqs) {
-    const db = new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(db);
+    let db = binBufs.get(an); if (!db || db.length !== an.frequencyBinCount) { db = new Float32Array(an.frequencyBinCount); binBufs.set(an, db); }
+    an.getFloatFrequencyData(db);
     const hz = ctx.sampleRate / an.fftSize, half = Math.pow(2, 1 / 6);
     return freqs.map(f => {
       const lo = Math.max(1, Math.floor(f / half / hz)), hi = Math.min(db.length - 1, Math.max(lo, Math.ceil(f * half / hz)));

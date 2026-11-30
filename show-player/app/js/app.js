@@ -1861,7 +1861,7 @@
     $('camOn').checked = !!S.settings.camOn;
     $('camMsg').textContent = !S.settings.camOn ? 'Off.' : camLiveNow() ? `Live: ${cam.label}` : cam.starting ? 'Starting the camera…' : `Not showing: ${cam.err || 'waiting for the camera'}.`;
     const pv = $('camPrev');
-    const want = camLiveNow() ? cam.stream : null;
+    const want = camLiveNow() && $('dlgVideo').open ? cam.stream : null; // the preview only runs while the window is open
     if (pv.srcObject !== want) { pv.srcObject = want; if (want) pv.play().catch(() => {}); }
     pv.classList.toggle('on', !!want);
     $('ovlPh').hidden = !!want;
@@ -1873,6 +1873,7 @@
   });
   on('camSel', 'change', () => { S.settings.camId = $('camSel').value; saveSettings(); camStop(); camApply(); });
   on('camRefresh', 'click', () => { fillCams(); if (S.settings.camOn && !camLiveNow()) camStart(); });
+  on('dlgVideo', 'close', () => { const pv = $('camPrev'); pv.srcObject = null; pv.classList.remove('on'); });
   on('camVid', 'change', () => { S.settings.camVid = $('camVid').value; saveSettings(); showVideo(); });
 
   /* ---------- camera overlay ----------
@@ -3171,13 +3172,19 @@
     streamer.openedAt = Date.now(); streamer.slowSince = 0;
     if (!r.ok) { streamer.want = false; $('sStMsg').textContent = r.error; toast(`Couldn't start the stream: ${r.error}`, 6000); renderStream(); return; }
     streamer.gen = r.gen;
-    if (!streamer.canvas || streamer.canvas.width !== q[0]) { streamer.canvas = document.createElement('canvas'); streamer.canvas.width = q[0]; streamer.canvas.height = q[1]; streamer.g = streamer.canvas.getContext('2d'); }
+    if (!streamer.canvas || streamer.canvas.width !== q[0]) {
+      const old = streamer.canvas; if (old) { const gs = gfx.streams.get(old); if (gs) { gs.getTracks().forEach(t => t.stop()); gfx.streams.delete(old); } }
+      streamer.canvas = document.createElement('canvas'); streamer.canvas.width = q[0]; streamer.canvas.height = q[1]; streamer.g = streamer.canvas.getContext('2d');
+      if (old && gfx.source === old) showVideo(); // the video output was showing the old picture
+    }
     clearInterval(streamer.drawTimer);
     streamer.drawTimer = setInterval(drawStreamFrame, 33);
     drawStreamFrame();
     // Picture only here; the sound goes separately as exact samples (E.pcmTapStart below).
     const mime = ['video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
-    const rec = new MediaRecorder(new MediaStream(streamer.canvas.captureStream(30).getVideoTracks()), { mimeType: mime, videoBitsPerSecond: q[0] > 1500 ? 9000000 : q[0] > 1000 ? 6000000 : 3000000 });
+    const capStream = streamer.canvas.captureStream(30);
+    streamer.cap = capStream; // stopped in streamTeardown, so reconnecting many times doesn't leave captures running
+    const rec = new MediaRecorder(new MediaStream(capStream.getVideoTracks()), { mimeType: mime, videoBitsPerSecond: q[0] > 1500 ? 9000000 : q[0] > 1000 ? 6000000 : 3000000 });
     rec.ondataavailable = e => { if (e.data && e.data.size && streamer.rec === rec) e.data.arrayBuffer().then(b => { if (streamer.rec === rec) desk.streamData(b); }).catch(() => {}); };
     rec.onerror = e => { log('stream recorder error', String(e.error || e)); streamReconnect('The recording stopped.'); };
     streamer.rec = rec;
@@ -3190,6 +3197,8 @@
     const rec = streamer.rec; streamer.rec = null;
     E.pcmTapStop();
     try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (_) {}
+    const cap = streamer.cap; streamer.cap = null;
+    if (cap) setTimeout(() => cap.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }), 300); // after the recorder's last piece
     clearInterval(streamer.drawTimer); streamer.drawTimer = 0;
   }
   // The connection dropped (or ffmpeg stopped): start again with a growing wait, for as long as streaming is wanted.
@@ -3464,9 +3473,7 @@
     desk.blockSleep(true).catch(() => {});
     await recover();
     renderTransport();
-    requestAnimationFrame(frame);
-    setInterval(updateText, 100);
-    setInterval(safe(tick), 25);
+    startLoops();
     setTimeout(safe(() => testVideoCaps(false)), 1500); // which kinds of video can this computer show?
     setTimeout(safe(() => loadEncoders()), 6000);
     if (S.settings.camOn) setTimeout(safe(() => camStart()), 1200); // the backstage camera, if it was on // which video encoders can the stream use? (a few short test encodes, at low priority)
@@ -3478,5 +3485,9 @@
   window.SP = { S, E, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
-  boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });
+  // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
+  // of the clock would run every transition check twice.
+  let loopsStarted = false;
+  function startLoops() { if (loopsStarted) return; loopsStarted = true; requestAnimationFrame(frame); setInterval(safe(updateText), 100); setInterval(safe(tick), 25); }
+  boot().catch(err => { oops(err); startLoops(); });
 })();
