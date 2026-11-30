@@ -66,6 +66,9 @@ jobs:
             $a += "-c.win.azureSignOptions.endpoint=$env:SIGN_ENDPOINT"
             $a += "-c.win.azureSignOptions.codeSigningAccountName=$env:SIGN_ACCOUNT"
             $a += "-c.win.azureSignOptions.certificateProfileName=$env:SIGN_PROFILE"
+            # Lets electron-builder sign the NSIS elevate.exe helper it copies into resources\ (it skips
+            # signing it while signAndEditExecutable is false). With --prepackaged it doesn't touch the app .exe.
+            $a += "-c.win.signAndEditExecutable=true"
           }
           npx electron-builder @a
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
