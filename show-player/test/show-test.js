@@ -670,6 +670,51 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(pf.items.some(i => /^Dress rehearsal test: /.test(i.title || '')), 'preflight remembers the last dress rehearsal result');
   await win.keyboard.press('Escape');
 
+  // Playlist right-click menu and the live frequency response
+  const menuSong = path.join(media, 'Menu Test.wav'); execFileSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=20:sample_rate=48000', '-af', 'volume=12dB', menuSong]);
+  await sp(async p => { SP.stopNow(false); SP.addFiles(await window.desk.statMedia([p]), 'show'); }, menuSong);
+  await waitFor(() => SP.S.show.tracks.some(t => t.title === 'Menu Test' && t.an), null, 20000);
+  const rowOf = title => sp(t => SP.S.show.tracks.findIndex(x => x.title === t), title);
+  const menu = async (title, act) => {
+    const i = await rowOf(title);
+    await win.click(`#plist .row >> nth=${i}`, { button: 'right' });
+    await win.waitForSelector('.ctx:not([hidden])', { timeout: 3000 });
+    if (act) await win.click(`.ctx button[data-act="${act}"]`);
+  };
+  await menu('Menu Test');
+  const items = await sp(() => [...document.querySelectorAll('.ctx button')].map(b => b.dataset.act));
+  ok(['now', 'next', 'tr-stop', 'tr-straight', 'tr-crossfade', 'top', 'bottom', 'skip', 'reveal', 'replace', 'delete'].every(a => items.includes(a)), `right-clicking a song opens a menu (${items.join(', ')})`);
+  await win.keyboard.press('Escape');
+  ok(await sp(() => !SP.ctx.open), 'Escape closes it');
+  await menu('Menu Test', 'top');
+  ok((await rowOf('Menu Test')) === 0, 'Send to top moves the song to the top');
+  await menu('Menu Test', 'bottom');
+  ok((await rowOf('Menu Test')) === await sp(() => SP.S.show.tracks.length - 1), 'Send to bottom moves it to the bottom');
+  await menu('Menu Test', 'tr-crossfade');
+  ok(await sp(() => SP.S.show.tracks.find(t => t.title === 'Menu Test').transition === 'crossfade'), 'the menu sets what happens after the song');
+  await sp(() => { SP.S.show.tracks.find(t => t.title === 'Menu Test').transition = 'stop'; });
+  await menu('Menu Test', 'next');
+  ok(await sp(() => SP.S.live.standbyId === SP.S.show.tracks.find(t => t.title === 'Menu Test').id), 'Play next stands by on it');
+  await menu('Menu Test', 'now');
+  await waitFor(() => SP.S.live.state === 'playing' && SP.active && SP.active.track.title === 'Menu Test', null, 8000).catch(() => {});
+  ok(await sp(() => SP.S.live.state === 'playing' && SP.active.track.title === 'Menu Test'), 'Play now starts it');
+  await sleep(1500);
+  const spc = await sp(() => { const b = SP.spec.last || [], F = SP.E.GEQ_FREQS; let m = 0; b.forEach((v, i) => { if (v > b[m]) m = i; }); return { hz: Math.round(F[m] || 0), db: Math.round(b[m] || -999), drawn: SP.spec.drawn }; });
+  ok(spc.drawn > 10 && spc.hz > 800 && spc.hz < 1300, `the live frequency response shows the 1 kHz tone (loudest band ${spc.hz} Hz at ${spc.db} dB)`);
+  await win.click('#specBox');
+  ok(await sp(() => !SP.S.settings.specOn && document.getElementById('specBox').classList.contains('off')), 'clicking the frequency display hides it');
+  await win.click('#specBox');
+  ok(await sp(() => SP.S.settings.specOn), 'and clicking again shows it');
+  await sp(() => { window.__confirm = window.confirm; window.confirm = () => true; });
+  await menu('Finale', 'now');
+  await waitFor(() => SP.active && SP.active.track.dance === 'Finale' && !SP.S.live.xfade, null, 12000).catch(() => {});
+  ok(await sp(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Finale'), 'Play now during a song fades into the chosen one (after asking)');
+  await sp(() => SP.stopNow(false));
+  await menu('Menu Test', 'delete');
+  await sleep(300);
+  ok(await sp(() => !SP.S.show.tracks.some(t => t.title === 'Menu Test')), 'Delete removes it from the playlist (after asking)');
+  await sp(() => { window.confirm = window.__confirm; document.querySelectorAll('.banner').forEach(b => b.remove()); });
+
   // 32-band EQ and room calibration, in a pretend room (+8 dB boom at 100 Hz, -6 dB dip at 2.5 kHz) heard by a pretend mic
   await sp(() => { SP.stopNow(false); SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }]); });
   await sp(() => SP.openSettings('tone')); await sleep(300);

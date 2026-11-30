@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('desk', {
   recovery: () => ipcRenderer.invoke('live:recovery'),
   log: (...parts) => ipcRenderer.send('log', parts),
   openLogFolder: () => ipcRenderer.invoke('log:folder'),
+  revealMedia: p => ipcRenderer.invoke('media:reveal', p),
   blockSleep: on => ipcRenderer.invoke('power:block', on),
   displays: () => ipcRenderer.invoke('displays:list'),
   chooseDisplay: id => ipcRenderer.invoke('displays:choose', id),

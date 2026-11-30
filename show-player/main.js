@@ -475,6 +475,8 @@ ipcMain.handle('system:info', async () => {
     powerBlocked: blockerId !== null && powerSaveBlocker.isStarted(blockerId), onBattery: (() => { try { return require('electron').powerMonitor.isOnBatteryPower(); } catch (_) { return null; } })() };
 });
 ipcMain.handle('log:folder', () => shell.openPath(path.join(userDir, 'logs')));
+// Playlist right-click → Show file in folder.
+ipcMain.handle('media:reveal', async (_e, p) => { try { await fs.promises.access(p); shell.showItemInFolder(p); return true; } catch (_) { return false; } });
 ipcMain.handle('startup:get', () => startupPrefs);
 ipcMain.handle('startup:set', async (_e, prefs) => { Object.assign(startupPrefs, prefs || {}); await writeAtomic(STARTUP_FILE, JSON.stringify(startupPrefs)); return startupPrefs; });
 // Restarts the whole app (used when the sound card stops answering). The page stands by on the song it was on.

@@ -128,6 +128,10 @@
         <div class="meter"><span>L</span><div class="bar"><i id="mL"></i><s id="hL"></s></div></div>
         <div class="meter"><span>R</span><div class="bar"><i id="mR"></i><s id="hR"></s></div></div>
         <div class="muted mono" id="meterTxt">–</div>
+        <div class="spec" id="specBox" title="Live frequency response: what is going to the speakers, 20 Hz to 20 kHz. Click to hide or show.">
+          <canvas id="spec" width="600" height="120" aria-label="Live frequency response of the output"></canvas>
+          <div class="spec-ax" aria-hidden="true"><span>50</span><span>200</span><span>1k</span><span>5k</span><span>15k</span></div>
+        </div>
         <div class="mvol"><span class="label">Master</span><div class="rangebox"><input type="range" id="mMaster" min="-30" max="12" step="0.5" aria-label="Master volume" title="Master volume. Double-click to go back to 0 dB."></div><b class="mono" id="mMasterTxt">0 dB</b></div>
       </div>
       <div class="panel fillstrip">

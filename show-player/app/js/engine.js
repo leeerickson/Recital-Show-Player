@@ -301,6 +301,13 @@ const Engine = (() => {
     simRoom = { nodes, an };
   }
   const micLabel = () => simRoom ? 'simulated room' : mic ? mic.label : '';
+  // Live spectrum of what is going to the speakers (after every setting, the master and the balance), in the
+  // 32 bands of the room EQ. Its own small analyser, made the first time it's asked for.
+  let liveAn = null;
+  function spectrum(freqs) {
+    if (!liveAn) { liveAn = ctx.createAnalyser(); liveAn.fftSize = 8192; liveAn.smoothingTimeConstant = 0.6; merger.connect(liveAn); }
+    return bandsOf(liveAn, freqs);
+  }
   function micLevel() {
     if (!mic) return null;
     mic.an.getFloatTimeDomainData(mic.buf);
@@ -410,5 +417,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum };
 })();

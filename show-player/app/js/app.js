@@ -80,7 +80,7 @@
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
-    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null,
+    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
   };
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
@@ -754,6 +754,7 @@
     frameN++;
     try { drawWave(); } catch (err) { if (frameN % 300 === 0) log('waveform error', String(err)); }
     try { if (frameN % 2 === 0) drawMeters(); } catch (err) { if (frameN % 300 === 0) log('meter error', String(err)); }
+    try { if (frameN % 3 === 1) drawSpectrum(); } catch (err) { if (frameN % 300 === 0) log('spectrum error', String(err)); }
   }
   function setCueText(el, c, prefix = '') {
     const key = c ? prefix + c.id + c.text + c.type : '';
@@ -898,6 +899,31 @@
   }));
   on(wave, 'dblclick', e => { if (cueAt(e)) return; const w = waveTime(e); if (w) addCue(w.t, w.at); });
 
+  // Live frequency response: 32 bars (the room EQ's bands) of what is going to the speakers, with peak marks.
+  const spec = { peak: new Array(32).fill(-120), peakT: new Array(32).fill(0), last: null, drawn: 0 };
+  function drawSpectrum() {
+    const c = $('spec'); if (!c || !S.settings.specOn) return;
+    const W = c.width, H = c.height, g = c.getContext('2d');
+    const b = E.spectrum(E.GEQ_FREQS); spec.last = b;
+    const lo = -84, hi = -6, y = db => H - clamp((db - lo) / (hi - lo), 0, 1) * (H - 4);
+    const col = n => themeCss.getPropertyValue(n).trim() || '#888';
+    g.clearRect(0, 0, W, H);
+    g.strokeStyle = col('--line'); g.lineWidth = 1; g.globalAlpha = 0.6;
+    for (const d of [-72, -48, -24]) { g.beginPath(); g.moveTo(0, y(d)); g.lineTo(W, y(d)); g.stroke(); }
+    g.globalAlpha = 1;
+    const n = b.length, bw = W / n, now = performance.now(), acc = col('--accent'), pk = col('--text'), hot = col('--warn');
+    for (let i = 0; i < n; i++) {
+      const v = b[i], top = y(v);
+      if (v > spec.peak[i] || now - spec.peakT[i] > 1500) { spec.peak[i] = Math.max(v, spec.peak[i] - (now - spec.peakT[i] > 1500 ? 1.5 : 0)); if (v >= spec.peak[i]) spec.peakT[i] = now; }
+      g.fillStyle = v > -12 ? hot : acc; g.globalAlpha = 0.85;
+      g.fillRect(i * bw + 1, top, Math.max(1, bw - 2), H - top);
+      g.globalAlpha = 1; g.fillStyle = pk;
+      if (spec.peak[i] > lo) g.fillRect(i * bw + 1, y(spec.peak[i]) - 1, Math.max(1, bw - 2), 2);
+    }
+    spec.drawn++;
+  }
+  function renderSpecToggle() { $('specBox').classList.toggle('off', !S.settings.specOn); if (!S.settings.specOn) { const c = $('spec'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } }
+  on('specBox', 'click', () => { S.settings.specOn = !S.settings.specOn; saveSettings(); renderSpecToggle(); });
   function drawMeters() {
     const m = E.meters();
     const pct = db => clamp((db + 60) / 60 * 100, 0, 100) + '%';
@@ -1210,6 +1236,120 @@
 
   /* ---------- playlist interactions: select, drag to reorder, drop files ---------- */
   on('plist', 'click', e => { const row = e.target.closest('.row'); if (!row) return; S.selectedId = row.dataset.id; renderLists(); renderInspector(); });
+  /* ---------- playlist right-click menu ----------
+     Play now, play next, what happens after the song, move to the top or bottom, leave out, show the file,
+     replace the file, delete. Pre-show music has its own shorter menu. Opens with a right-click, or the menu
+     key / Shift+F10 on the selected song. Escape, a click elsewhere or scrolling closes it. */
+  const ctx = { el: null, open: false, list: null, id: null };
+  function ctxClose() { if (!ctx.open) return; ctx.open = false; ctx.el.hidden = true; ctx.el.replaceChildren(); }
+  function ctxOpen(x, y, head, items) {
+    if (!ctx.el) { ctx.el = h('div', { class: 'ctx', role: 'menu', hidden: true }); document.body.append(ctx.el); }
+    const el = ctx.el;
+    el.replaceChildren(h('div', { class: 'ctx-head' }, head), ...items.map(it => {
+      if (it === '-') return h('hr');
+      if (it.head) return h('div', { class: 'ctx-head' }, it.head);
+      const b = h('button', { type: 'button', role: it.check != null ? 'menuitemradio' : 'menuitem', class: it.danger ? 'danger' : '', 'data-act': it.act || '', 'aria-checked': it.check != null ? String(!!it.check) : null },
+        it.check != null ? h('span', { class: 'ck' }, it.check ? '●' : '') : null, it.label, it.key ? h('span', { class: 'k' }, it.key) : null);
+      if (it.disabled) b.disabled = true;
+      b.onclick = safe(async () => { ctxClose(); await it.fn(); });
+      return b;
+    }));
+    el.hidden = false; ctx.open = true;
+    const r = el.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
+    el.style.left = Math.max(6, Math.min(x, vw - r.width - 6)) + 'px';
+    el.style.top = Math.max(6, Math.min(y, vh - r.height - 6)) + 'px';
+    const first = el.querySelector('button:not([disabled])'); if (first) first.focus();
+  }
+  document.addEventListener('mousedown', e => { if (ctx.open && !ctx.el.contains(e.target)) ctxClose(); }, true);
+  window.addEventListener('blur', ctxClose); window.addEventListener('resize', ctxClose);
+  document.addEventListener('scroll', ctxClose, true);
+  document.addEventListener('keydown', e => {
+    if (!ctx.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ctxClose(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const bs = [...ctx.el.querySelectorAll('button:not([disabled])')], i = bs.indexOf(document.activeElement);
+      const j = (i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length; if (bs[j]) bs[j].focus();
+      return;
+    }
+    if (e.key === ' ' || e.key === 'Enter') { e.stopImmediatePropagation(); return; } // activates the focused item, never GO
+    e.stopImmediatePropagation(); e.preventDefault(); // nothing else reaches the show while the menu is open
+  }, true);
+  const TR_NAMES = { stop: 'Wait for GO', straight: 'Straight on', crossfade: 'Crossfade' };
+  function moveTrack(t, where) {
+    const arr = S.show.tracks, i = arr.indexOf(t); if (i < 0) return;
+    arr.splice(i, 1); where === 'top' ? arr.unshift(t) : arr.push(t);
+    if (S.live.state === 'playing' || S.live.state === 'paused') preload = { deck: null, id: null, promise: null }; // the next song may have changed
+    log('moved', label(t), where);
+    changed(); renderLists(); renderTransport(); pushProgram(); pushStatus(true);
+    toast(`“${label(t)}” moved to the ${where}.`);
+  }
+  async function playNow(t) {
+    const L = S.live;
+    if (!t.enabled) { t.enabled = true; changed(); }
+    if (L.state === 'playing' || L.state === 'paused') {
+      if (L.currentId === t.id) { toast('That song is already playing.'); return; }
+      const cur = byId(L.currentId);
+      if (!(await ask(`Fade out “${label(cur)}” and play “${label(t)}” now?`, 'Play now', 'Keep playing'))) return;
+      if (L.busy || L.xfade) { toast('A change is already happening. Try again in a moment.'); return; }
+      if (S.live.currentId === t.id) return;
+      L.played.delete(t.id); L.nextId = null; L.cueFrom = null;
+      log('play now', label(t));
+      await startTrack(t, { xfade: S.settings.fadeSec });
+      return;
+    }
+    if (L.busy) return;
+    if (fillerState.playing && S.settings.fillerAuto) fillerFadeOut(2.5);
+    L.played.delete(t.id); L.cueFrom = null;
+    log('play now', label(t));
+    await startTrack(t);
+  }
+  async function replaceFile(t) {
+    const L = S.live;
+    if ((L.state === 'playing' || L.state === 'paused') && (t.id === L.currentId || (preload.id === t.id))) { toast("You can't replace the file of the song that's playing (or about to)."); return; }
+    const picked = await desk.chooseMedia(`Replace the file for “${label(t)}”`);
+    const info = picked && picked.find(p => p.exists); if (!info) return;
+    Object.assign(t, { path: info.path, name: info.name, sig: { size: info.size, mtime: info.mtime }, an: null, anError: '', duration: 0, missing: false, vcodec: null, type: isVideo(info.name) ? 'video' : 'audio' });
+    log('replaced file', label(t), info.name);
+    queueAnalysis(t); changed(); renderLists(); renderInspector();
+    toast(`“${label(t)}” now plays ${info.name}. Its cues, props and settings are kept; check the cue times if the new file is different.`, 7000);
+  }
+  function trackMenu(t, x, y) {
+    const L = S.live, live = L.state === 'playing' || L.state === 'paused', isCur = live && L.currentId === t.id;
+    const isNext = live ? (L.nextId === t.id || (nextAfter(L.currentId) || {}).id === t.id) : L.standbyId === t.id;
+    S.selectedId = t.id; renderLists(); renderInspector();
+    ctxOpen(x, y, label(t), [
+      { act: 'now', label: live ? 'Play now (fade into it)' : 'Play now', disabled: isCur, fn: () => playNow(t) },
+      { act: 'next', label: live ? 'Play next' : 'Stand by on this (play on GO)', key: 'dbl-click', disabled: isCur || isNext, fn: () => cueNext(t.id) },
+      '-', { head: 'After this song' },
+      ...['stop', 'straight', 'crossfade'].map(v => ({ act: 'tr-' + v, label: TR_NAMES[v] + (v === 'crossfade' ? ` (${t.xfade || S.settings.xfade} s)` : ''), check: t.transition === v, fn: () => { t.transition = v; changed(); renderLists(); renderInspector(); renderTransport(); } })),
+      '-',
+      { act: 'top', label: 'Send to top', disabled: tracks()[0] === t, fn: () => moveTrack(t, 'top') },
+      { act: 'bottom', label: 'Send to bottom', disabled: tracks()[tracks().length - 1] === t, fn: () => moveTrack(t, 'bottom') },
+      { act: 'skip', label: t.enabled ? 'Leave out of the show' : 'Put back in the show', disabled: isCur, fn: () => { t.enabled = !t.enabled; changed(); renderLists(); renderInspector(); renderTransport(); } },
+      '-',
+      { act: 'reveal', label: 'Show file in folder', disabled: !t.path, fn: async () => { if (!(await desk.revealMedia(t.path))) toast("The file can't be found. Use Preflight → Find missing files."); } },
+      { act: 'replace', label: 'Replace file…', disabled: isCur, fn: () => replaceFile(t) },
+      '-',
+      { act: 'delete', label: 'Delete from playlist', danger: true, disabled: isCur, fn: async () => { if (await ask(`Remove “${label(t)}” from the playlist? Its cues and props go too.`, 'Remove')) removeTrack(t); } }
+    ]);
+  }
+  function fillerMenu(t, x, y) {
+    fillerState.sel = t.id; renderLists();
+    const arr = S.show.filler;
+    const move = where => { const i = arr.indexOf(t); if (i < 0) return; arr.splice(i, 1); where === 'top' ? arr.unshift(t) : arr.push(t); changed(); renderLists(); };
+    ctxOpen(x, y, t.title || t.name, [
+      { act: 'now', label: 'Play now', disabled: fillerState.playing && fillerState.id === t.id, fn: () => { fillerState.sel = t.id; fillerPlay(t.id); } },
+      '-',
+      { act: 'top', label: 'Send to top', disabled: arr[0] === t, fn: () => move('top') },
+      { act: 'bottom', label: 'Send to bottom', disabled: arr[arr.length - 1] === t, fn: () => move('bottom') },
+      '-',
+      { act: 'reveal', label: 'Show file in folder', fn: async () => { if (!(await desk.revealMedia(t.path))) toast("The file can't be found."); } },
+      { act: 'delete', label: 'Remove from pre-show music', danger: true, fn: () => { if (fillerState.id === t.id && fillerState.playing) fillerNext(); S.show.filler = S.show.filler.filter(x => x.id !== t.id); changed(); renderLists(); } }
+    ]);
+  }
+  on('plist', 'contextmenu', e => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = byId(row.dataset.id); if (t) trackMenu(t, e.clientX, e.clientY); });
+  on('flist', 'contextmenu', e => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = S.show.filler.find(x => x.id === row.dataset.id); if (t) fillerMenu(t, e.clientX, e.clientY); });
   on('plist', 'dblclick', e => { const row = e.target.closest('.row'); if (row) cueNext(row.dataset.id); });
   function setupDrag(listId, getArr, setArr, where) {
     const list = $(listId);
@@ -1276,13 +1416,22 @@
     const t = sel(); if (!t) return;
     if (t.id === S.live.currentId && (S.live.state === 'playing' || S.live.state === 'paused')) { toast("You can't remove the song that's playing."); return; }
     if (!(await ask(`Remove “${label(t)}” from the playlist? Its cues and props go too.`, 'Remove'))) return;
-    if (t.id === S.live.currentId && (S.live.state === 'playing' || S.live.state === 'paused')) { toast("You can't remove the song that's playing."); return; }
-    const i = tracks().indexOf(t); S.show.tracks.splice(i, 1);
-    if (S.live.standbyId === t.id) S.live.standbyId = nextAfter(t.id) ? nextAfter(t.id).id : null;
-    if (S.live.nextId === t.id) S.live.nextId = null;
-    S.selectedId = (tracks()[i] || tracks()[i - 1] || {}).id || null;
-    changed(); renderLists(); renderInspector(); renderTransport();
+    removeTrack(t);
   });
+  function removeTrack(t) {
+    const L = S.live;
+    if (t.id === L.currentId && (L.state === 'playing' || L.state === 'paused')) { toast("You can't remove the song that's playing."); return false; }
+    const after = nextAfter(t.id); // worked out before it's gone
+    const i = tracks().indexOf(t); if (i < 0) return false;
+    S.show.tracks.splice(i, 1);
+    if (L.standbyId === t.id) { L.standbyId = after && after.id !== t.id ? after.id : null; if (!L.standbyId && L.state === 'standby') L.state = 'idle'; }
+    if (L.nextId === t.id) L.nextId = null;
+    L.played.delete(t.id);
+    if (S.selectedId === t.id) S.selectedId = (tracks()[i] || tracks()[i - 1] || {}).id || null;
+    log('removed', label(t));
+    changed(); renderLists(); renderInspector(); renderTransport(); pushProgram(); pushStatus(true);
+    return true;
+  }
   on('iCueNext', 'click', () => { const t = sel(); if (t) { cueNext(t.id); renderInspector(); } });
   on('bRestart', 'click', restart);
   on('bResetShow', 'click', resetShow);
@@ -1315,6 +1464,7 @@
     if (document.querySelector('dialog:modal')) return;
     if (e.ctrlKey || e.metaKey) return;
     const k = e.key;
+    if ((k === 'ContextMenu' || (k === 'F10' && e.shiftKey)) && sel()) { e.preventDefault(); const row = document.querySelector(`#plist .row[data-id="${sel().id}"]`); const r = row ? row.getBoundingClientRect() : { left: 200, bottom: 200 }; trackMenu(sel(), r.left + 40, r.bottom); return; }
     if (k === ' ' || k === 'Spacebar') { e.preventDefault(); if (!e.repeat) go(); }
     else if (k === 'Escape') { e.preventDefault(); e.shiftKey ? stopNow(true) : fadeOut(); }
     else if (k === 'f' || k === 'F') fadeToNext();
@@ -2982,7 +3132,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); renderGfxButton();
+    applySettings(); configureWp(); applyTheme(); renderGfxButton(); renderSpecToggle();
     desk.blockSleep(true).catch(() => {});
     await recover();
     renderTransport();
@@ -2996,7 +3146,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });
