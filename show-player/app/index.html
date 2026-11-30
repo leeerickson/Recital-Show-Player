@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: show:; media-src 'self' blob: data: show:; font-src 'self'; connect-src 'self' show: blob: data:; worker-src 'self'">
 <title>Recital Show Player</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="overlay.css">
 </head>
 <body>
 <header class="top">
@@ -414,13 +415,40 @@
 </dialog>
 
 <!-- Video output screen -->
-<dialog id="dlgVideo" class="dlg small">
+<dialog id="dlgVideo" class="dlg">
   <form method="dialog" class="dlg-in">
     <div class="dlg-head"><h2>Video output</h2><button class="btn small" value="close">Done</button></div>
     <p class="muted" id="vMsg">Choose the screen or projector the video plays on.</p>
     <ul class="screens" id="vScreens"></ul>
     <label class="vtimes">Times on the video screen
       <select id="vTimes"><option value="always">Always: clock, next number and time left</option><option value="between">Only between numbers (not over videos)</option><option value="off">Off</option></select></label>
+    <fieldset class="cam-box"><legend>Camera</legend>
+      <p class="muted">Show a live camera (a USB camera or capture device) on the video output, with show information over it, for teachers and crew backstage. When it's on, the overlay below replaces the times strip.</p>
+      <div class="inline cam-row">
+        <label class="chk"><input type="checkbox" id="camOn"> Show the camera on the video output</label>
+        <label>Camera<select id="camSel"><option value="">Default camera</option></select></label>
+        <button type="button" class="btn small" id="camRefresh" title="Look for cameras again (after plugging one in)">Refresh</button>
+        <label>When a number has its own video<select id="camVid"><option value="number">Show the number's video</option><option value="camera">Keep showing the camera</option></select></label>
+      </div>
+      <p class="muted" id="camMsg"></p>
+    </fieldset>
+    <fieldset class="ovl-box" id="ovlBox"><legend>Camera overlay</legend>
+      <div class="ovl-grid">
+        <div>
+          <div class="ovl-frame" id="ovlFrame"><video id="camPrev" muted playsinline></video><div class="ovl-ph" id="ovlPh">No camera picture yet</div><div class="ovx" id="ovlPrev"></div></div>
+          <p class="muted" id="ovlCover"></p>
+          <div class="inline ovl-presets"><span class="muted">Start from:</span><button type="button" class="btn small" data-preset="teachers">Teachers</button><button type="button" class="btn small" data-preset="crew">Crew</button><button type="button" class="btn small" data-preset="minimal">Minimal</button><button type="button" class="btn small" data-preset="all">Everything</button></div>
+        </div>
+        <div class="ovl-ctrls">
+          <div class="field"><span class="muted">Layout</span><div class="seg" data-ok="layout"><button type="button" data-v="corner">One corner</button><button type="button" data-v="split">Teachers left, crew right</button><button type="button" data-v="bar">Bottom bar</button><button type="button" data-v="rail">Side list</button></div></div>
+          <div class="field"><span class="muted">Size</span><div class="seg" data-ok="size"><button type="button" data-v="xs">Extra small</button><button type="button" data-v="s">Small</button><button type="button" data-v="m">Medium</button><button type="button" data-v="l">Large</button></div></div>
+          <div class="field" id="ovlPosF"><span class="muted">Corner</span><div class="seg" data-ok="pos"><button type="button" data-v="tl">Top left</button><button type="button" data-v="tr">Top right</button><button type="button" data-v="bl">Bottom left</button><button type="button" data-v="br">Bottom right</button></div></div>
+          <label class="field"><span class="muted">See-through <b id="ovlOpTxt"></b></span><input type="range" id="ovlOp" min="55" max="100" step="5"></label>
+          <div class="field"><span class="muted">Show</span><div class="ovl-checks" id="ovlChecks"></div></div>
+          <label class="field"><span class="muted">"To the wings" shows this many minutes before a number</span><input type="number" id="ovlWings" min="1" max="30" step="1"></label>
+        </div>
+      </div>
+    </fieldset>
     <div class="dlg-foot"><button type="button" class="btn small" id="vIdentify" title="Shows a big number on every screen for a few seconds">Identify screens</button><span class="spacer"></span><button type="button" class="btn small danger" id="vClose">Close video output</button><button type="button" class="btn small primary" id="vOpen">Open on this screen</button></div>
   </form>
 </dialog>

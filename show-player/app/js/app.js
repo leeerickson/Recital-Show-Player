@@ -81,6 +81,7 @@
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
+    camOn: false, camId: '', camVid: 'number', ovl: null,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
   };
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
@@ -1057,6 +1058,7 @@
     const cur = byId(L.currentId), nxt = cur ? nextAfter(cur.id) : byId(L.standbyId);
     if ((cur && cur.type === 'video' || nxt && nxt.type === 'video') && !videoOpen()) add('warn', 'video', `${cur && cur.type === 'video' ? 'This' : 'The next'} number has video, but the video output window is closed.`, 'Click Video output.');
     if (S.settings.wpOn && parseWpCode(S.settings.wpCode) && wpState.fails >= 3) add('warn', 'phones', "Phones aren't getting updates (the website can't be reached).", 'Check the internet. The show is not affected.');
+    if (S.settings.camOn && !camLiveNow() && !cam.starting) add('warn', 'camera', `The camera isn't showing (${cam.err || 'waiting for it'}).`, 'Check its cable, or pick it again in Video output → Camera.');
     if (streamer.want && !(streamer.state.live && streamer.state.gen === streamer.gen)) add('warn', 'stream', 'The live stream is reconnecting.', 'Check the internet. The show is not affected.');
     else if (streamer.want && streamer.slowSince && Date.now() - streamer.slowSince > 8000) add('warn', 'streamslow', `The live stream is falling behind (${streamer.state.health && streamer.state.health.speed != null ? streamer.state.health.speed.toFixed(2) + '×' : 'slow'}).`, S.settings.stAuto !== false ? 'It lowers the quality by itself if this goes on. The show is not affected.' : 'Lower the stream quality in Settings → Streaming. The show is not affected.');
     health.items = items;
@@ -1601,7 +1603,8 @@
       try {
         const v = outWin.document.getElementById('v'), slate = outWin.document.getElementById('slate');
         if (!v) return; // still loading; showVideo runs again when it has
-        if (isVid) {
+        const camLive = S.settings.camOn && camLiveNow();
+        if (isVid && !(camLive && S.settings.camVid === 'camera')) {
           const cap = captureOf(active, fresh);
           if (v.srcObject !== cap) {
             v.srcObject = cap;
@@ -1611,6 +1614,13 @@
           v.play().catch(() => {});
           countFrames(v);
           slate.hidden = true;
+        } else if (camLive) {
+          // the stage camera, with the show overlay drawn over it
+          if (v.srcObject !== cam.stream) v.srcObject = cam.stream;
+          outFeed.cap = null; v.play().catch(() => {});
+          slate.hidden = true;
+        } else if (S.settings.camOn) {
+          v.srcObject = null; outFeed.cap = null; slate.hidden = false; slate.textContent = cam.err ? `Camera: ${cam.err}` : 'Waiting for the camera…';
         } else if (S.settings.outGraphics) {
           // "Take graphics live": the same title card the stream shows, instead of black.
           const st = gfxStream();
@@ -1618,6 +1628,7 @@
           outFeed.cap = null; v.play().catch(() => {});
           slate.hidden = true;
         } else { v.srcObject = null; outFeed.cap = null; slate.hidden = false; slate.textContent = ''; }
+        updateOverlay(true);
       } catch (err) { log('video output error', String(err)); }
     }
   }
@@ -1655,7 +1666,7 @@
       await desk.chooseDisplay(d.id);
       outWin = window.open('output.html', 'videoout');
       if (!outWin) { toast("Couldn't open the video window."); return; }
-      outWin.addEventListener('load', safe(() => { showVideo(); updateOutTimes(); }));
+      outWin.addEventListener('load', safe(() => { showVideo(); updateOutTimes(); updateOverlay(true); }));
       const watch = setInterval(() => { if (!videoOpen()) { clearInterval(watch); outWin = null; videoButton(); showVideo(); } }, 1000);
       toast(d.primary ? 'The video opened in a window on the main screen. Choose another screen for full screen.' : `Video output is full screen on ${screenName(d, ds.indexOf(d))} (${d.width}×${d.height}).`, 5000);
     }
@@ -1694,7 +1705,7 @@
     let doc; try { doc = outWin.document; } catch (_) { return null; }
     const box = doc && doc.getElementById('times'); if (!box) return null;
     const mode = S.settings.outTimes || 'always', d = outTimesData();
-    const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video);
+    const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video) && !S.settings.camOn;
     box.hidden = !show;
     doc.body.classList.toggle('with-times', show); // the picture moves up into the space above the strip
     // the same colours as the stream picture (Settings → Streaming → Stream picture), or the LCARS look
@@ -1713,8 +1724,193 @@
   }
   setInterval(safe(updateOutTimes), 1000);
   on('vTimes', 'change', () => { S.settings.outTimes = $('vTimes').value; saveSettings(); updateOutTimes(); });
+  /* ---------- camera input ----------
+     A USB camera or capture device shown on the video output, for teachers and crew backstage. It is opened
+     once, here; the video output and the preview in the Video output window both show the same picture.
+     If it is unplugged, the output says so and it reconnects when it comes back. It never falls back to a
+     different camera by itself (a laptop's own webcam on the projector would be a surprise). */
+  const cam = { stream: null, err: '', starting: null, label: '', lastTry: 0 };
+  const camLiveNow = () => !!(cam.stream && cam.stream.getVideoTracks().some(t => t.readyState === 'live'));
+  async function camList() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').map(d => ({ id: d.deviceId, label: d.label || 'Camera ' + d.deviceId.slice(0, 6) })); }
+    catch (_) { return []; }
+  }
+  function camStop() { if (cam.stream) { cam.stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }); } cam.stream = null; }
+  function camStart() {
+    if (camLiveNow()) return Promise.resolve(true);
+    if (cam.starting) return cam.starting;
+    cam.lastTry = Date.now();
+    return (cam.starting = (async () => {
+      try {
+        const id = S.settings.camId;
+        const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+        if (!S.settings.camOn) { st.getTracks().forEach(t => t.stop()); return false; }
+        camStop();
+        cam.stream = st; cam.err = '';
+        const tr = st.getVideoTracks()[0], set = tr.getSettings ? tr.getSettings() : {};
+        cam.label = `${tr.label || 'Camera'}${set.width ? ` · ${set.width}×${set.height}${set.frameRate ? ` at ${Math.round(set.frameRate)} fps` : ''}` : ''}`;
+        tr.addEventListener('ended', safe(() => { if (cam.stream !== st) return; log('camera disconnected'); cam.stream = null; cam.err = 'disconnected'; banner('camera', 'The camera was disconnected. The video output says so; it reconnects by itself when the camera is back.', 'warn'); showVideo(); renderCam(); }));
+        unbanner('camera'); log('camera on', cam.label);
+        return true;
+      } catch (err) {
+        cam.err = err && err.name === 'OverconstrainedError' ? "the chosen camera isn't connected" : err && err.name === 'NotAllowedError' ? 'access to the camera was refused' : err && err.name === 'NotFoundError' ? 'no camera found' : err && err.name === 'NotReadableError' ? 'the camera is in use by another program' : String(err && err.message || err);
+        log('camera failed', cam.err);
+        return false;
+      } finally { cam.starting = null; showVideo(); renderCam(); }
+    })());
+  }
+  function camApply() { if (S.settings.camOn) camStart(); else { camStop(); cam.err = ''; unbanner('camera'); } showVideo(); updateOutTimes(); renderCam(); }
+  navigator.mediaDevices.addEventListener('devicechange', safe(() => { if (S.settings.camOn && !camLiveNow()) camStart(); if ($('dlgVideo').open) fillCams(); }));
+  setInterval(safe(() => { if (S.settings.camOn && !camLiveNow() && !cam.starting && Date.now() - cam.lastTry > 10000) camStart(); }), 2000); // keeps trying while it's wanted
+  async function fillCams() {
+    const list = await camList(), sel = $('camSel'), cur = S.settings.camId;
+    sel.replaceChildren(h('option', { value: '' }, 'Default camera'), ...list.map(c => h('option', { value: c.id }, c.label)));
+    if (cur && !list.some(c => c.id === cur)) sel.append(h('option', { value: cur }, '(not connected) chosen camera'));
+    sel.value = cur || '';
+  }
+  function renderCam() {
+    if (!$('camMsg')) return;
+    $('camOn').checked = !!S.settings.camOn;
+    $('camMsg').textContent = !S.settings.camOn ? 'Off.' : camLiveNow() ? `Live: ${cam.label}` : cam.starting ? 'Starting the camera…' : `Not showing: ${cam.err || 'waiting for the camera'}.`;
+    const pv = $('camPrev');
+    const want = camLiveNow() ? cam.stream : null;
+    if (pv.srcObject !== want) { pv.srcObject = want; if (want) pv.play().catch(() => {}); }
+    pv.classList.toggle('on', !!want);
+    $('ovlPh').hidden = !!want;
+    updateOverlay(true);
+  }
+  on('camOn', 'change', async () => {
+    S.settings.camOn = $('camOn').checked; saveSettings(); camApply();
+    if (S.settings.camOn) { await camStart(); fillCams(); if (!videoOpen()) toast('The camera shows on the video output. Open it on a screen above.'); }
+  });
+  on('camSel', 'change', () => { S.settings.camId = $('camSel').value; saveSettings(); camStop(); camApply(); });
+  on('camRefresh', 'click', () => { fillCams(); if (S.settings.camOn && !camLiveNow()) camStart(); });
+  on('camVid', 'change', () => { S.settings.camVid = $('camVid').value; saveSettings(); showVideo(); });
+
+  /* ---------- camera overlay ----------
+     Chosen in the Video output window, like the layout builder: layout, size, corner, see-through, and which
+     items show (for teachers: who's on, next, the one after, "to the wings", the running order; for crew: song
+     countdown, progress, clock, the next number's start time, show end, next cue). Updated twice a second. */
+  const OVL_ITEMS = [
+    { k: 'now', g: 'teachers', label: 'On stage now' }, { k: 'next', g: 'teachers', label: 'Next number' }, { k: 'after', g: 'teachers', label: 'Number after that' },
+    { k: 'wings', g: 'teachers', label: '"To the wings" prompt' }, { k: 'list', g: 'teachers', label: 'Running order (side list)' },
+    { k: 'left', g: 'crew', label: 'Song countdown' }, { k: 'bar', g: 'crew', label: 'Progress bar' }, { k: 'clock', g: 'crew', label: 'Clock' },
+    { k: 'nextAt', g: 'crew', label: 'Next number start time' }, { k: 'ends', g: 'crew', label: 'Show ends' }, { k: 'cue', g: 'crew', label: 'Next cue' }
+  ];
+  const OVL_PRESETS = {
+    teachers: { layout: 'corner', size: 's', pos: 'tl', op: 90, show: ['now', 'next', 'after', 'wings'] },
+    crew: { layout: 'corner', size: 's', pos: 'tr', op: 90, show: ['left', 'bar', 'clock', 'nextAt', 'ends', 'cue'] },
+    minimal: { layout: 'corner', size: 'xs', pos: 'br', op: 85, show: ['now', 'left', 'next'] },
+    all: { layout: 'split', size: 's', pos: 'tr', op: 90, show: ['now', 'next', 'after', 'wings', 'left', 'bar', 'clock', 'nextAt', 'ends', 'cue'] }
+  };
+  const OVL_SIZE = { xs: .6, s: .72, m: .85, l: 1 };
+  function ovl() {
+    const o = S.settings.ovl && typeof S.settings.ovl === 'object' ? S.settings.ovl : (S.settings.ovl = { layout: 'split', size: 's', pos: 'tr', op: 90, wings: 5, show: ['now', 'next', 'wings', 'left', 'bar', 'clock', 'ends', 'cue'] });
+    if (!Array.isArray(o.show)) o.show = [];
+    if (!o.wings) o.wings = 5;
+    return o;
+  }
+  const escH = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function overlayData() {
+    const L = S.live, playing = !!(active && active.track && (L.state === 'playing' || L.state === 'paused'));
+    const cur = playing ? active.track : null;
+    const next = playing ? nextAfter(cur.id) : (byId(L.standbyId) || (L.state === 'idle' ? firstTrack() : null));
+    const after = next ? nextAfter(next.id) : null;
+    const etas = etaTimes();
+    const nextAt = next && playing ? etas.get(next.id) || null : null;
+    const left = playing ? Math.max(0, effEnd(cur) - active.time) : 0;
+    const prog = playing ? clamp((active.time - effStart(cur)) / Math.max(0.1, effLen(cur)), 0, 1) : 0;
+    const ci = cueInfo(), cue = ci.nextCue ? { text: ci.nextCue.text || CT[ci.nextCue.type] || 'Cue', in: ci.nextIn } : null;
+    const rem = enabled().length ? showRemaining() : 0;
+    const o = ovl(), wingsSoon = !!next && (!playing || (nextAt != null && nextAt - Date.now() <= o.wings * 60000));
+    const en = enabled(), anchor = cur || next, ai = anchor ? en.indexOf(anchor) : -1;
+    const list = ai < 0 ? [] : en.slice(Math.max(0, ai - 2), ai + 5).map(t => ({ n: numberOf(t), name: label(t), st: cur && t.id === cur.id ? 'now' : L.played.has(t.id) ? 'done' : '', at: etas.get(t.id) || null }));
+    return { playing, state: L.state, cur: cur && { n: numberOf(cur), name: label(cur) }, next: next && { n: numberOf(next), name: label(next) }, after: after && { n: numberOf(after), name: label(after) },
+      nextAt, left, prog, cue, clock: clockTxt(Date.now()), rem, endsAt: rem ? Date.now() + rem * 1000 : 0, wingsSoon, list };
+  }
+  function overlayHTML(o, d) {
+    const s = new Set(o.show), size = OVL_SIZE[o.size] || .72, E2 = escH;
+    const nowName = d.cur ? `#${d.cur.n} ${E2(d.cur.name)}` : '';
+    const nowBlock = s.has('now') ? `<div><span class="ox-lbl">${d.cur ? `On stage · #${d.cur.n}` : d.state === 'paused' ? 'Paused' : 'Nothing on stage'}</span><span class="ox-mid">${d.cur ? E2(d.cur.name) : '–'}</span></div>` : '';
+    const nextLbl = d.next ? `${d.playing ? 'Next' : 'Standing by'} · #${d.next.n}${s.has('nextAt') && d.nextAt ? ' · ' + clockTxt(d.nextAt) : ''}` : 'Next';
+    const nextBlock = s.has('next') ? `<div><span class="ox-lbl">${nextLbl}</span><span class="ox-mid">${d.next ? E2(d.next.name) : (d.playing ? 'Last number' : '–')}</span></div>` : '';
+    const afterBlock = s.has('after') && d.after ? `<span class="ox-sm">Then #${d.after.n} ${E2(d.after.name)}</span>` : '';
+    const wingsBlock = s.has('wings') && d.next && d.wingsSoon ? `<span class="ox-ready">${E2(d.next.name)} to the wings now</span>` : '';
+    const leftBlock = s.has('left') ? `<div class="ox-row"><span class="ox-lbl">Song left</span><span class="ox-big${d.playing && d.left < 15 ? ' ox-soon' : ''}">${d.playing ? fmt(d.left) : '–'}</span></div>` : '';
+    const barBlock = s.has('bar') ? `<div class="ox-bar"><i style="width:${Math.round(d.prog * 100)}%"></i></div>` : '';
+    const clockBits = [s.has('clock') ? d.clock : '', s.has('nextAt') && !s.has('next') && d.nextAt ? 'Next ' + clockTxt(d.nextAt) : ''].filter(Boolean);
+    const clockBlock = clockBits.length ? `<div class="ox-row">${clockBits.map(x => `<span class="ox-sm">${E2(x)}</span>`).join('')}</div>` : '';
+    const endsBlock = s.has('ends') && d.rem ? `<div class="ox-row"><span class="ox-sm">Show ends ${clockTxt(d.endsAt)}</span><span class="ox-sm">${fmt(d.rem)}</span></div>` : '';
+    const cueBlock = s.has('cue') && d.cue ? `<div class="ox-row"><span class="ox-lbl">Next cue</span><span class="ox-sm" style="color:#fff">${E2(d.cue.text)}${d.cue.in != null ? ` · <b>${fmt(Math.max(0, d.cue.in))}</b>` : ''}</span></div>` : '';
+    const teach = nowBlock + nextBlock + afterBlock + wingsBlock, crew = leftBlock + barBlock + clockBlock + endsBlock;
+    const w = c => `width:${c}cqw`;
+    let out = '';
+    if (o.layout === 'corner') {
+      const inner = teach + crew + cueBlock;
+      if (inner) out = `<div class="ox ox-glass ox-${['tl', 'tr', 'bl', 'br'].includes(o.pos) ? o.pos : 'tr'}" style="${w(26 * size + 4)}">${inner}</div>`;
+    } else if (o.layout === 'split') {
+      if (teach) out += `<div class="ox ox-glass ox-tl" style="${w(26 * size + 4)}">${teach}</div>`;
+      if (crew) out += `<div class="ox ox-glass ox-tr" style="${w(20 * size + 3)}">${crew}</div>`;
+      if (s.has('cue') && d.cue) out += `<div class="ox ox-glass ox-chip ox-botc"><span class="ox-lbl">Next cue</span><span class="ox-sm" style="color:#fff">${E2(d.cue.text)}</span>${d.cue.in != null ? `<span class="ox-mid">${fmt(Math.max(0, d.cue.in))}</span>` : ''}</div>`;
+    } else if (o.layout === 'bar') {
+      const cells = [];
+      if (s.has('now')) cells.push(`<div>${nowBlock.slice(5, -6)}${barBlock}</div>`);
+      if (s.has('left')) cells.push(`<div><span class="ox-lbl">Song left</span><span class="ox-big${d.playing && d.left < 15 ? ' ox-soon' : ''}">${d.playing ? fmt(d.left) : '–'}</span></div>`);
+      if (s.has('next')) cells.push(`<div>${nextBlock.slice(5, -6)}${afterBlock}</div>`);
+      if (wingsBlock) cells.push(`<div>${wingsBlock}</div>`);
+      if (cueBlock) cells.push(`<div><span class="ox-lbl">Next cue${d.cue.in != null ? ' · ' + fmt(Math.max(0, d.cue.in)) : ''}</span><span class="ox-sm">${E2(d.cue.text)}</span></div>`);
+      if (s.has('clock') || (s.has('ends') && d.rem)) cells.push(`<div class="ox-right"><span class="ox-lbl">${s.has('clock') ? d.clock : 'Show'}</span>${s.has('ends') && d.rem ? `<span class="ox-sm">ends ${clockTxt(d.endsAt)} (${fmt(d.rem)})</span>` : ''}</div>`);
+      if (cells.length) out = `<div class="ox ox-lbar">${cells.join('')}</div>`;
+    } else { // side list
+      const rows = d.list.filter(r => s.has('list') || (s.has('now') && r.st === 'now') || (s.has('next') && d.next && r.n === d.next.n) || (s.has('after') && d.after && r.n === d.after.n));
+      const ol = rows.length ? `<ol>${rows.map(r => `<li class="${r.st}"><span class="tm">${r.n}</span><span class="t">${E2(r.name)}</span><span class="tm">${r.st === 'now' ? 'now' : r.st === 'done' ? '✓' : (s.has('nextAt') || s.has('list')) && r.at ? clockTxt(r.at) : ''}</span></li>`).join('')}</ol>` : '';
+      out = `<div class="ox ox-rail">${s.has('left') ? `<div><span class="ox-lbl">Song left</span><span class="ox-big${d.playing && d.left < 15 ? ' ox-soon' : ''}">${d.playing ? fmt(d.left) : '–'}</span></div>` : ''}${barBlock}${ol}${wingsBlock}${cueBlock}<div class="foot">${s.has('clock') ? `<span class="ox-sm">${d.clock}</span>` : ''}${s.has('ends') && d.rem ? `<span class="ox-sm">Ends ${clockTxt(d.endsAt)} · ${fmt(d.rem)}</span>` : ''}</div></div>`;
+    }
+    return out;
+  }
+  // Draws the overlay into an element (.ovx) and sets its size, see-through, colour and LCARS look.
+  function paintOverlay(el, holder, o, d, html) {
+    if (!el) return;
+    el.style.setProperty('--s', OVL_SIZE[o.size] || .72); el.style.setProperty('--op', (o.op || 90) / 100); el.style.setProperty('--acc', accent());
+    el.classList.toggle('lcars', !!S.settings.lcars);
+    if (holder) holder.classList.toggle('ovx-railed', o.layout === 'rail');
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  }
+  let ovlLast = 0;
+  function updateOverlay(force) {
+    if (!force && Date.now() - ovlLast < 400) return; ovlLast = Date.now();
+    const o = ovl(), want = !!S.settings.camOn, previewing = $('dlgVideo').open;
+    if (!want && !previewing) { if (videoOpen()) { try { const d = outWin.document, el = d.getElementById('ovl'); if (el && !el.hidden) { el.hidden = true; d.body.classList.remove('ovx-railed'); } } catch (_) {} } return; }
+    const data = overlayData(), html = overlayHTML(o, data);
+    if (videoOpen()) {
+      try { const d = outWin.document, el = d.getElementById('ovl'); if (el) { el.hidden = !want; if (want) paintOverlay(el, d.body, o, data, html); else d.body.classList.remove('ovx-railed'); } } catch (_) {}
+    }
+    if (previewing) { paintOverlay($('ovlPrev'), $('ovlFrame'), o, data, html); requestAnimationFrame(() => { const F = $('ovlFrame').getBoundingClientRect(); let a = 0; $('ovlPrev').querySelectorAll('.ox').forEach(x => { const r = x.getBoundingClientRect(); a += r.width * r.height; }); $('ovlCover').textContent = o.layout === 'rail' ? 'Covers nothing: the picture makes room for the list.' : F.width ? `Covers about ${Math.round(a / (F.width * F.height) * 100)}% of the picture.` : ''; }); }
+  }
+  setInterval(safe(() => updateOverlay(false)), 500);
+  function renderOvlControls() {
+    const o = ovl();
+    document.querySelectorAll('#ovlBox .seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(o[seg.dataset.ok] === b.dataset.v))));
+    $('ovlPosF').hidden = o.layout !== 'corner';
+    $('ovlOp').value = o.op || 90; $('ovlOpTxt').textContent = `${o.op || 90}%`; $('ovlWings').value = o.wings;
+    if (!$('ovlChecks').children.length) $('ovlChecks').replaceChildren(...['teachers', 'crew'].flatMap(g => [h('h4', null, g === 'teachers' ? 'For teachers' : 'For crew'), ...OVL_ITEMS.filter(i => i.g === g).map(i => h('label', null, h('input', { type: 'checkbox', value: i.k, id: 'ovl-' + i.k }), i.label))]));
+    document.querySelectorAll('#ovlChecks input').forEach(i => { i.checked = o.show.includes(i.value); });
+    updateOverlay(true);
+  }
+  on('ovlBox', 'click', e => {
+    const b = e.target.closest('.seg button'), p = e.target.closest('[data-preset]'), o = ovl();
+    if (b) { o[b.closest('.seg').dataset.ok] = b.dataset.v; if (b.closest('.seg').dataset.ok === 'layout' && b.dataset.v === 'rail' && !o.show.includes('list')) o.show.push('list'); }
+    else if (p) { Object.assign(o, JSON.parse(JSON.stringify(OVL_PRESETS[p.dataset.preset]))); }
+    else return;
+    saveSettings(); renderOvlControls(); showVideo();
+  });
+  on('ovlChecks', 'change', e => { const o = ovl(), v = e.target.value; o.show = e.target.checked ? [...new Set([...o.show, v])] : o.show.filter(x => x !== v); if (v === 'list' && e.target.checked) o.layout = 'rail'; saveSettings(); renderOvlControls(); });
+  on('ovlOp', 'input', () => { ovl().op = +$('ovlOp').value; saveSettings(); renderOvlControls(); });
+  on('ovlWings', 'change', () => { ovl().wings = clamp(Math.round(+$('ovlWings').value || 5), 1, 30); saveSettings(); renderOvlControls(); });
   async function openVideoDialog() {
     $('vTimes').value = S.settings.outTimes || 'always';
+    $('camVid').value = S.settings.camVid === 'camera' ? 'camera' : 'number';
+    fillCams(); renderCam(); renderOvlControls();
     const ds = await desk.displays();
     const here = videoOpen() ? await desk.videoScreen() : null;
     const pick = ds.find(d => d.id === vChoice) || ds.find(d => d.id === here) || savedScreen(ds) || ds.find(d => !d.primary) || ds[0];
@@ -2147,6 +2343,7 @@
       else if (want) add('ok', `Video goes to screen ${ds.indexOf(want) + 1}: ${want.label}`);
       add(outWin && !outWin.closed ? 'ok' : 'warn', outWin && !outWin.closed ? 'Video output window is open' : 'Video output window is closed', outWin && !outWin.closed ? '' : 'Click “Video output” in the top bar.');
     }
+    if (S.settings.camOn) { group('Camera'); if (!camLiveNow()) await camStart(); add(camLiveNow() ? 'ok' : 'bad', camLiveNow() ? `Camera live: ${cam.label}` : `The camera isn't showing: ${cam.err || 'not started'}`, camLiveNow() ? `Overlay: ${({ corner: 'one corner', split: 'teachers left, crew right', bar: 'bottom bar', rail: 'side list' })[ovl().layout]}, ${ovl().show.length} items.` : 'Check the cable, or choose the camera in Video output → Camera.', camLiveNow() ? null : { label: 'Video output', fn: () => { $('dlgPreflight').close(); openVideoDialog(); } }); }
     // Computer
     group('Computer');
     const info = await desk.systemInfo();
@@ -3182,13 +3379,14 @@
     setInterval(updateText, 100);
     setInterval(safe(tick), 25);
     setTimeout(safe(() => testVideoCaps(false)), 1500); // which kinds of video can this computer show?
-    setTimeout(safe(() => loadEncoders()), 6000); // which video encoders can the stream use? (a few short test encodes, at low priority)
+    setTimeout(safe(() => loadEncoders()), 6000);
+    if (S.settings.camOn) setTimeout(safe(() => camStart()), 1200); // the backstage camera, if it was on // which video encoders can the stream use? (a few short test encodes, at low priority)
     log('ready', S.show.name, S.show.tracks.length + ' songs');
   }
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, updateOutTimes, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, updateOutTimes, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });

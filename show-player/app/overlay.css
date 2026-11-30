@@ -1,0 +1,40 @@
+/* Camera overlay: show information laid over the stage camera on the video output, and in the Video output
+   window's preview. The container it sits in sets container-type:inline-size, so every size is a share of the
+   picture's width (cqw) times --s (the size setting): it looks the same on a projector and in the preview. */
+.ovx{position:absolute; inset:0; pointer-events:none; color:#fff; font-family:system-ui,-apple-system,'Segoe UI',Inter,sans-serif;
+  --acc:#F2C200; --s:.72; --op:.9; --pbg:rgba(9,13,28,.8); --pline:color-mix(in srgb, var(--acc) 50%, transparent); --plbl:var(--acc)}
+.ovx.lcars{--pbg:#000; --pline:#CC99CC; --plbl:#FF9966}
+.ovx .ox{position:absolute; opacity:var(--op)}
+.ovx .ox-glass{background:var(--pbg); border:calc(.12cqw * var(--s)) solid var(--pline); border-radius:calc(.9cqw * var(--s));
+  padding:calc(.9cqw * var(--s)) calc(1.1cqw * var(--s)); display:grid; gap:calc(.45cqw * var(--s)); backdrop-filter:blur(4px)}
+.ovx.lcars .ox-glass{border-radius:calc(1.6cqw * var(--s)); border-width:calc(.3cqw * var(--s))}
+.ovx .ox-lbl{display:block; font:700 calc(.95cqw * var(--s))/1.15 system-ui,sans-serif; color:var(--plbl); letter-spacing:.11em; text-transform:uppercase}
+.ovx .ox-big{font:800 calc(2.6cqw * var(--s))/1.05 system-ui,sans-serif; font-variant-numeric:tabular-nums}
+.ovx .ox-mid{font:700 calc(1.6cqw * var(--s))/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ovx .ox-sm{font:500 calc(1.15cqw * var(--s))/1.3 system-ui,sans-serif; color:#d7dcea; white-space:nowrap}
+.ovx .ox-bar{height:calc(.5cqw * var(--s)); border-radius:9px; background:#ffffff26; overflow:hidden}
+.ovx .ox-bar i{display:block; height:100%; background:var(--acc)}
+.ovx .ox-ready{justify-self:start; font:700 calc(1.05cqw * var(--s))/1 system-ui,sans-serif; color:#111; background:var(--acc);
+  padding:calc(.4cqw * var(--s)) calc(.6cqw * var(--s)); border-radius:calc(.4cqw * var(--s)); white-space:nowrap}
+.ovx .ox-row{display:flex; justify-content:space-between; align-items:baseline; gap:calc(1cqw * var(--s))}
+.ovx .ox-right{text-align:right}
+.ovx .ox-soon{color:#ff5a5f}
+.ovx .ox-chip{display:flex; gap:calc(1cqw * var(--s)); align-items:center; white-space:nowrap}
+.ovx .ox-tl{left:1.4cqw; top:1.4cqw} .ovx .ox-tr{right:1.4cqw; top:1.4cqw} .ovx .ox-bl{left:1.4cqw; bottom:1.4cqw} .ovx .ox-br{right:1.4cqw; bottom:1.4cqw}
+.ovx .ox-botc{left:50%; bottom:1.4cqw; transform:translateX(-50%)}
+.ovx .ox-lbar{left:0; right:0; bottom:0; display:flex; background:linear-gradient(180deg, color-mix(in srgb, #222A50 92%, transparent), color-mix(in srgb, #0C0F1E 95%, transparent));
+  border-top:calc(.25cqw * var(--s)) solid var(--acc)}
+.ovx.lcars .ox-lbar{background:#000; border-top-color:#FF9966}
+.ovx .ox-lbar>div{flex:1 1 0; min-width:0; padding:calc(.8cqw * var(--s)) calc(1.2cqw * var(--s)); border-left:1px solid var(--pline); display:flex; flex-direction:column; justify-content:center; gap:calc(.2cqw * var(--s))}
+.ovx .ox-lbar>div:first-child{border-left:0}
+.ovx .ox-rail{top:0; right:0; bottom:0; width:22%; opacity:1; background:linear-gradient(180deg,#1a2244,#0c0f1e); border-left:calc(.25cqw * var(--s)) solid var(--acc);
+  padding:calc(1.1cqw * var(--s)); display:flex; flex-direction:column; gap:calc(.8cqw * var(--s)); box-sizing:border-box}
+.ovx.lcars .ox-rail{background:#000; border-left-color:#FF9966}
+.ovx .ox-rail ol{list-style:none; margin:0; padding:0; display:grid; gap:calc(.35cqw * var(--s))}
+.ovx .ox-rail li{display:grid; grid-template-columns:calc(2cqw * var(--s)) minmax(0,1fr) auto; gap:calc(.5cqw * var(--s)); font:500 calc(1.1cqw * var(--s))/1.25 system-ui,sans-serif; color:#c8cfe2}
+.ovx .ox-rail li .t{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.ovx .ox-rail li .tm{font-variant-numeric:tabular-nums; color:#9aa5c2}
+.ovx .ox-rail li.done{opacity:.45}
+.ovx .ox-rail li.now{color:#fff; font-weight:700; background:color-mix(in srgb, var(--acc) 18%, transparent); border-radius:5px}
+.ovx .ox-rail li.now .tm{color:var(--acc)}
+.ovx .ox-rail .foot{margin-top:auto; display:grid; gap:2px; border-top:1px solid #ffffff22; padding-top:calc(.6cqw * var(--s))}
