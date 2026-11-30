@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { Readable } = require('stream');
-const { spawn, execFileSync } = require('child_process');
+const { spawn } = require('child_process');
 const nodeNet = require('net');
 
 const SHOW_EXT = 'recital';
@@ -54,9 +54,13 @@ let videoWin = null;      // the video output window, while it's open
 
 /* ---------- logging ---------- */
 let logStream = null;
+let logBytes = 0;
+const LOG_CAP = 50 * 1024 * 1024; // a day's log never grows past this, whatever repeats
 function log(...parts) {
+  if (logBytes > LOG_CAP) return;
   const line = `${new Date().toISOString()} ${parts.map(p => typeof p === 'string' ? p : JSON.stringify(p)).join(' ')}\n`;
-  try { if (logStream) logStream.write(line); } catch (_) { /* never let logging stop the show */ }
+  logBytes += line.length;
+  try { if (logStream) logStream.write(logBytes > LOG_CAP ? `${new Date().toISOString()} log is full for today (50 MB); logging paused\n` : line); } catch (_) { /* never let logging stop the show */ }
 }
 process.on('uncaughtException', err => log('main uncaughtException', String(err && err.stack || err)));
 process.on('unhandledRejection', err => log('main unhandledRejection', String(err && err.stack || err)));
@@ -93,6 +97,7 @@ function start() {
   fs.mkdirSync(path.join(userDir, 'backups'), { recursive: true });
   logStream = fs.createWriteStream(path.join(userDir, 'logs', `show-${new Date().toISOString().slice(0, 10)}.log`), { flags: 'a' });
   logStream.on('error', () => { logStream = null; }); // e.g. the disk is full: carry on without the log rather than fail
+  try { logBytes = fs.statSync(logStream.path).size; } catch (_) { logBytes = 0; }
   log('start', app.getVersion(), process.platform, os.release());
   const prev = readJson(path.join(userDir, 'live.json'));
   if (prev && prev.state === 'playing') log('previous run ended while playing', prev);
@@ -215,6 +220,7 @@ function createWindow() {
   let hangTimer = null;
   win.on('unresponsive', () => {
     log('page unresponsive');
+    clearTimeout(hangTimer);
     hangTimer = setTimeout(async () => {
       const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Keep waiting', 'Reload and resume'], defaultId: 0, title: 'Not responding',
         message: 'Recital Show Player has stopped responding.', detail: 'Reloading picks up the show where it was.' });
@@ -569,7 +575,7 @@ function startGpuSampler() {
 }
 // How fast the processor is running compared with its normal speed (Windows: "% Processor Performance"; over 100
 // means turbo). Under load, a low number means it's slowed down by heat or a power-saving setting.
-const cpuPerf = { v: null, at: 0, proc: null };
+const cpuPerf = { v: null, at: 0, proc: null, fails: 0 };
 function startCpuPerfSampler() {
   if (process.platform !== 'win32' || process.env.SHOW_PLAYER_NO_GPU_SAMPLER) return;
   const launch = () => {
@@ -587,7 +593,7 @@ function startCpuPerfSampler() {
         if (buf.length > 1e5) buf = '';
       });
       proc.on('error', () => { cpuPerf.proc = null; });
-      proc.on('exit', () => { if (cpuPerf.proc === proc) { cpuPerf.proc = null; setTimeout(launch, 30000); } });
+      proc.on('exit', () => { if (cpuPerf.proc === proc) { cpuPerf.proc = null; if (++cpuPerf.fails <= 5) setTimeout(launch, 30000); } });
     } catch (_) { cpuPerf.proc = null; }
   };
   launch();
@@ -829,9 +835,17 @@ ipcMain.handle('video:convert', (_e, { src, duration }) => new Promise(resolve =
   } catch (err) { converting = null; resolve({ ok: false, error: friendly(err) }); }
 }));
 app.on('before-quit', () => { try { if (converting) converting.kill('SIGKILL'); } catch (_) {} });
+let ffmpegCheck = null;
 ipcMain.handle('stream:check', () => {
-  try { const out = execFileSync(ffmpegPath(), ['-hide_banner', '-version'], { timeout: 8000 }).toString(); return { ok: true, version: (out.split('\n')[0] || '').slice(0, 80) }; }
-  catch (err) { return { ok: false, error: 'ffmpeg, which streaming needs, could not be found.' }; }
+  if (ffmpegCheck && ffmpegCheck.ok) return ffmpegCheck;
+  return new Promise(resolve => {
+    try {
+      require('child_process').execFile(ffmpegPath(), ['-hide_banner', '-version'], { timeout: 8000, windowsHide: true }, (err, out) => {
+        ffmpegCheck = err ? { ok: false, error: 'ffmpeg, which streaming needs, could not be found.' } : { ok: true, version: (String(out).split('\n')[0] || '').slice(0, 80) };
+        resolve(ffmpegCheck);
+      });
+    } catch (_) { resolve({ ok: false, error: 'ffmpeg, which streaming needs, could not be found.' }); }
+  });
 });
 ipcMain.handle('stream:start', async (_e, cfg) => {
   if (stream.proc) return { ok: true, gen: stream.gen };
@@ -860,6 +874,7 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
     stream.encoder = encoder; stream.quality = quality; stream.dry = dry; stream.health = null; stream.lastStats = '';
     proc.stdin.on('error', err => log('stream input error', friendly(err)));
     proc.stderr.on('data', d => {
+      if (gen !== stream.gen) return; // an ffmpeg that's been stopped: its last words don't describe the new one
       const txt = d.toString();
       const m = /frame=\s*\d+.*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+x)/.exec(txt);
       const hs = parseStreamStats(txt);
@@ -867,7 +882,10 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
       if (m) stream.lastStats = `${m[1]} · ${m[2]}`;
       else if (txt.trim()) { stream.error = txt.trim().split('\n').pop().slice(0, 200); log('stream', stream.error); }
     });
-    proc.on('error', err => { stream.error = /ENOENT/.test(String(err)) ? 'ffmpeg, which streaming needs, could not be found.' : friendly(err); log('stream failed to start', stream.error); });
+    proc.on('error', err => {
+      stream.error = /ENOENT/.test(String(err)) ? 'ffmpeg, which streaming needs, could not be found.' : friendly(err); log('stream failed to start', stream.error);
+      if (stream.proc === proc) { stream.proc = null; closeAudioPipe(stream.audio); stream.audio = null; if (gen === stream.gen) streamReport({ ended: true, code: -1, gen }); }
+    });
     proc.on('exit', (code, signal) => {
       log('stream ended', { code, signal });
       if (stream.proc === proc) { stream.proc = null; closeAudioPipe(stream.audio); stream.audio = null; }
@@ -878,7 +896,7 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
     log('stream started', dry ? 'dry run' : process.env.SHOW_PLAYER_STREAM_OUT ? 'test file' : target.replace(/\/[^/]*$/, '/•••'), `${quality}p`, encoder);
     streamReport();
     return { ok: true, gen };
-  } catch (err) { return { ok: false, error: friendly(err) }; }
+  } catch (err) { closeAudioPipe(audio); return { ok: false, error: friendly(err) }; }
 });
 ipcMain.on('stream:data', (_e, buf) => {
   const p = stream.proc; if (!p || !p.stdin.writable) return;

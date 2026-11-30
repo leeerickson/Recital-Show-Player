@@ -401,15 +401,16 @@ const Engine = (() => {
     const len = +res.headers.get('content-length') || 0;
     if (len > maxBytes) { res.body && res.body.cancel(); throw new Error('too-large'); }
     const data = await res.arrayBuffer();
-    const buf = await ctx.decodeAudioData(data);
+    let buf = await ctx.decodeAudioData(data);
     const channels = [];
     for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) channels.push(new Float32Array(buf.getChannelData(c)));
+    const rate = buf.sampleRate, kept = keep ? buf : null; buf = null; // the decoded copy can go now unless it's kept (hot sounds)
     const id = ++wid;
     const result = await new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      getWorker().postMessage({ id, rate: buf.sampleRate, channels, buckets: 2400 }, channels.map(c => c.buffer));
+      getWorker().postMessage({ id, rate, channels, buckets: 2400 }, channels.map(c => c.buffer));
     });
-    if (keep) result.buffer = buf;
+    if (kept) result.buffer = kept;
     return result;
   }
   async function decode(url) { const res = await fetch(url); if (!res.ok) throw new Error('File not found'); return ctx.decodeAudioData(await res.arrayBuffer()); }

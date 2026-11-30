@@ -201,7 +201,7 @@
   /* ---------- loudness + waveform analysis (one at a time, in the background) ---------- */
   const queue = []; let analysing = false;
   const deferred = []; // big files waiting for the music to stop
-  setInterval(() => { if (deferred.length && S.live.state !== 'playing' && S.live.state !== 'paused') { deferred.splice(0).forEach(t => { if (t.anError === 'Will be measured when the music stops.') t.anError = ''; queueAnalysis(t); }); } }, 3000);
+  setInterval(() => { if (deferred.length && S.live.state !== 'playing' && S.live.state !== 'paused' && !(S.live.state === 'standby' && S.live.played.size > 0)) { deferred.splice(0).forEach(t => { if (t.anError === 'Will be measured when the music stops.') t.anError = ''; queueAnalysis(t); }); } }, 3000);
   const sigOk = (t, info) => t.sig && info && t.sig.size === info.size && Math.abs((t.sig.mtime || 0) - (info.mtime || 0)) < 2000;
   function queueAnalysis(item, opts = {}) { if (!queue.includes(item)) queue.push(item); if (opts.buffer) item._wantBuffer = true; runQueue(); }
   async function runQueue() {
@@ -216,8 +216,12 @@
           t.missing = false;
           const wantBuf = t._wantBuffer; delete t._wantBuffer;
           if (t.an && t.an.peaks && sigOk(t, info) && !wantBuf) continue;
-          // Measuring loads the whole file into memory. Mid-song, big files wait until the music stops.
-          if (info.size > 80 * 1024 * 1024 && (S.live.state === 'playing' || S.live.state === 'paused') && !(t.an && sigOk(t, info))) {
+          // Measuring decodes the whole file into memory (a compressed file grows about ten times). During the show
+          // (playing, paused, or standing by between numbers) only small files are measured; the rest wait for the end.
+          const inShow = S.live.state === 'playing' || S.live.state === 'paused' || (S.live.state === 'standby' && S.live.played.size > 0);
+          const lossless = /\.(wav|wave|aif|aiff|flac)$/i.test(t.path), vid = isVideo(t.name || t.path);
+          const tooBig = vid ? info.size > 40 * 1024 * 1024 : lossless ? info.size > 60 * 1024 * 1024 : info.size > 12 * 1024 * 1024;
+          if (inShow && tooBig && !(t.an && sigOk(t, info))) {
             if (wantBuf) t._wantBuffer = true;
             deferred.push(t); t.anError = t.anError || 'Will be measured when the music stops.'; continue;
           }
@@ -981,9 +985,9 @@
   on('specBox', 'click', () => { S.settings.specOn = !S.settings.specOn; saveSettings(); renderSpecToggle(); });
   function drawMeters() {
     const m = E.meters();
-    const pct = db => clamp((db + 60) / 60 * 100, 0, 100) + '%';
-    $('mL').style.width = pct(m.peakL); $('mR').style.width = pct(m.peakR);
-    $('hL').style.left = pct(m.holdL); $('hR').style.left = pct(m.holdR);
+    const pct = db => Math.round(clamp((db + 60) / 60 * 100, 0, 100) * 2) / 2 + '%';
+    const st = (id, prop, v) => { const el = $(id); if (el._v !== v) { el._v = v; el.style[prop] = v; } };
+    st('mL', 'width', pct(m.peakL)); st('mR', 'width', pct(m.peakR)); st('hL', 'left', pct(m.holdL)); st('hR', 'left', pct(m.holdR));
     if (frameN % 12 === 0) $('meterTxt').textContent = `Peak ${Math.max(m.holdL, m.holdR).toFixed(1)} dBFS · limiter ${m.gr < -0.1 ? m.gr.toFixed(1) + ' dB' : 'idle'}${E.duckGain.gain.value < 0.95 ? ' · ducked' : ''}`;
   }
 
@@ -991,7 +995,7 @@
   const HIST = 120; // two minutes of history
   const sys = { cpu: [], app: [], lag: [], ram: [], appMem: [], gpu: [], last: null, maxLag: 0, lagNow: 0, battery: null, heap0: null };
   let lagT = performance.now();
-  setInterval(() => { const n = performance.now(); const lag = Math.max(0, n - lagT - 250); lagT = n; if (lag > sys.maxLag) sys.maxLag = lag; if (lag > 300) log('event loop lag', Math.round(lag)); }, 250);
+  setInterval(() => { const n = performance.now(); const lag = Math.max(0, n - lagT - 250); lagT = n; if (lag > sys.maxLag) sys.maxLag = lag; if (lag > 300 && n - (sys.lagLogged || 0) > 10000) { sys.lagLogged = n; log('event loop lag', Math.round(lag)); } }, 250);
   const mb = b => `${Math.round(b / 1048576)} MB`, gb = b => `${(b / 1073741824).toFixed(1)} GB`;
   const ramUsedPct = s => 100 * (1 - s.freeMem / s.totalMem);
   function sparkline(canvas, series, max = 100) {
@@ -1595,7 +1599,7 @@
     S.filePath = filePath; S.dirty = !!dirty; $('dirty').hidden = !S.dirty;
     S.selectedId = S.show.tracks[0] ? S.show.tracks[0].id : null;
     const L = S.live; Object.assign(L, { state: 'idle', currentId: null, standbyId: null, nextId: null, lastId: null, cueFrom: null, lastCue: null, inBreak: null }); L.played = new Set();
-    active = null; decks.forEach(d => d.unload()); hotBuffers.clear(); fillerStop();
+    active = null; decks.forEach(d => d.unload()); hotBuffers.clear(); fillerStop(); peakCache.clear();
     $('showName').value = S.show.name;
     $('fLevel').value = S.show.fillerOpts.levelDb; $('fLevelTxt').textContent = `${S.show.fillerOpts.levelDb} dB`;
     applySettings();
@@ -1626,7 +1630,11 @@
   const outFeed = { cap: null, frames: 0, lastFrames: -1, still: 0, reconnects: [], counting: null };
   function captureOf(deck, fresh) {
     const ended = deck.capture && !deck.capture.getVideoTracks().some(t => t.readyState === 'live') && deck.el.videoWidth > 0;
-    if (fresh || !deck.capture || ended) deck.capture = deck.el.captureStream();
+    if (fresh || !deck.capture || ended) {
+      const old = deck.capture;
+      deck.capture = deck.el.captureStream();
+      if (old && old !== deck.capture) { old.onaddtrack = null; old.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }); }
+    }
     return deck.capture;
   }
   function countFrames(v) {
@@ -2177,16 +2185,17 @@
     $('chatBox').classList.toggle('unread', chat.unread > 0);
   }
   desk.onWpChat(safe(c => {
-    chat.on = c.on;
+    const onChanged = chat.on !== c.on; chat.on = c.on;
     const known = new Set(chat.messages.map(m => m.id));
     const fresh = c.messages.filter(m => !known.has(m.id));
     const first = !chat.loaded; chat.loaded = true;
+    const hadFresh = chat.messages.some(m => m.fresh);
     chat.messages.forEach(m => { m.fresh = false; });
     for (const m of fresh) { const fromCrew = m.role !== 'desk'; chat.messages.push({ ...m, fresh: fromCrew && !first }); if (fromCrew && !first) chat.unread++; }
     if (chat.messages.length > 80) chat.messages.splice(0, chat.messages.length - 80);
     const last = fresh.filter(m => m.role !== 'desk').pop();
     if (last && !first) { toast(`${last.from}: ${last.text}`, 7000); log('chat in', last.from, last.text); }
-    renderChat();
+    if (fresh.length || hadFresh || onChanged || first) renderChat(); // nothing new: leave the list alone (this arrives every 2 s)
   }));
   async function chatSend() {
     const el = $('chatReply'), text = el.value.trim(); if (!text) return;
@@ -2921,7 +2930,7 @@
     }
     if (autoLevel === run) autoLevel = null;
   });
-  on('dlgTest', 'close', () => { if (rc.running) rc.abort = true; calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
+  on('dlgTest', 'close', () => { for (const id of ['vtAvc', 'vtHevc']) { const v = $(id); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {} } if (rc.running) rc.abort = true; calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
 
   /* ---------- LCARS mode (Easter egg) ---------- */
   function applyTheme() {
@@ -3307,10 +3316,33 @@
     if (sb) { const nx = nextAfter(sb.id); return { kicker: 'UP NEXT', big: label(sb), sub: sub(sb), next: nx ? label(nx) : '', nextLabel: 'THEN' }; }
     return { kicker: 'WELCOME', big: S.settings.stTitle || S.show.name, sub: '', next: '' };
   }
+  const fitCache = new Map();
   function fitFont(g, text, max, min, width, weight = 850) {
-    let size = max;
-    for (; size > min; size -= 2) { g.font = `${weight} ${size}px Archivo, Arial, sans-serif`; if (g.measureText(text).width <= width) break; }
+    const key = `${weight}|${max}|${min}|${Math.round(width)}|${text}`;
+    let size = fitCache.get(key);
+    if (size == null) {
+      for (size = max; size > min; size -= 2) { g.font = `${weight} ${size}px Archivo, Arial, sans-serif`; if (g.measureText(text).width <= width) break; }
+      if (fitCache.size > 300) fitCache.clear();
+      fitCache.set(key, size);
+    }
+    g.font = `${weight} ${size}px Archivo, Arial, sans-serif`;
     return size;
+  }
+  // The big headline with its soft glow (a 40 px blur is slow to draw), drawn once into its own canvas per text.
+  const glowCache = { key: '', c: null, y0: 0 };
+  function glowText(g, text, size, acc, W, k, y) {
+    const key = `${text}|${size}|${acc}|${W}|${g.textAlign}|${g.textBaseline}`;
+    if (glowCache.key !== key) {
+      const pad = Math.ceil(60 * k), c = glowCache.c || document.createElement('canvas');
+      c.width = W; c.height = Math.ceil(size * 1.6 + pad * 2);
+      const o = c.getContext('2d');
+      o.textAlign = g.textAlign; o.textBaseline = g.textBaseline;
+      o.shadowColor = hexA(acc, 0.45); o.shadowBlur = 40 * k; o.fillStyle = '#FFFFFF';
+      o.font = `850 ${size}px Archivo, Arial, sans-serif`;
+      const y0 = pad + size; o.fillText(text, W / 2, y0);
+      Object.assign(glowCache, { key, c, y0 });
+    }
+    g.drawImage(glowCache.c, 0, y - glowCache.y0);
   }
   function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function drawCard(g, W, H, opts) {
@@ -3372,8 +3404,7 @@
     g.fillStyle = acc; g.fillText(info.kicker, W / 2 + 2 * k, 283 * k + lift);
     g.letterSpacing = '0px';
     const bigSize = fitFont(g, info.big, Math.round(108 * k), Math.round(44 * k), W * 0.86);
-    g.save(); g.shadowColor = hexA(acc, 0.45); g.shadowBlur = 40 * k; g.fillStyle = '#FFFFFF';
-    g.font = `850 ${bigSize}px Archivo, Arial, sans-serif`; g.fillText(info.big, W / 2, 380 * k + lift); g.restore();
+    glowText(g, info.big, bigSize, acc, W, k, 380 * k + lift);
     if (info.sub) { g.fillStyle = '#C9CEDD'; fitFont(g, info.sub, Math.round(32 * k), Math.round(18 * k), W * 0.8, 500); g.fillText(info.sub, W / 2, 462 * k + lift); }
     g.globalAlpha = 1;
     if (S.phones.message) { g.fillStyle = acc; fitFont(g, S.phones.message, Math.round(26 * k), Math.round(16 * k), W * 0.8, 650); g.fillText(S.phones.message, W / 2, 530 * k); }
