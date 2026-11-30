@@ -8,17 +8,28 @@
 html,body{margin:0; height:100%; background:#000; overflow:hidden; cursor:none}
 video{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000}
 #slate{position:absolute; inset:0; display:grid; place-items:center; color:#333; font:16px system-ui}
-/* Times strip: the clock, when the next number is expected, and how long until the show ends */
-#times{position:absolute; left:2vw; right:2vw; bottom:2.2vh; display:flex; justify-content:space-between; gap:2vw; z-index:5;
-  font-family:system-ui,-apple-system,'Segoe UI',sans-serif; color:#fff; pointer-events:none}
+/* Times strip: the clock, when the next number is expected, and how long until the show ends.
+   It has its own band at the bottom: while it shows, the picture (video or title graphics) fits in the space
+   above it, so it never covers anything. Colours follow the stream picture's colour (set by the main window). */
+:root{--acc:#F2C200; --th:12vh; --tbg1:#0C0F1E; --tbg2:#222A50; --tlbl:var(--acc); --tline:var(--acc)}
+body.with-times video, body.with-times #slate{bottom:auto; height:calc(100% - var(--th))}
+#times{position:absolute; left:0; right:0; bottom:0; height:var(--th); box-sizing:border-box; display:flex; align-items:stretch; gap:1.4vw;
+  padding:1.2vh 2vw; z-index:5; pointer-events:none; color:#fff; font-family:system-ui,-apple-system,'Segoe UI',sans-serif;
+  background:linear-gradient(180deg, var(--tbg2), var(--tbg1)); border-top:.35vh solid var(--tline)}
 #times[hidden]{display:none}
-#times .tb{background:rgba(0,0,0,.62); border:1px solid rgba(255,255,255,.18); border-radius:1.2vh; padding:1vh 1.6vw; min-width:16vw;
-  display:flex; flex-direction:column; gap:.2vh; backdrop-filter:blur(4px)}
+#times .tb{display:flex; flex-direction:column; justify-content:center; gap:.2vh; min-width:15vw; padding:0 1vw;
+  border-left:.35vh solid color-mix(in srgb, var(--acc) 55%, transparent)}
+#times .tb:first-child{border-left:0; padding-left:0}
 #times .tb.mid{flex:1; min-width:0; text-align:center}
-#times .tb.end{text-align:right}
-#times .lbl{font-size:1.5vh; letter-spacing:.14em; text-transform:uppercase; opacity:.7}
-#times b{font-size:3.8vh; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1}
+#times .tb.end{text-align:right; padding-right:0}
+#times .lbl{font-size:1.5vh; letter-spacing:.16em; text-transform:uppercase; color:var(--tlbl); font-weight:700}
+#times b{font-size:4.2vh; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.05}
 #times .sub{font-size:1.9vh; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* LCARS mode: the starship-console look, like the main window */
+:root.lcars{--tbg1:#000; --tbg2:#000; --tlbl:#FF9966; --tline:#FF9966}
+:root.lcars #times{border-top:0; padding-top:.6vh}
+:root.lcars #times .tb{border-left:0; border-radius:2vh; background:#000; outline:.4vh solid #CC99CC; outline-offset:-.4vh; padding:0 1.6vw}
+:root.lcars #times .lbl{font-family:'Antonio','Arial Narrow',sans-serif; letter-spacing:.2em}
 </style>
 </head>
 <body>

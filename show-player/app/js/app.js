@@ -1696,6 +1696,11 @@
     const mode = S.settings.outTimes || 'always', d = outTimesData();
     const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video);
     box.hidden = !show;
+    doc.body.classList.toggle('with-times', show); // the picture moves up into the space above the strip
+    // the same colours as the stream picture (Settings → Streaming → Stream picture), or the LCARS look
+    const root = doc.documentElement, acc = accent();
+    if (root.style.getPropertyValue('--acc') !== acc) root.style.setProperty('--acc', acc);
+    root.classList.toggle('lcars', !!S.settings.lcars);
     if (!show) return d;
     const set = (id, v) => { const el = doc.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
     set('tNow', d.now);
@@ -2637,7 +2642,7 @@
     $('sLcars').setAttribute('aria-pressed', String(!!S.settings.lcars));
     $('sLcars').textContent = S.settings.lcars ? 'LCARS mode: on' : 'LCARS mode';
   }
-  on('sLcars', 'click', () => { S.settings.lcars = !S.settings.lcars; saveSettings(); applyTheme(); toast(S.settings.lcars ? 'LCARS mode engaged.' : 'Back to the standard look.'); });
+  on('sLcars', 'click', () => { S.settings.lcars = !S.settings.lcars; saveSettings(); applyTheme(); updateOutTimes(); toast(S.settings.lcars ? 'LCARS mode engaged.' : 'Back to the standard look.'); });
 
   /* ---------- video display test: which kinds of video can this computer show? ----------
      Really plays two tiny built-in clips (H.264 and HEVC) and counts decoded frames. Run at start-up and from
@@ -2847,7 +2852,7 @@
     const sr = S.settings.speed; if (sr && sr.up) $('sSpeedMsg').textContent = `Last test: upload ${sr.up} Mbps (${new Date(sr.at).toLocaleString()}). Recommended: ${recommendQ(sr.up) ? recommendQ(sr.up) + 'p' : 'too slow to stream'}.`;
     loadEncoders(); renderEncoders();
     $('sStTitle').oninput = safe(() => { S.settings.stTitle = $('sStTitle').value; saveSettings(); });
-    $('sStAccent').value = S.settings.stAccent; $('sStAccent').onchange = safe(() => { S.settings.stAccent = $('sStAccent').value; saveSettings(); });
+    $('sStAccent').value = S.settings.stAccent; $('sStAccent').onchange = safe(() => { S.settings.stAccent = $('sStAccent').value; saveSettings(); updateOutTimes(); });
     $('sStProgress').checked = S.settings.stProgress !== false; $('sStProgress').onchange = safe(() => { S.settings.stProgress = $('sStProgress').checked; saveSettings(); });
     $('sLogoName').textContent = S.settings.stLogo ? S.settings.stLogo.split(/[\\/]/).pop() : 'No logo';
     renderStream();
