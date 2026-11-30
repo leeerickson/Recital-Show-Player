@@ -719,7 +719,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const fb = await sp(() => ({ failed: [...SP.enc.failed], enc: SP.streamer.state.encoder, live: SP.streamer.state.live, h: SP.streamer.state.health, q: SP.streamer.state.quality }));
   ok(fb.failed.includes('h264_nvenc') && fb.enc === 'libx264' && fb.live, `when the graphics-chip encoder fails, the stream switches to the processor and carries on (${JSON.stringify({ failed: fb.failed, enc: fb.enc })})`);
   ok(fb.h && fb.h.fps > 0 && fb.q === '720', `the stream reports whether it's keeping up (${fb.h ? `${fb.h.speed}× · ${fb.h.fps} fps · ${fb.h.kbps} kb/s` : 'nothing'})`);
-  await sp(() => SP.openSettings('stream')); await sleep(1300);
+  await sp(() => SP.openSettings('stream'));
+  await waitFor(() => /Keeping up|Falling behind/.test(document.getElementById('sStHealth').textContent), null, 8000).catch(() => {}); // refreshes once a second; slow on a busy runner
   ok(/Keeping up|Falling behind/.test(await win.textContent('#sStHealth')) && /x264|Processor/.test(await win.textContent('#sStHealth')), `Settings → Streaming shows the stream's health (${(await win.textContent('#sStHealth')).slice(0, 90)})`);
   await win.keyboard.press('Escape');
   // Can't keep up: it steps down a quality level and carries on
