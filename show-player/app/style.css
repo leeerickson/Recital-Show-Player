@@ -579,3 +579,13 @@ button.sys:hover{border-color:var(--line)}
 .ovl-checks label{display:flex; gap:6px; align-items:center; min-height:24px}
 .ovl-presets{gap:6px; flex-wrap:wrap; margin-top:6px}
 #ovlWings{width:90px}
+
+/* Intermission marker in the playlist */
+.brk{display:flex; align-items:center; gap:8px; margin:4px 0; padding:6px 10px; border-radius:8px; border:1px dashed color-mix(in srgb, var(--accent) 60%, transparent); color:var(--accent); font-size:13px; font-weight:650; cursor:context-menu; user-select:none}
+.brk .bi{font-size:15px}
+.brk .bt{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.brk .bm{font-family:var(--f-mono); font-size:12px; color:var(--muted); font-weight:500}
+.brk.on{border-style:solid; background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--ink)}
+.brk.on .bm{color:var(--accent); font-weight:700}
+.int-screen{font-size:12.5px; margin-top:2px}
+:root[data-theme="lcars"] .brk{border-radius:999px; border:2px solid var(--lc-lav, #CC99CC); color:var(--lc-orange, #FF9966)}

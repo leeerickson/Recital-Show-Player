@@ -81,7 +81,7 @@
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
-    camOn: false, camId: '', camVid: 'number', ovl: null,
+    camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
   };
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
@@ -90,7 +90,7 @@
     eqOn: true, hpf: true, mbOn: false, mbAmount: 1, spatialOn: false, width: 1.3, bassCentre: true, duckDb: -12, hotDb: 0,
     xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10, fillerAuto: true, autoResume: true, trimNew: true };
   const ROOM_KEYS = ['masterDb', 'balance', 'trimL', 'trimR'];
-  const newShow = () => ({ id: uid(), name: 'Recital', tracks: [], filler: [], fillerOpts: { loop: true, shuffle: false, levelDb: -6 }, hotCues: Array(8).fill(null) });
+  const newShow = () => ({ id: uid(), name: 'Recital', tracks: [], breaks: [], filler: [], fillerOpts: { loop: true, shuffle: false, levelDb: -6 }, hotCues: Array(8).fill(null) });
   const S = {
     settings: { ...DEFAULTS, geq: Array(32).fill(0) }, show: newShow(), filePath: null, dirty: false, selectedId: null,
     live: { state: 'idle', currentId: null, standbyId: null, nextId: null, played: new Set(), lastId: null, cueFrom: null, failed: null, lastCue: null, lastPos: 0, busy: false, fadingOut: false, xfade: null, endsAt: 0 },
@@ -120,6 +120,8 @@
     return null;
   }
   const firstTrack = () => enabled()[0] || null;
+  // Intermission markers sit after a song (S.show.breaks: { id, afterId, minutes, message }) and move with it.
+  const breakAfter = id => (S.show.breaks || []).find(b => b.afterId === id) || null;
 
   /* ---------- decks ---------- */
   const mkVideo = () => { const v = document.createElement('video'); v.playsInline = true; v.disablePictureInPicture = true; $('deckHost').append(v); return v; };
@@ -265,7 +267,9 @@
     let t = byId(L.standbyId);
     if (!t || !t.enabled) t = L.state === 'idle' ? firstTrack() : null;
     if (!t) { toast(tracks().length ? 'Nothing is standing by. Click a song and choose "Play this next".' : 'Add songs to the show first.'); return; }
-    if (fillerState.playing && S.settings.fillerAuto) fillerFadeOut(2.5);
+    log('GO', label(t), { preshow: fillerState.playing, fading: fillerState.fading, intermission: !!L.inBreak });
+    if (fillerState.playing && (S.settings.fillerAuto || L.inBreak)) fillerFadeOut(2.5);
+    if (L.inBreak) endBreak();
     const from = L.cueFrom && L.cueFrom.id === t.id ? L.cueFrom.at : null;
     await startTrack(t, from != null ? { at: from } : {});
   }
@@ -354,10 +358,43 @@
     const next = t ? nextAfter(t.id) : null;
     if (active) { active.stop(0.02); }
     active = null; L.currentId = null; L.fadingOut = false;
+    const brk = t && !reh.running ? breakAfter(t.id) : null;
     if (next) { L.standbyId = next.id; setState('standby'); }
     else { L.standbyId = null; setState(t ? 'ended' : 'idle'); }
+    if (brk) startBreak(brk);
     showVideo();
   }
+  /* ---------- intermission markers ----------
+     When the song before a marker ends, the intermission begins by itself: pre-show music plays, the intermission
+     timer starts (phones count down, and the video screen shows the countdown if chosen) and the next number
+     stands by. GO fades the music out, stops the timer and carries straight on with the show. */
+  function startBreak(b) {
+    const L = S.live, msg = b.message || `Intermission: ${b.minutes} minutes`;
+    L.inBreak = b.id;
+    S.phones.intermissionEnds = Date.now() + b.minutes * 60000; S.phones.breakMsg = msg;
+    if (!S.phones.message) { S.phones.message = msg; $('phoneMsg').value = msg; }
+    $('intMin').value = b.minutes; $('intGo').textContent = 'Stop timer';
+    if (S.show.filler.some(f => !f.missing)) fillerPlay(); else toast('Intermission: add pre-show music (Pre-show & intermission tab) to play music now.', 6000);
+    const nx = byId(L.standbyId);
+    log('intermission start', b.minutes + ' min');
+    banner('break', `Intermission (${b.minutes} min). Pre-show music is playing.${nx ? ` GO starts “${label(nx)}”.` : ''}`, 'info');
+    pushStatus(true); renderLists(); updateOutTimes();
+  }
+  function endBreak() {
+    const L = S.live; if (!L.inBreak) return;
+    L.inBreak = null; S.phones.intermissionEnds = 0;
+    if (S.phones.message && S.phones.message === S.phones.breakMsg) { S.phones.message = ''; $('phoneMsg').value = ''; }
+    S.phones.breakMsg = '';
+    $('intGo').textContent = 'Start intermission timer'; $('intLeft').textContent = '';
+    unbanner('break'); log('intermission end');
+    pushStatus(true); renderLists(); updateOutTimes();
+  }
+  function addBreak(t, minutes = 15) {
+    if (breakAfter(t.id)) return;
+    (S.show.breaks = S.show.breaks || []).push({ id: uid(), afterId: t.id, minutes, message: '' });
+    changed(); renderLists(); toast(`Intermission added after “${label(t)}”.`);
+  }
+  function removeBreak(b) { if (S.live.inBreak === b.id) endBreak(); S.show.breaks = S.show.breaks.filter(x => x !== b); changed(); renderLists(); }
   function cueNext(id) {
     const L = S.live, t = byId(id); if (!t) return;
     if (!t.enabled) { t.enabled = true; changed(); }
@@ -448,7 +485,8 @@
       if (d && d !== active) { const p = loadDeck(d, next, effStart(next)); p.catch(err => { log('preload failed', next.name, err.message); L.preFail = { id: next.id, at: Date.now() }; preload = { deck: null, id: null, promise: null }; }); preload = { deck: d, id: next.id, promise: p }; }
     }
     if (nextFailed) next = null;
-    if (next && t.transition === 'crossfade') {
+    if (next && breakAfter(t.id)) { /* an intermission comes first: the song plays to its end, then the break starts */ }
+    else if (next && t.transition === 'crossfade') {
       const xf = clamp(+t.xfade || 5, 0.5, Math.max(0.5, effLen(next) / 2));
       if (left <= xf) { startTrack(next, { xfade: Math.max(0.3, left) }); return; }
     } else if (next && t.transition === 'straight') {
@@ -471,11 +509,14 @@
     const L = S.live; let total = 0, t = null;
     if ((L.state === 'playing' || L.state === 'paused') && active && active.track) { t = active.track; total += Math.max(0, effEnd(t) - active.time); }
     else { t = byId(L.standbyId) || (L.state === 'idle' ? firstTrack() : null); if (!t) return 0; total += effLen(t) - fromOffset(t); }
+    if (!((L.state === 'playing' || L.state === 'paused') && active) && L.inBreak) total += Math.max(0, S.phones.intermissionEnds - Date.now()) / 1000;
     const seen = new Set([t.id]);
     let cur = t, n = nextAfter(t.id);
     while (n && !seen.has(n.id)) {
       seen.add(n.id); total += effLen(n);
-      if (cur.transition === 'crossfade') total -= Math.min(+cur.xfade || 0, effLen(n) / 2);
+      const brk = breakAfter(cur.id);
+      if (brk) total += brk.minutes * 60;
+      else if (cur.transition === 'crossfade') total -= Math.min(+cur.xfade || 0, effLen(n) / 2);
       cur = n; n = nextAfter(n.id); if (S.live.nextId && n && n.id === S.live.nextId) n = null; // the "next" override only applies once
     }
     return Math.max(0, total);
@@ -530,7 +571,16 @@
         h('span', { class: 't2' }, t.dance ? t.title : (t.cls || t.name)),
         h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)));
     });
-    list.replaceChildren(...rows);
+    // intermission markers go right after their song
+    const withBreaks = [];
+    rows.forEach((row, i) => {
+      withBreaks.push(row);
+      const b = breakAfter(tracks()[i].id); if (!b) return;
+      const on = L.inBreak === b.id, left = on ? Math.max(0, (S.phones.intermissionEnds - Date.now()) / 1000) : 0;
+      withBreaks.push(h('li', { class: 'brk' + (on ? ' on' : ''), 'data-brk': b.id, title: 'Intermission: when the song above ends, pre-show music plays and the timer starts. GO carries on with the show. Right-click to change.' },
+        h('span', { class: 'bi' }, '☕'), h('span', { class: 'bt' }, b.message || 'Intermission'), h('span', { class: 'bm', 'data-brkleft': on ? '1' : null }, on ? fmt(left) : `${b.minutes} min`)));
+    });
+    list.replaceChildren(...withBreaks);
     renderEtas();
     $('showCount').textContent = enabled().length;
     const tot = enabled().reduce((a, t) => a + effLen(t), 0);
@@ -551,13 +601,16 @@
     const playing = active && active.track && (L.state === 'playing' || L.state === 'paused');
     let cur = playing ? active.track : (byId(L.standbyId) || (L.state === 'idle' ? firstTrack() : null));
     if (!cur) return out;
-    let cursor = Date.now() + (playing ? Math.max(0, effEnd(cur) - active.time) : effLen(cur) - fromOffset(cur)) * 1000;
-    if (!playing) out.set(cur.id, Date.now());
+    const breakLeft = !playing && L.inBreak ? Math.max(0, S.phones.intermissionEnds - Date.now()) : 0; // standing by during an intermission
+    let cursor = Date.now() + breakLeft + (playing ? Math.max(0, effEnd(cur) - active.time) : effLen(cur) - fromOffset(cur)) * 1000;
+    if (!playing) out.set(cur.id, Date.now() + breakLeft);
     const seen = new Set([cur.id]);
     let n = nextAfter(cur.id);
     while (n && !seen.has(n.id)) {
       seen.add(n.id);
-      const start = cursor - (cur.transition === 'crossfade' ? Math.min(+cur.xfade || 0, effLen(n) / 2) * 1000 : 0);
+      const brk = breakAfter(cur.id);
+      if (brk) cursor += brk.minutes * 60000;
+      const start = cursor - (!brk && cur.transition === 'crossfade' ? Math.min(+cur.xfade || 0, effLen(n) / 2) * 1000 : 0);
       out.set(n.id, start);
       cursor = start + effLen(n) * 1000;
       cur = n; n = nextAfter(n.id);
@@ -689,7 +742,7 @@
     $('nowDance').textContent = t ? label(t) : (L.state === 'ended' ? 'That was the last song' : tracks().length ? 'Nothing standing by' : 'Add songs to start');
     $('nowTitle').textContent = t ? [t.dance ? t.title : '', t.cls].filter(Boolean).join(' · ') : '';
     $('nowNum').textContent = t && t.enabled ? `#${numberOf(t)} of ${enabled().length}` : '';
-    $('nowTrans').textContent = t ? `then: ${TR[t.transition]}${t.transition === 'crossfade' ? ` ${t.xfade}s` : ''}` : '';
+    $('nowTrans').textContent = t ? (breakAfter(t.id) ? `then: intermission (${breakAfter(t.id).minutes} min)` : `then: ${TR[t.transition]}${t.transition === 'crossfade' ? ` ${t.xfade}s` : ''}`) : '';
     const nx = playing ? nextAfter(t.id) : (t ? nextAfter(t.id) : null);
     const showNext = playing ? nx : t;
     // "Up next": while playing, the song after this one; while standing by, the one that GO starts.
@@ -743,6 +796,7 @@
       if (!S.phones.intermissionEnds) return;
       const s = (S.phones.intermissionEnds - Date.now()) / 1000;
       $('intLeft').textContent = s > 0 ? fmt(s) : '0:00';
+      const bl = document.querySelector('#plist [data-brkleft]'); if (bl) bl.textContent = s > 0 ? fmt(s) : '0:00';
       if (s <= 0 && intermissionToasted !== S.phones.intermissionEnds) { intermissionToasted = S.phones.intermissionEnds; toast('Intermission timer is up.'); }
     });
     part('filler', renderFillerStrip);
@@ -1183,16 +1237,22 @@
   });
 
   /* ---------- pre-show / intermission music ---------- */
-  const fillerState = { playing: false, id: null, sel: null, fading: false };
+  const fillerState = { playing: false, id: null, sel: null, fading: false, ticket: 0 };
   async function fillerPlay(id) {
     const list = S.show.filler.filter(t => !t.missing);
     if (!list.length) { toast('Add pre-show music first (Pre-show & intermission tab).'); return; }
     let t = S.show.filler.find(x => x.id === (id || fillerState.sel)) || (S.show.fillerOpts.shuffle ? list[Math.floor(Math.random() * list.length)] : list[0]);
+    // Each request gets a ticket. A fade-out or stop takes a new one, so a request still loading when GO is
+    // pressed (a slow drive, a big file) can't start the music afterwards.
+    const ticket = ++fillerState.ticket;
+    log('filler start', t.name);
     try {
-      fillerState.fading = false;
       await fillerDeck.load(t, mediaUrl(t.path), gainFor(t), 0);
+      if (ticket !== fillerState.ticket) { log('filler start cancelled', t.name); return; }
       if (!t.duration) t.duration = fillerDeck.el.duration;
+      fillerState.fading = false;
       await fillerDeck.play(1, fillerState.playing ? 0 : 1.5);
+      if (ticket !== fillerState.ticket) { fillerDeck.stop(0.3); log('filler start cancelled', t.name); return; }
       fillerState.playing = true; fillerState.id = t.id;
       log('filler', t.name);
     } catch (err) { log('filler failed', t.name, err.message); t.missing = true; toast(`Couldn't play “${t.title}”. Skipping it.`); setTimeout(safe(fillerNext), 300); }
@@ -1210,12 +1270,13 @@
     fillerPlay(n.id);
   }
   function fillerFadeOut(sec = 3) {
+    fillerState.ticket++; // cancels a request still loading
     if (!fillerState.playing) return;
     fillerState.fading = true; fillerDeck.fade(0, sec, 'out');
     setTimeout(safe(() => { if (fillerState.fading) fillerStop(); }), sec * 1000 + 50);
     pushStatus(true);
   }
-  function fillerStop() { fillerDeck.stop(0.05); fillerState.playing = false; fillerState.fading = false; renderLists(); pushStatus(true); }
+  function fillerStop() { fillerState.ticket++; fillerDeck.stop(0.05); fillerState.playing = false; fillerState.fading = false; renderLists(); pushStatus(true); }
   fillerDeck.el.addEventListener('ended', safe(() => { if (fillerState.playing && !fillerState.fading) fillerNext(); }));
   function renderFillerStrip() {
     const t = S.show.filler.find(x => x.id === fillerState.id);
@@ -1329,6 +1390,7 @@
       { act: 'top', label: 'Send to top', disabled: tracks()[0] === t, fn: () => moveTrack(t, 'top') },
       { act: 'bottom', label: 'Send to bottom', disabled: tracks()[tracks().length - 1] === t, fn: () => moveTrack(t, 'bottom') },
       { act: 'skip', label: t.enabled ? 'Leave out of the show' : 'Put back in the show', disabled: isCur, fn: () => { t.enabled = !t.enabled; changed(); renderLists(); renderInspector(); renderTransport(); } },
+      breakAfter(t.id) ? { act: 'unbreak', label: 'Remove the intermission after this', fn: () => removeBreak(breakAfter(t.id)) } : { act: 'break', label: 'Add intermission after this song', fn: () => addBreak(t) },
       '-',
       { act: 'reveal', label: 'Show file in folder', disabled: !t.path, fn: async () => { if (!(await desk.revealMedia(t.path))) toast("The file can't be found. Use Preflight → Find missing files."); } },
       { act: 'replace', label: 'Replace file…', disabled: isCur, fn: () => replaceFile(t) },
@@ -1350,7 +1412,18 @@
       { act: 'delete', label: 'Remove from pre-show music', danger: true, fn: () => { if (fillerState.id === t.id && fillerState.playing) fillerNext(); S.show.filler = S.show.filler.filter(x => x.id !== t.id); changed(); renderLists(); } }
     ]);
   }
-  on('plist', 'contextmenu', e => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = byId(row.dataset.id); if (t) trackMenu(t, e.clientX, e.clientY); });
+  function breakMenu(b, x, y) {
+    const t = byId(b.afterId), live = S.live.inBreak === b.id;
+    ctxOpen(x, y, `Intermission${t ? ` after “${label(t)}”` : ''}`, [
+      ...(live ? [{ act: 'endbreak', label: 'End the intermission now', fn: () => endBreak() }, '-'] : [{ act: 'startbreak', label: 'Start the intermission now', disabled: S.live.state === 'playing' || S.live.state === 'paused', fn: () => startBreak(b) }, '-']),
+      { head: 'Length' },
+      ...[10, 15, 20, 25, 30].map(m => ({ act: 'len-' + m, label: `${m} minutes`, check: b.minutes === m, fn: () => { b.minutes = m; if (live) { S.phones.intermissionEnds = Date.now() + m * 60000; pushStatus(true); } changed(); renderLists(); renderTransport(); } })),
+      '-',
+      { act: 'msg', label: b.message ? 'Clear the custom message' : 'Use the phone message box text as its message', disabled: !b.message && !S.phones.message, fn: () => { b.message = b.message ? '' : S.phones.message; changed(); renderLists(); } },
+      { act: 'delete', label: 'Remove intermission', danger: true, fn: () => removeBreak(b) }
+    ]);
+  }
+  on('plist', 'contextmenu', e => { const br = e.target.closest('.brk'); if (br) { e.preventDefault(); const b = (S.show.breaks || []).find(x => x.id === br.dataset.brk); if (b) breakMenu(b, e.clientX, e.clientY); return; } const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = byId(row.dataset.id); if (t) trackMenu(t, e.clientX, e.clientY); });
   on('flist', 'contextmenu', e => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = S.show.filler.find(x => x.id === row.dataset.id); if (t) fillerMenu(t, e.clientX, e.clientY); });
   on('plist', 'dblclick', e => { const row = e.target.closest('.row'); if (row) cueNext(row.dataset.id); });
   function setupDrag(listId, getArr, setArr, where) {
@@ -1425,6 +1498,8 @@
     if (t.id === L.currentId && (L.state === 'playing' || L.state === 'paused')) { toast("You can't remove the song that's playing."); return false; }
     const after = nextAfter(t.id); // worked out before it's gone
     const i = tracks().indexOf(t); if (i < 0) return false;
+    const b = breakAfter(t.id); // its intermission stays where it was: after the song before
+    if (b) { const prev = tracks()[i - 1]; if (prev && !breakAfter(prev.id)) b.afterId = prev.id; else S.show.breaks = S.show.breaks.filter(x => x !== b); }
     S.show.tracks.splice(i, 1);
     if (L.standbyId === t.id) { L.standbyId = after && after.id !== t.id ? after.id : null; if (!L.standbyId && L.state === 'standby') L.state = 'idle'; }
     if (L.nextId === t.id) L.nextId = null;
@@ -1515,10 +1590,11 @@
     const base = newShow();
     S.show = { ...base, ...show, fillerOpts: { ...base.fillerOpts, ...(show.fillerOpts || {}) } };
     S.show.hotCues = Array.from({ length: 8 }, (_, i) => (show.hotCues || [])[i] || null);
+    S.show.breaks = (Array.isArray(show.breaks) ? show.breaks : []).filter(b => b && S.show.tracks.some(t => t.id === b.afterId)).map(b => ({ id: b.id || uid(), afterId: b.afterId, minutes: clamp(+b.minutes || 15, 1, 90), message: String(b.message || '') }));
     for (const t of [...S.show.tracks, ...S.show.filler]) { t.props = t.props || []; t.cues = t.cues || []; if (t.enabled == null) t.enabled = true; }
     S.filePath = filePath; S.dirty = !!dirty; $('dirty').hidden = !S.dirty;
     S.selectedId = S.show.tracks[0] ? S.show.tracks[0].id : null;
-    const L = S.live; Object.assign(L, { state: 'idle', currentId: null, standbyId: null, nextId: null, lastId: null, cueFrom: null, lastCue: null }); L.played = new Set();
+    const L = S.live; Object.assign(L, { state: 'idle', currentId: null, standbyId: null, nextId: null, lastId: null, cueFrom: null, lastCue: null, inBreak: null }); L.played = new Set();
     active = null; decks.forEach(d => d.unload()); hotBuffers.clear(); fillerStop();
     $('showName').value = S.show.name;
     $('fLevel').value = S.show.fillerOpts.levelDb; $('fLevelTxt').textContent = `${S.show.fillerOpts.levelDb} dB`;
@@ -1705,9 +1781,21 @@
     let doc; try { doc = outWin.document; } catch (_) { return null; }
     const box = doc && doc.getElementById('times'); if (!box) return null;
     const mode = S.settings.outTimes || 'always', d = outTimesData();
-    const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video) && !S.settings.camOn;
+    // the intermission countdown card
+    const ic = doc.getElementById('inter'), iLeft = S.phones.intermissionEnds - Date.now();
+    const showInter = !!ic && S.settings.intScreen !== false && S.phones.intermissionEnds > 0 && iLeft > -60000 && !d.playing;
+    if (ic) {
+      ic.hidden = !showInter;
+      if (showInter) {
+        const setI = (id, v) => { const el = doc.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
+        setI('iLeft', iLeft > 0 ? fmt(iLeft / 1000) : '0:00');
+        setI('iMsg', iLeft > 0 ? (S.phones.message || '') : 'The show will continue shortly');
+        setI('iNext', d.next ? `Up next: ${label(d.next)}` : '');
+      }
+    }
+    const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video) && !S.settings.camOn && !showInter;
     box.hidden = !show;
-    doc.body.classList.toggle('with-times', show); // the picture moves up into the space above the strip
+    doc.body.classList.toggle('with-times', show && !showInter); // the picture moves up into the space above the strip
     // the same colours as the stream picture (Settings → Streaming → Stream picture), or the LCARS look
     const root = doc.documentElement, acc = accent();
     if (root.style.getPropertyValue('--acc') !== acc) root.style.setProperty('--acc', acc);
@@ -2163,10 +2251,11 @@
   setInterval(safe(() => pushStatus(false)), 2000);
   on('phoneMsg', 'input', e => { S.phones.message = e.target.value; clearTimeout(on.msgT); on.msgT = setTimeout(() => pushStatus(true), 600); });
   on('intGo', 'click', () => {
-    if (S.phones.intermissionEnds > Date.now()) { S.phones.intermissionEnds = 0; $('intGo').textContent = 'Start intermission timer'; $('intLeft').textContent = ''; }
+    if (S.phones.intermissionEnds > Date.now()) { if (S.live.inBreak) { endBreak(); return; } S.phones.intermissionEnds = 0; $('intGo').textContent = 'Start intermission timer'; $('intLeft').textContent = ''; }
     else { S.phones.intermissionEnds = Date.now() + clamp(+$('intMin').value || 15, 1, 60) * 60000; $('intGo').textContent = 'Stop timer'; }
-    pushStatus(true);
+    pushStatus(true); updateOutTimes();
   });
+  on('intScreen', 'change', () => { S.settings.intScreen = $('intScreen').checked; saveSettings(); updateOutTimes(); });
 
   /* ---------- crash recovery snapshot ---------- */
   function snapshot() {
@@ -3371,7 +3460,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); renderGfxButton(); renderSpecToggle();
+    applySettings(); configureWp(); applyTheme(); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     await recover();
     renderTransport();
@@ -3386,7 +3475,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, updateOutTimes, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });

@@ -30,6 +30,18 @@ body.with-times video, body.with-times #slate{bottom:auto; height:calc(100% - va
 #times .lbl{font-size:1.5vh; letter-spacing:.16em; text-transform:uppercase; color:var(--tlbl); font-weight:700}
 #times b{font-size:4.2vh; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.05}
 #times .sub{font-size:1.9vh; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* Intermission countdown: a card over the whole picture while the intermission timer runs */
+#inter{position:absolute; inset:0; z-index:6; display:grid; place-items:center; background:radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--tbg2) 88%, transparent), color-mix(in srgb, var(--tbg1) 94%, transparent));
+  font-family:system-ui,-apple-system,'Segoe UI',sans-serif; color:#fff; pointer-events:none}
+#inter .ic{display:flex; flex-direction:column; align-items:center; gap:1.4cqw; text-align:center; padding:3cqw 6cqw; border-top:.35cqw solid var(--acc); border-bottom:.35cqw solid var(--acc)}
+#inter .ik{font-size:2.4cqw; font-weight:800; letter-spacing:.32em; text-transform:uppercase; color:var(--acc)}
+#inter b{font-size:13cqw; font-weight:800; line-height:.95; font-variant-numeric:tabular-nums; letter-spacing:-.02em}
+#inter .im{font-size:2.6cqw; font-weight:600; max-width:70cqw}
+#inter .in{font-size:2cqw; opacity:.8}
+#inter .im:empty, #inter .in:empty{display:none}
+:root.lcars #inter{background:#000}
+:root.lcars #inter .ic{border:.5cqw solid #CC99CC; border-radius:4cqw}
+:root.lcars #inter .ik{color:#FF9966}
 /* LCARS mode: the starship-console look, like the main window */
 :root.lcars{--tbg1:#000; --tbg2:#000; --tlbl:#FF9966; --tline:#FF9966}
 :root.lcars #times{border-top:0; padding-top:.6vh}
@@ -41,6 +53,7 @@ body.with-times video, body.with-times #slate{bottom:auto; height:calc(100% - va
 <video id="v" autoplay muted playsinline></video>
 <div id="slate"></div>
 <div id="ovl" class="ovx" hidden></div>
+<div id="inter" hidden><div class="ic"><span class="ik">Intermission</span><b id="iLeft">15:00</b><span class="im" id="iMsg"></span><span class="in" id="iNext"></span></div></div>
 <div id="times" hidden>
   <div class="tb"><span class="lbl">Time</span><b id="tNow"></b></div>
   <div class="tb mid"><span class="lbl" id="tNextLbl">Next</span><b id="tNext"></b><span class="sub" id="tNextName"></span></div>
