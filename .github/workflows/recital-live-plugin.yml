@@ -6,6 +6,7 @@ on:
       - 'wordpress-plugin/recital-live/**'
       - 'wordpress-plugin/test/recital-live-*'
       - 'wordpress-plugin/build-recital-live.js'
+      - 'show-player/**'
       - '.github/workflows/recital-live-plugin.yml'
 permissions:
   contents: write
@@ -18,10 +19,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: show-player/package-lock.json
+      # The plugin's tests use the desktop app's packages (Playwright, Electron, adm-zip).
       - run: npm ci
+        working-directory: show-player
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - run: echo "NODE_PATH=$GITHUB_WORKSPACE/show-player/node_modules" >> "$GITHUB_ENV"
       - run: npx playwright install --with-deps chromium
+        working-directory: show-player
       - name: Check the PHP files
         run: |
           php -v
