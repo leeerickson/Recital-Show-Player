@@ -419,6 +419,8 @@
     <div class="dlg-head"><h2>Video output</h2><button class="btn small" value="close">Done</button></div>
     <p class="muted" id="vMsg">Choose the screen or projector the video plays on.</p>
     <ul class="screens" id="vScreens"></ul>
+    <label class="vtimes">Times on the video screen
+      <select id="vTimes"><option value="always">Always: clock, next number and time left</option><option value="between">Only between numbers (not over videos)</option><option value="off">Off</option></select></label>
     <div class="dlg-foot"><button type="button" class="btn small" id="vIdentify" title="Shows a big number on every screen for a few seconds">Identify screens</button><span class="spacer"></span><button type="button" class="btn small danger" id="vClose">Close video output</button><button type="button" class="btn small primary" id="vOpen">Open on this screen</button></div>
   </form>
 </dialog>

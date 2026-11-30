@@ -8,10 +8,26 @@
 html,body{margin:0; height:100%; background:#000; overflow:hidden; cursor:none}
 video{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000}
 #slate{position:absolute; inset:0; display:grid; place-items:center; color:#333; font:16px system-ui}
+/* Times strip: the clock, when the next number is expected, and how long until the show ends */
+#times{position:absolute; left:2vw; right:2vw; bottom:2.2vh; display:flex; justify-content:space-between; gap:2vw; z-index:5;
+  font-family:system-ui,-apple-system,'Segoe UI',sans-serif; color:#fff; pointer-events:none}
+#times[hidden]{display:none}
+#times .tb{background:rgba(0,0,0,.62); border:1px solid rgba(255,255,255,.18); border-radius:1.2vh; padding:1vh 1.6vw; min-width:16vw;
+  display:flex; flex-direction:column; gap:.2vh; backdrop-filter:blur(4px)}
+#times .tb.mid{flex:1; min-width:0; text-align:center}
+#times .tb.end{text-align:right}
+#times .lbl{font-size:1.5vh; letter-spacing:.14em; text-transform:uppercase; opacity:.7}
+#times b{font-size:3.8vh; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1}
+#times .sub{font-size:1.9vh; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 </style>
 </head>
 <body>
 <video id="v" autoplay muted playsinline></video>
 <div id="slate"></div>
+<div id="times" hidden>
+  <div class="tb"><span class="lbl">Time</span><b id="tNow"></b></div>
+  <div class="tb mid"><span class="lbl" id="tNextLbl">Next</span><b id="tNext"></b><span class="sub" id="tNextName"></span></div>
+  <div class="tb end"><span class="lbl">Show ends in</span><b id="tLeft"></b><span class="sub" id="tEnds"></span></div>
+</div>
 </body>
 </html>

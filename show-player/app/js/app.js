@@ -80,7 +80,7 @@
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
-    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true,
+    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
   };
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
@@ -1655,7 +1655,7 @@
       await desk.chooseDisplay(d.id);
       outWin = window.open('output.html', 'videoout');
       if (!outWin) { toast("Couldn't open the video window."); return; }
-      outWin.addEventListener('load', safe(() => { showVideo(); }));
+      outWin.addEventListener('load', safe(() => { showVideo(); updateOutTimes(); }));
       const watch = setInterval(() => { if (!videoOpen()) { clearInterval(watch); outWin = null; videoButton(); showVideo(); } }, 1000);
       toast(d.primary ? 'The video opened in a window on the main screen. Choose another screen for full screen.' : `Video output is full screen on ${screenName(d, ds.indexOf(d))} (${d.width}×${d.height}).`, 5000);
     }
@@ -1672,7 +1672,44 @@
     return openVideoDialog();
   }
   let vChoice = null;
+  /* ---------- times on the video screen ----------
+     A strip along the bottom of the video output: the clock, when the next number is expected (if the show runs
+     straight on from now) and how long until the playlist ends. Always, only between numbers, or off. */
+  function outTimesData() {
+    const L = S.live, playing = !!(active && active.track && (L.state === 'playing' || L.state === 'paused'));
+    let next = null, nextAt = null, nextLbl = 'Next';
+    if (playing) {
+      next = nextAfter(L.currentId);
+      if (next) { nextAt = etaTimes().get(next.id) || null; if (active.track.transition === 'stop') nextLbl = 'Next (after GO)'; }
+    } else {
+      next = byId(L.standbyId) || (L.state === 'idle' ? firstTrack() : null);
+      nextLbl = 'Standing by';
+    }
+    const left = enabled().length ? showRemaining() : 0;
+    return { now: clockTxt(Date.now()), next, nextLbl, nextAt, left, endsAt: left ? Date.now() + left * 1000 : 0, playing,
+      video: playing && active.track.type === 'video' && L.state === 'playing' };
+  }
+  function updateOutTimes() {
+    if (!videoOpen()) return null;
+    let doc; try { doc = outWin.document; } catch (_) { return null; }
+    const box = doc && doc.getElementById('times'); if (!box) return null;
+    const mode = S.settings.outTimes || 'always', d = outTimesData();
+    const show = mode !== 'off' && enabled().length > 0 && !(mode === 'between' && d.video);
+    box.hidden = !show;
+    if (!show) return d;
+    const set = (id, v) => { const el = doc.getElementById(id); if (el && el.textContent !== v) el.textContent = v; };
+    set('tNow', d.now);
+    set('tNextLbl', d.next ? d.nextLbl : 'Next');
+    set('tNext', d.next ? (d.nextAt ? clockTxt(d.nextAt) : 'On GO') : (d.playing ? 'Last number' : '–'));
+    set('tNextName', d.next ? label(d.next) : '');
+    set('tLeft', d.left ? fmt(d.left) : '–');
+    set('tEnds', d.endsAt ? `about ${clockTxt(d.endsAt)}` : '');
+    return d;
+  }
+  setInterval(safe(updateOutTimes), 1000);
+  on('vTimes', 'change', () => { S.settings.outTimes = $('vTimes').value; saveSettings(); updateOutTimes(); });
   async function openVideoDialog() {
+    $('vTimes').value = S.settings.outTimes || 'always';
     const ds = await desk.displays();
     const here = videoOpen() ? await desk.videoScreen() : null;
     const pick = ds.find(d => d.id === vChoice) || ds.find(d => d.id === here) || savedScreen(ds) || ds.find(d => !d.primary) || ds[0];
@@ -3146,7 +3183,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, updateOutTimes, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   boot().catch(err => { oops(err); requestAnimationFrame(frame); setInterval(updateText, 100); setInterval(safe(tick), 25); });

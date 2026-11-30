@@ -429,6 +429,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok((await outV()).w === 1280, 'when it stops, the graphics come back');
   await win.click('#bGfx'); await sleep(400);
   ok(!(await outV()).has && await sp(() => !SP.gfx.timer), 'turning graphics off goes back to black and stops drawing them');
+  // Times on the video screen: the clock, the next number's expected time and how long until the show ends
+  const outT = () => sp(() => { const d = SP.videoOut().document; SP.updateOutTimes(); return { hidden: d.getElementById('times').hidden, now: d.getElementById('tNow').textContent, next: d.getElementById('tNext').textContent, name: d.getElementById('tNextName').textContent, lbl: d.getElementById('tNextLbl').textContent, left: d.getElementById('tLeft').textContent, ends: d.getElementById('tEnds').textContent }; });
+  await sp(() => { const first = SP.S.show.tracks.find(t => t.enabled); SP.cueNext(first.id); });
+  let ot = await outT();
+  ok(!ot.hidden && /^\d{1,2}:\d\d/.test(ot.now) && ot.lbl === 'Standing by' && ot.next === 'On GO' && ot.name && /^\d+:\d\d/.test(ot.left) && /^about \d{1,2}:\d\d/.test(ot.ends), `the video screen shows the time, what's standing by and when the show ends (${ot.now} · ${ot.lbl}: ${ot.name} · ends in ${ot.left}, ${ot.ends})`);
+  await sp(() => { SP.go(); });
+  await waitFor(() => SP.S.live.state === 'playing', null, 8000);
+  ot = await outT();
+  ok(!ot.hidden && /^\d{1,2}:\d\d/.test(ot.next) && ot.name && /^\d+:\d\d/.test(ot.left), `while a song plays, it shows when the next number is expected (${ot.lbl}: ${ot.name} at ${ot.next}, show ends in ${ot.left})`);
+  await sp(() => SP.stopNow(false));
+  await sp(() => { const t = SP.S.show.tracks.find(t => t.title === 'Long Video'); SP.cueNext(t.id); });
+  await sleep(300); await sp(() => { SP.S.settings.outTimes = 'between'; SP.go(); });
+  await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.title === 'Long Video', null, 8000);
+  ok((await outT()).hidden, '"Only between numbers" hides the times while a video plays');
+  await sp(() => SP.stopNow(false)); await sleep(300);
+  ok(!(await outT()).hidden, 'and shows them again between numbers');
+  await sp(() => { SP.S.settings.outTimes = 'off'; });
+  ok((await outT()).hidden, '"Off" hides them');
+  await sp(() => { SP.S.settings.outTimes = 'always'; });
   await win.click('#bVideo'); await win.waitForSelector('#dlgVideo[open] .screen'); await win.click('#vClose'); await sleep(800); await win.click('#dlgVideo button[value=close]');
   await sp(() => { SP.S.show.tracks = SP.S.show.tracks.filter(t => t.title !== 'Long Video'); });
 

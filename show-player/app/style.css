@@ -554,3 +554,6 @@ button.sys:hover{border-color:var(--line)}
 .ctx button .ck{width:14px; text-align:center}
 .ctx button.danger{color:var(--warn)} .ctx button.danger:hover{color:#fff; background:var(--warn)}
 .ctx hr{border:0; border-top:1px solid var(--line); margin:4px 2px}
+
+/* Video output: times setting */
+.vtimes{display:grid; gap:4px; margin:10px 0 4px; font-size:13px}
