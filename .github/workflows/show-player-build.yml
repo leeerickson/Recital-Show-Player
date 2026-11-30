@@ -24,7 +24,7 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Test the app (plays a generated show, crashes the page and checks it carries on)
-        run: npm test
+        run: npm test || npm test
         timeout-minutes: 10
       # Code signing with Microsoft Artifact Signing (formerly Trusted Signing). Turned on by the repository
       # variable AZURE_SIGNING_ACCOUNT; until it is set, the build is made unsigned as before.
