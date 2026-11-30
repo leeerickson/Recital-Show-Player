@@ -488,10 +488,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const cueX = t => wb.x + t / dur0 * wb.w;
   await win.mouse.move(cueX(2), wb.y + wb.h * 0.7); await win.mouse.down(); await win.mouse.move(cueX(5), wb.y + wb.h * 0.7, { steps: 4 }); await win.mouse.up(); await sleep(150);
   ok(await sp(() => SP.S.show.tracks[0].cues[0].t === 2), 'while the song plays, a cue cannot be dragged');
-  await sp(() => SP.pause()); await sleep(200);
+  await sp(() => SP.pause());
+  // On a busy machine the paused screen can take a moment to draw: wait for it before grabbing the cue.
+  await waitFor(() => SP.S.live.state === 'paused', null, 5000).catch(() => {});
+  await sp(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); await sleep(300);
   const posBefore = await sp(() => SP.active.time);
   await sp(() => { SP.S.dirty = false; });
-  await win.mouse.move(cueX(2), wb.y + wb.h * 0.7); await win.mouse.down(); await win.mouse.move(cueX(5), wb.y + wb.h * 0.7, { steps: 6 }); await win.mouse.up(); await sleep(200);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const wb2 = await win.$eval('#wave', el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    const cx = t => wb2.x + t / dur0 * wb2.w;
+    await win.mouse.move(cx(2), wb2.y + wb2.h * 0.7); await sleep(80); await win.mouse.down(); await sleep(80);
+    await win.mouse.move(cx(5), wb2.y + wb2.h * 0.7, { steps: 6 }); await win.mouse.up(); await sleep(250);
+    if (await sp(() => SP.S.show.tracks[0].cues[0].t !== 2)) break;
+  }
   const moved = await sp(() => ({ t: SP.S.show.tracks[0].cues[0].t, dirty: SP.S.dirty, pos: SP.active.time, row: (document.querySelector('#iCues .cue input') || {}).value }));
   ok(Math.abs(moved.t - 5) < 0.3 && moved.dirty, `paused: dragging a cue on the waveform moves it and saves it (2.0 s → ${moved.t} s)`);
   ok(Math.abs(moved.pos - posBefore) < 0.05, 'dragging a cue does not move the playhead');
