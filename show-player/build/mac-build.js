@@ -4,6 +4,11 @@
 // The workflow passes these empty when signing isn't set up; electron-builder would read an empty CSC_LINK as a path.
 for (const k of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']) if (!process.env[k]) delete process.env[k];
 if (!process.env.CSC_LINK) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
+if (process.env.APPLE_TEAM_ID && !process.env.CSC_LINK) {
+  const missing = ['MAC_CERT_P12', 'MAC_CERT_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD'];
+  console.error(`Apple signing is switched on (APPLE_TEAM_ID is set) but the certificate secret is empty. Check that these repository secrets exist with exactly these names: ${missing.join(', ')}.`);
+  process.exit(1);
+}
 const builder = require('electron-builder');
 const pkg = require('../package.json');
 const signed = !!process.env.CSC_LINK;
