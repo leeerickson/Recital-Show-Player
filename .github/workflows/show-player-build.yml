@@ -115,28 +115,35 @@ jobs:
         timeout-minutes: 10
       # Apple signing and notarization. Turned on by the repository variable APPLE_TEAM_ID; until it is set the
       # app is ad-hoc signed as before. Needs secrets MACOS_CERT_P12 (a "Developer ID Application" certificate
-      # exported as .p12, base64) and MACOS_CERT_PASSWORD, and for notarization an App Store Connect API key:
+      # exported as .p12, base64) and MACOS_CERT_PASSWORD, loaded into a keychain by the step above (passing it
+      # to electron-builder directly fails for universal builds), and for notarization an App Store Connect API key:
       # APPLE_API_KEY_P8 (the .p8 file's text, or base64 of it), APPLE_API_KEY_ID, APPLE_API_ISSUER_ID.
-      - name: Check the Mac certificate (names and dates only, never the secret)
+      - name: Load the Mac certificate into a keychain (names and dates only are printed, never the secret)
         if: vars.APPLE_TEAM_ID != ''
         env:
           P12: ${{ secrets.MACOS_CERT_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: |
-          f="$RUNNER_TEMP/check.p12"; printf '%s' "$P12" | base64 --decode > "$f" || { echo "MACOS_CERT_P12 isn't base64 text (make it with: base64 -i cert.p12 | pbcopy)"; exit 1; }
-          echo "certificate file: $(wc -c < "$f") bytes"
+          f="$RUNNER_TEMP/cert.p12"; printf '%s' "$P12" | base64 --decode > "$f" || { echo "MACOS_CERT_P12 isn't base64 text (make it with: base64 -i cert.p12 | pbcopy)"; exit 1; }
           o=(-in "$f" -passin env:P12_PASSWORD); openssl pkcs12 "${o[@]}" -nokeys -noout 2>/dev/null || o+=(-legacy)
-          if ! openssl pkcs12 "${o[@]}" -nokeys -noout 2>/tmp/e; then echo "Can't open it: the password (MACOS_CERT_PASSWORD) is wrong, or the file is damaged."; head -2 /tmp/e; rm -f "$f"; exit 1; fi
+          if ! openssl pkcs12 "${o[@]}" -nokeys -noout 2>/dev/null; then echo "Can't open it: the password (MACOS_CERT_PASSWORD) is wrong, or the file is damaged."; rm -f "$f"; exit 1; fi
           openssl pkcs12 "${o[@]}" -nokeys 2>/dev/null | openssl x509 -noout -subject -enddate
-          keys=$(openssl pkcs12 "${o[@]}" -nocerts -nodes 2>/dev/null | grep -c 'PRIVATE KEY-----' || true)
-          echo "private keys in the file: $((keys / 2))"
+          keys=$(openssl pkcs12 "${o[@]}" -nocerts -nodes 2>/dev/null | grep -c 'BEGIN.*PRIVATE KEY' || true)
+          echo "private keys in the file: $keys"
+          [ "$keys" -gt 0 ] || { echo "The .p12 has no private key. In Keychain Access, expand the Developer ID Application certificate, select it together with its key, and export both."; rm -f "$f"; exit 1; }
+          kc="$RUNNER_TEMP/signing.keychain-db"; kp="$(openssl rand -hex 24)"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          security import "$f" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kp" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           rm -f "$f"
-          [ "$keys" -gt 0 ] || { echo "The .p12 has no private key. In Keychain Access, expand the Developer ID Application certificate, select it together with its key, and export both."; exit 1; }
+          security find-identity -v -p codesigning "$kc"
       - name: Build the Mac app (signed and notarized by Apple when signing is set up)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ vars.APPLE_TEAM_ID != '' }}
-          CSC_LINK: ${{ vars.APPLE_TEAM_ID != '' && secrets.MACOS_CERT_P12 || '' }}
-          CSC_KEY_PASSWORD: ${{ vars.APPLE_TEAM_ID != '' && secrets.MACOS_CERT_PASSWORD || '' }}
+          MAC_SIGN: ${{ vars.APPLE_TEAM_ID != '' && '1' || '' }}
           API_KEY_P8: ${{ vars.APPLE_TEAM_ID != '' && secrets.APPLE_API_KEY_P8 || '' }}
           APPLE_API_KEY_ID: ${{ vars.APPLE_TEAM_ID != '' && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ vars.APPLE_TEAM_ID != '' && secrets.APPLE_API_ISSUER_ID || '' }}

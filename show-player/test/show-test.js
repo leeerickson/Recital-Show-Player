@@ -879,7 +879,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await waitFor(() => SP.S.live.state === 'playing');
   await sleep(1500);
   const before = await sp(() => ({ id: SP.S.live.currentId, t: SP.active.time }));
-  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.forcefullyCrashRenderer(), 50); });
+  // End the page's process the way the system would in a real crash (Electron's forcefullyCrashRenderer can
+  // leave the page frozen instead of crashed on Windows).
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]; const pid = w.webContents.getOSProcessId(); setTimeout(() => { try { process.kill(pid, 'SIGKILL'); } catch (_) { w.webContents.forcefullyCrashRenderer(); } }, 50); });
   // Playwright can't follow a page through a crash, so ask the window directly from the main process.
   const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.executeJavaScript(code), js).catch(() => null), sleep(5000).then(() => null)]); // a reloading page on a busy runner can take seconds to answer
   let afterCrash = null;

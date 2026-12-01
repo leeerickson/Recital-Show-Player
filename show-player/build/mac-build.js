@@ -1,21 +1,21 @@
-// Builds the Mac app. With a Developer ID certificate (CSC_LINK) it is signed with the hardened runtime and,
+// Builds the Mac app. With MAC_SIGN=1 and a Developer ID certificate in a keychain, it is signed with the hardened runtime and,
 // with an App Store Connect API key (APPLE_API_KEY file, APPLE_API_KEY_ID, APPLE_API_ISSUER) or an Apple ID
 // (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), notarized by Apple and stapled.
 // Without them it is ad-hoc signed as before (Gatekeeper then asks the user to "Open Anyway").
 // The workflow passes these empty when signing isn't set up; electron-builder would read an empty CSC_LINK as a path.
-for (const k of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) if (!process.env[k]) delete process.env[k];
-if (!process.env.CSC_LINK) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
-if (process.env.APPLE_TEAM_ID && !process.env.CSC_LINK) {
+for (const k of ['MAC_SIGN', 'CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) if (!process.env[k]) delete process.env[k];
+const signed = !!(process.env.MAC_SIGN || process.env.CSC_LINK);
+process.env.CSC_IDENTITY_AUTO_DISCOVERY = signed ? 'true' : 'false';
+if (process.env.APPLE_TEAM_ID && !signed) {
   const missing = ['MACOS_CERT_P12', 'MACOS_CERT_PASSWORD', 'APPLE_API_KEY_P8', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER_ID'];
-  console.error(`Apple signing is switched on (APPLE_TEAM_ID is set) but the certificate secret is empty. Check that these repository secrets exist with exactly these names: ${missing.join(', ')}.`);
+  console.error(`Apple signing is switched on (APPLE_TEAM_ID is set) but there's no certificate to sign with. Check that these repository secrets exist with exactly these names: ${missing.join(', ')}.`);
   process.exit(1);
 }
 const builder = require('electron-builder');
 const pkg = require('../package.json');
-const signed = !!process.env.CSC_LINK;
 const mac = { ...pkg.build.mac };
 if (signed) {
-  delete mac.identity; // use the Developer ID certificate from CSC_LINK
+  delete mac.identity; // use the Developer ID certificate found in the keychain
   Object.assign(mac, {
     hardenedRuntime: true,
     entitlements: 'build/entitlements.mac.plist',
