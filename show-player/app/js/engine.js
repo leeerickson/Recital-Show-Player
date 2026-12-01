@@ -401,15 +401,18 @@ const Engine = (() => {
     const len = +res.headers.get('content-length') || 0;
     if (len > maxBytes) { res.body && res.body.cancel(); throw new Error('too-large'); }
     const data = await res.arrayBuffer();
-    let buf = await ctx.decodeAudioData(data);
+    // Time limits, so one file that never finishes can't hold up measuring every song after it.
+    const limit = (p, ms, what, onTimeout) => { let tm; return Promise.race([p, new Promise((_, rej) => { tm = setTimeout(() => { if (onTimeout) onTimeout(); rej(new Error(what)); }, ms); })]).finally(() => clearTimeout(tm)); };
+    const secs = Math.max(60, Math.round(data.byteLength / (1024 * 1024)) * 2); // generous: 2 s per MB, at least a minute
+    let buf = await limit(ctx.decodeAudioData(data), secs * 1000, `decoding took more than ${secs} s (audio state: ${ctx.state})`);
     const channels = [];
     for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) channels.push(new Float32Array(buf.getChannelData(c)));
     const rate = buf.sampleRate, kept = keep ? buf : null; buf = null; // the decoded copy can go now unless it's kept (hot sounds)
     const id = ++wid;
-    const result = await new Promise((resolve, reject) => {
+    const result = await limit(new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
       getWorker().postMessage({ id, rate, channels, buckets: 2400 }, channels.map(c => c.buffer));
-    });
+    }), secs * 1000, `measuring took more than ${secs} s`, () => { waiting.delete(id); if (worker) { worker.terminate(); worker = null; } });
     if (kept) result.buffer = kept;
     return result;
   }
