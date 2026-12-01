@@ -1,6 +1,9 @@
 // Builds the Mac app. With a Developer ID certificate (CSC_LINK) it is signed with the hardened runtime and,
 // with APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID, notarized by Apple and stapled.
 // Without them it is ad-hoc signed as before (Gatekeeper then asks the user to "Open Anyway").
+// The workflow passes these empty when signing isn't set up; electron-builder would read an empty CSC_LINK as a path.
+for (const k of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']) if (!process.env[k]) delete process.env[k];
+if (!process.env.CSC_LINK) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
 const builder = require('electron-builder');
 const pkg = require('../package.json');
 const signed = !!process.env.CSC_LINK;

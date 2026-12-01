@@ -880,15 +880,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const before = await sp(() => ({ id: SP.S.live.currentId, t: SP.active.time }));
   await app.evaluate(({ BrowserWindow }) => { setTimeout(() => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.forcefullyCrashRenderer(), 50); });
   // Playwright can't follow a page through a crash, so ask the window directly from the main process.
-  const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.executeJavaScript(code), js).catch(() => null), sleep(1500).then(() => null)]);
+  const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.executeJavaScript(code), js).catch(() => null), sleep(5000).then(() => null)]); // a reloading page on a busy runner can take seconds to answer
   let afterCrash = null;
-  for (let i = 0; i < 60; i++) {
+  for (const until = Date.now() + 150000; Date.now() < until;) {
     await sleep(250);
     afterCrash = await inPage('window.SP && SP.S.live.state === "playing" && SP.active ? { id: SP.S.live.currentId, t: SP.active.time, banner: !!document.querySelector(".banner[data-id=recovered]") } : null');
     if (afterCrash) break;
   }
   ok(afterCrash && afterCrash.id === before.id && afterCrash.t > before.t, `after a crash the page reloads and carries on (${before.t.toFixed(1)} s → ${afterCrash ? afterCrash.t.toFixed(1) : '?'} s)`);
   ok(afterCrash && afterCrash.banner, 'a banner says it carried on');
+  if (!afterCrash) { // say why, so a failure on a build machine can be diagnosed
+    console.log('  window:', JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active) })')));
+    try { const dir = path.join(tmp, 'data', 'logs'); console.log(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25).map(l => '  log: ' + l).join('\n')); } catch (_) {}
+  }
 
   // Screenshot for the README
   const shots = process.env.SHOTS;
@@ -901,7 +905,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await app.evaluate(({ app }) => { app.forceQuit = true; });
-  await app.close().catch(() => {});
+  await Promise.race([app.close().catch(() => {}), sleep(15000)]); // never let closing hang the build
   wp.close();
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(process.exitCode || 0);
