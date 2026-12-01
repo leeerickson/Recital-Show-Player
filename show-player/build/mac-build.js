@@ -13,9 +13,9 @@ if (process.env.APPLE_TEAM_ID && !signed) {
 }
 const builder = require('electron-builder');
 const pkg = require('../package.json');
-const mac = { ...pkg.build.mac };
+const mac = { ...pkg.build.mac, identity: '-' }; // ad-hoc unless signing (kept out of package.json, which electron-builder also reads)
 if (signed) {
-  delete mac.identity; // use the Developer ID certificate found in the keychain
+  delete mac.identity; // find the Developer ID Application certificate in the keychain
   Object.assign(mac, {
     hardenedRuntime: true,
     entitlements: 'build/entitlements.mac.plist',

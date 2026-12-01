@@ -881,7 +881,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const before = await sp(() => ({ id: SP.S.live.currentId, t: SP.active.time }));
   // End the page's process the way the system would in a real crash (Electron's forcefullyCrashRenderer can
   // leave the page frozen instead of crashed on Windows).
-  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]; const pid = w.webContents.getOSProcessId(); setTimeout(() => { try { process.kill(pid, 'SIGKILL'); } catch (_) { w.webContents.forcefullyCrashRenderer(); } }, 50); });
+  const crashPid = await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]; const pid = w.webContents.getOSProcessId();
+    globalThis.crashTest = { pid, at: Date.now() };
+    w.webContents.once('render-process-gone', (_e, d) => { globalThis.crashTest.gone = d.reason; });
+    w.webContents.once('did-start-loading', () => { globalThis.crashTest.reloadStarted = Date.now() - globalThis.crashTest.at; });
+    w.webContents.once('did-finish-load', () => { globalThis.crashTest.reloadFinished = Date.now() - globalThis.crashTest.at; });
+    setTimeout(() => { try { globalThis.crashTest.killed = process.kill(pid, 'SIGKILL'); } catch (e) { globalThis.crashTest.killError = e.message; w.webContents.forcefullyCrashRenderer(); } }, 50);
+    return pid;
+  });
   // Playwright can't follow a page through a crash, so ask the window directly from the main process.
   const inPage = js => Promise.race([app.evaluate(({ BrowserWindow }, code) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).webContents.executeJavaScript(code), js).catch(() => null), sleep(5000).then(() => null)]); // a reloading page on a busy runner can take seconds to answer
   let afterCrash = null;
@@ -896,7 +904,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     console.log('  window:', JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active) })')));
     console.log('  main process:', JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
       windows: BrowserWindow.getAllWindows().map(w => ({ url: w.webContents.getURL(), crashed: w.webContents.isCrashed(), destroyed: w.isDestroyed(), loading: w.webContents.isLoading(), pid: w.webContents.getOSProcessId() })),
-      procs: app.getAppMetrics().map(m => `${m.type}:${m.pid}`) })).catch(e => 'error ' + e.message), sleep(5000).then(() => 'no answer from the main process')])));
+      procs: app.getAppMetrics().map(m => `${m.type}:${m.pid}`), crashTest: globalThis.crashTest })).catch(e => 'error ' + e.message), sleep(5000).then(() => 'no answer from the main process')])));
     try { const dir = path.join(tmp, 'data', 'logs'); console.log(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25).map(l => '  log: ' + l).join('\n')); } catch (_) {}
   }
 

@@ -93,8 +93,7 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.music",
-      "identity": "-",
-      "hardenedRuntime": false,
+        "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "The microphone is used only to level the PA with the calibration noise.",
