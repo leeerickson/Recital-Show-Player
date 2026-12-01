@@ -808,6 +808,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const i = await rowOf(title);
     await win.click(`#plist .row >> nth=${i}`, { button: 'right' });
     await win.waitForSelector('.ctx:not([hidden])', { timeout: 3000 });
+    await sleep(450); // past the moment where the list may scroll to the song
     if (act) await win.click(`.ctx button[data-act="${act}"]`);
   };
   await menu('Menu Test');
@@ -907,6 +908,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await app.evaluate(({ app }) => { app.forceQuit = true; });
   await Promise.race([app.close().catch(() => {}), sleep(15000)]); // never let closing hang the build
   wp.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} // Windows can keep a file locked a moment after closing
   process.exit(process.exitCode || 0);
 })().catch(err => { console.error(err); process.exit(1); });

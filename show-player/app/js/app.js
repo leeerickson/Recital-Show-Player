@@ -1307,7 +1307,7 @@
      Play now, play next, what happens after the song, move to the top or bottom, leave out, show the file,
      replace the file, delete. Pre-show music has its own shorter menu. Opens with a right-click, or the menu
      key / Shift+F10 on the selected song. Escape, a click elsewhere or scrolling closes it. */
-  const ctx = { el: null, open: false, list: null, id: null };
+  const ctx = { el: null, open: false, list: null, id: null, at: 0 };
   function ctxClose() { if (!ctx.open) return; ctx.open = false; ctx.el.hidden = true; ctx.el.replaceChildren(); }
   function ctxOpen(x, y, head, items) {
     if (!ctx.el) { ctx.el = h('div', { class: 'ctx', role: 'menu', hidden: true }); document.body.append(ctx.el); }
@@ -1321,7 +1321,7 @@
       b.onclick = safe(async () => { ctxClose(); await it.fn(); });
       return b;
     }));
-    el.hidden = false; ctx.open = true;
+    el.hidden = false; ctx.open = true; ctx.at = performance.now();
     const r = el.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
     el.style.left = Math.max(6, Math.min(x, vw - r.width - 6)) + 'px';
     el.style.top = Math.max(6, Math.min(y, vh - r.height - 6)) + 'px';
@@ -1329,7 +1329,8 @@
   }
   document.addEventListener('mousedown', e => { if (ctx.open && !ctx.el.contains(e.target)) ctxClose(); }, true);
   window.addEventListener('blur', ctxClose); window.addEventListener('resize', ctxClose);
-  document.addEventListener('scroll', ctxClose, true);
+  // Scrolling closes the menu, but not the list scrolling itself to show the song just right-clicked.
+  document.addEventListener('scroll', e => { if (performance.now() - ctx.at > 400 && !(ctx.el && ctx.el.contains(e.target))) ctxClose(); }, true);
   document.addEventListener('keydown', e => {
     if (!ctx.open) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ctxClose(); return; }

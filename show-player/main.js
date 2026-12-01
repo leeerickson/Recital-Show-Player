@@ -211,12 +211,24 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('show://')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
 
   // A crashed page is reloaded straight away; the page asks for the snapshot and resumes.
-  win.webContents.on('render-process-gone', (_e, details) => {
-    log('page crashed', details);
+  let reloading = 0;
+  const recover = why => {
+    if (!win || win.isDestroyed() || Date.now() - reloading < 5000) return;
+    reloading = Date.now();
     crashedAt = Date.now();
     crashTimes = crashTimes.filter(t => Date.now() - t < 3 * 60 * 1000).concat(Date.now());
-    if (details.reason !== 'clean-exit') setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL('show://app/index.html'); }, 300);
+    setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL('show://app/index.html'); }, 300);
+    log('page reloading after a crash', why);
+  };
+  win.webContents.on('render-process-gone', (_e, details) => {
+    log('page crashed', details);
+    if (details.reason !== 'clean-exit') recover('crash reported');
   });
+  // A safety net: the crash notice above doesn't always arrive (seen on Windows), so check every 2 s as well.
+  const crashWatch = setInterval(() => {
+    if (!win || win.isDestroyed()) { clearInterval(crashWatch); return; }
+    if (win.webContents.isCrashed()) recover('found crashed by the watchdog');
+  }, 2000);
   let hangTimer = null;
   win.on('unresponsive', () => {
     log('page unresponsive');
