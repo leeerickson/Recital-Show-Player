@@ -892,6 +892,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(afterCrash && afterCrash.banner, 'a banner says it carried on');
   if (!afterCrash) { // say why, so a failure on a build machine can be diagnosed
     console.log('  window:', JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active) })')));
+    console.log('  main process:', JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
+      windows: BrowserWindow.getAllWindows().map(w => ({ url: w.webContents.getURL(), crashed: w.webContents.isCrashed(), destroyed: w.isDestroyed(), loading: w.webContents.isLoading(), pid: w.webContents.getOSProcessId() })),
+      procs: app.getAppMetrics().map(m => `${m.type}:${m.pid}`) })).catch(e => 'error ' + e.message), sleep(5000).then(() => 'no answer from the main process')])));
     try { const dir = path.join(tmp, 'data', 'logs'); console.log(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25).map(l => '  log: ' + l).join('\n')); } catch (_) {}
   }
 
