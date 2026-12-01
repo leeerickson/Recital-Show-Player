@@ -78,7 +78,7 @@
     eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, mbOn: false, mbAmount: 1, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
-    stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true,
+    stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
@@ -1832,7 +1832,7 @@
     try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').map(d => ({ id: d.deviceId, label: d.label || 'Camera ' + d.deviceId.slice(0, 6) })); }
     catch (_) { return []; }
   }
-  function camStop() { if (cam.stream) { cam.stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }); } cam.stream = null; }
+  function camStop() { if (cam.el) { cam.el.pause(); cam.el.srcObject = null; } if (cam.stream) { cam.stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }); } cam.stream = null; }
   function camStart() {
     if (camLiveNow()) return Promise.resolve(true);
     if (cam.starting) return cam.starting;
@@ -3151,6 +3151,8 @@
     $('sStTitle').oninput = safe(() => { S.settings.stTitle = $('sStTitle').value; saveSettings(); });
     $('sStAccent').value = S.settings.stAccent; $('sStAccent').onchange = safe(() => { S.settings.stAccent = $('sStAccent').value; saveSettings(); updateOutTimes(); });
     $('sStProgress').checked = S.settings.stProgress !== false; $('sStProgress').onchange = safe(() => { S.settings.stProgress = $('sStProgress').checked; saveSettings(); });
+    $('sStCam').checked = S.settings.stCam !== false; $('sStCam').onchange = safe(() => { S.settings.stCam = $('sStCam').checked; saveSettings(); });
+    $('sStCamOvl').value = S.settings.stCamOvl || 'same'; $('sStCamOvl').onchange = safe(() => { S.settings.stCamOvl = $('sStCamOvl').value; saveSettings(); });
     $('sLogoName').textContent = S.settings.stLogo ? S.settings.stLogo.split(/[\\/]/).pop() : 'No logo';
     renderStream();
   }
@@ -3283,9 +3285,10 @@
         g.drawImage(active.el, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
         const into = active.time - effStart(t);
         if (into < 9) drawLowerThird(g, W, H, 'NOW PERFORMING', label(t), Math.min(1, into / 0.6, (9 - into) / 0.8));
-        return;
+        streamer.picture = 'video'; return;
       }
-      drawCard(g, W, H);
+      if (camStreamWanted() && drawCamFrame(g, W, H)) { streamer.picture = 'camera'; return; }
+      drawCard(g, W, H); streamer.picture = 'card';
     } catch (err) { if (!drawStreamFrame.logged) { drawStreamFrame.logged = true; log('stream picture error', String(err)); } }
   }
   const ACCENTS = { gold: '#F2C200', pink: '#E8508A', teal: '#19A7BC', purple: '#9A6BF7', white: '#FFFFFF' };
@@ -3443,9 +3446,145 @@
   }
   // Live preview in Settings → Streaming.
   setInterval(safe(() => {
-    if (!$('dlgSettings').open || setPane !== 'stream') return;
-    const c = $('sStPreview'); drawCard(c.getContext('2d'), c.width, c.height);
+    if (!$('dlgSettings').open || setPane !== 'stream') { if (cam.el && cam.el.srcObject && performance.now() - (cam.usedAt || 0) > 2000) camForStream(false); return; } // let the camera picture go once nothing uses it
+    const c = $('sStPreview'), g = c.getContext('2d');
+    if (!(camStreamWanted() && drawCamFrame(g, c.width, c.height))) drawCard(g, c.width, c.height);
   }), 100);
+
+  /* ---------- the camera on the stream ----------
+     With the camera on (Video output → Camera) and "stream the camera" ticked, viewers see the camera with the
+     overlay drawn over it, instead of the show card. A number with its own video still streams that video, and
+     the intermission countdown still shows its card. The overlay is drawn here on the stream's canvas (the
+     video output's overlay is HTML), with the same layout, items, size, see-through and colours. */
+  const camStreamWanted = () => S.settings.camOn && S.settings.stCam !== false && camLiveNow() && !(S.phones.intermissionEnds > Date.now());
+  // The camera picture for the stream comes from its own (unshown) video element, only while it's needed.
+  function camForStream(on) {
+    if (!on) { if (cam.el) { cam.el.pause(); cam.el.srcObject = null; } return null; }
+    cam.usedAt = performance.now();
+    if (!cam.el) { cam.el = document.createElement('video'); cam.el.muted = true; cam.el.playsInline = true; }
+    if (cam.el.srcObject !== cam.stream) { cam.el.srcObject = cam.stream; cam.el.play().catch(() => {}); }
+    return cam.el.readyState >= 2 && cam.el.videoWidth ? cam.el : null;
+  }
+  const ovlFrame = { at: 0, d: null };
+  function drawCamFrame(g, W, H) {
+    const v = camForStream(true); if (!v) return false;
+    const mode = S.settings.stCamOvl || 'same';
+    let o = ovl();
+    if (mode === 'audience') o = { ...o, layout: o.layout === 'rail' ? 'corner' : o.layout === 'split' ? 'corner' : o.layout, pos: o.layout === 'bar' ? o.pos : 'bl', show: ['now', 'next'] };
+    const railed = mode !== 'none' && o.layout === 'rail' && o.show.length;
+    const PW = railed ? W * 0.78 : W;
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const vw = v.videoWidth, vh = v.videoHeight, sc = Math.min(PW / vw, H / vh);
+    g.drawImage(v, (PW - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
+    if (mode === 'none') return true;
+    if (performance.now() - ovlFrame.at > 250 || !ovlFrame.d) { ovlFrame.at = performance.now(); ovlFrame.d = overlayData(); } // the numbers change once a second
+    drawOverlayCanvas(g, W, H, o, ovlFrame.d);
+    return true;
+  }
+  // The overlay on a canvas. Sizes follow overlay.css: 1 u is 1% of the picture's width.
+  function drawOverlayCanvas(g, W, H, o, d) {
+    const s = new Set(o.show), sz = OVL_SIZE[o.size] || .72, u = W / 100, us = u * sz, op = (o.op || 90) / 100;
+    const lc = !!S.settings.lcars, acc = accent();
+    const C = { bg: lc ? '#000000' : 'rgba(9,13,28,.8)', line: lc ? '#CC99CC' : hexA(acc, .5), lbl: lc ? '#FF9966' : acc, sm: '#d7dcea', soon: '#ff5a5f' };
+    const FONT = 'system-ui, -apple-system, "Segoe UI", Inter, sans-serif';
+    const ST = { lbl: [700, .95, 1.15], mid: [700, 1.6, 1.15], big: [800, 2.6, 1.05], sm: [500, 1.15, 1.3], ready: [700, 1.05, 1] };
+    const font = t => `${ST[t][0]} ${ST[t][1] * us}px ${FONT}`;
+    const lineH = t => ST[t][1] * ST[t][2] * us;
+    const clip = (text, w) => { text = String(text); if (g.measureText(text).width <= w) return text; let a = 0, b = text.length; while (a < b) { const m = (a + b + 1) >> 1; if (g.measureText(text.slice(0, m) + '…').width <= w) a = m; else b = m - 1; } return text.slice(0, a) + '…'; };
+    const txt = (t, text, x, y, w, color, align = 'left') => {
+      g.font = font(t); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'top';
+      if (t === 'lbl') { g.letterSpacing = `${(.11 * ST.lbl[1] * us).toFixed(1)}px`; text = String(text).toUpperCase(); } else g.letterSpacing = '0px';
+      g.fillText(clip(text, w), align === 'right' ? x + w : x, y + (lineH(t) - ST[t][1] * us) / 2); g.letterSpacing = '0px';
+    };
+    // An item's height, and drawing it at (x, y) with width w.
+    const H_ = it => it.t === 'bar' ? .5 * us : it.t === 'ready' ? lineH('ready') + .8 * us : it.t === 'row' ? Math.max(...it.parts.map(H_)) : lineH(it.t);
+    const draw = (it, x, y, w) => {
+      if (it.t === 'bar') { g.fillStyle = 'rgba(255,255,255,.15)'; roundRect(g, x, y, w, .5 * us, .25 * us); g.fill(); if (it.p > 0) { g.fillStyle = acc; roundRect(g, x, y, Math.max(.5 * us, w * it.p), .5 * us, .25 * us); g.fill(); } return; }
+      if (it.t === 'ready') { g.font = font('ready'); const tw = Math.min(w, g.measureText(it.text).width + 1.2 * us); g.fillStyle = acc; roundRect(g, x, y, tw, H_(it), .4 * us); g.fill(); txt('ready', it.text, x + .6 * us, y + .4 * us, tw - 1.2 * us, '#111'); return; }
+      if (it.t === 'row') { const [a, b] = it.parts, h = H_(it); draw(a, x, y + h - H_(a), w * .6); if (b) { g.font = font(b.t); draw({ ...b, align: 'right' }, x + w * .4, y + h - H_(b), w * .6); } return; }
+      txt(it.t, it.text, x, y, w, it.color || (it.t === 'lbl' ? C.lbl : it.t === 'sm' ? C.sm : '#fff'), it.align);
+    };
+    const stackH = items => items.reduce((a, it) => a + H_(it), 0) + Math.max(0, items.length - 1) * .45 * us;
+    const glass = (x, y, w, items) => {
+      const padY = .9 * us, padX = 1.1 * us, h = stackH(items) + padY * 2;
+      g.save(); g.globalAlpha = op; g.fillStyle = C.bg; roundRect(g, x, y, w, h, (lc ? 1.6 : .9) * us); g.fill();
+      g.lineWidth = (lc ? .3 : .12) * us; g.strokeStyle = C.line; g.stroke();
+      let cy = y + padY; for (const it of items) { draw(it, x + padX, cy, w - padX * 2); cy += H_(it) + .45 * us; }
+      g.restore(); return h;
+    };
+    const place = (pos, w, items) => {
+      const h = stackH(items) + 1.8 * us, m = 1.4 * u;
+      glass(pos[1] === 'l' ? m : W - m - w, pos[0] === 't' ? m : H - m - h, w, items);
+    };
+    // the blocks, as in overlayHTML
+    const L = (text, color) => ({ t: 'lbl', text, color }), M = text => ({ t: 'mid', text }), Sm = (text, color) => ({ t: 'sm', text, color });
+    const bigLeft = { t: 'big', text: d.playing ? fmt(d.left) : '–', color: d.playing && d.left < 15 ? C.soon : '#fff' };
+    const teach = [];
+    if (s.has('now')) teach.push(L(d.cur ? `On stage · #${d.cur.n}` : d.state === 'paused' ? 'Paused' : 'Nothing on stage'), M(d.cur ? d.cur.name : '–'));
+    if (s.has('next')) teach.push(L(d.next ? `${d.playing ? 'Next' : 'Standing by'} · #${d.next.n}${s.has('nextAt') && d.nextAt ? ' · ' + clockTxt(d.nextAt) : ''}` : 'Next'), M(d.next ? d.next.name : (d.playing ? 'Last number' : '–')));
+    if (s.has('after') && d.after) teach.push(Sm(`Then #${d.after.n} ${d.after.name}`));
+    if (s.has('wings') && d.next && d.wingsSoon) teach.push({ t: 'ready', text: `${d.next.name} to the wings now` });
+    const crew = [];
+    if (s.has('left')) crew.push({ t: 'row', parts: [L('Song left'), bigLeft] });
+    if (s.has('bar')) crew.push({ t: 'bar', p: d.prog });
+    const clockBits = [s.has('clock') ? d.clock : '', s.has('nextAt') && !s.has('next') && d.nextAt ? 'Next ' + clockTxt(d.nextAt) : ''].filter(Boolean);
+    if (clockBits.length) crew.push({ t: 'row', parts: clockBits.slice(0, 2).map(x => Sm(x)) });
+    if (s.has('ends') && d.rem) crew.push({ t: 'row', parts: [Sm(`Show ends ${clockTxt(d.endsAt)}`), Sm(fmt(d.rem))] });
+    const cue = s.has('cue') && d.cue ? [L('Next cue'), Sm(`${d.cue.text}${d.cue.in != null ? ' · ' + fmt(Math.max(0, d.cue.in)) : ''}`, '#fff')] : [];
+    g.save();
+    if (o.layout === 'corner') {
+      const items = [...teach, ...crew, ...cue];
+      if (items.length) place(['tl', 'tr', 'bl', 'br'].includes(o.pos) ? o.pos : 'tr', (26 * sz + 4) * u, items);
+    } else if (o.layout === 'split') {
+      if (teach.length) place('tl', (26 * sz + 4) * u, teach);
+      if (crew.length) place('tr', (20 * sz + 3) * u, crew);
+      if (cue.length) { const w = 34 * sz * u; glass((W - w) / 2, H - 1.4 * u - (lineH('sm') + 1.8 * us), w, [{ t: 'row', parts: [L('Next cue'), Sm(`${d.cue.text}${d.cue.in != null ? ' · ' + fmt(Math.max(0, d.cue.in)) : ''}`, '#fff')] }]); }
+    } else if (o.layout === 'bar') {
+      const cells = [];
+      if (s.has('now')) cells.push([L(d.cur ? `On stage · #${d.cur.n}` : 'Nothing on stage'), M(d.cur ? d.cur.name : '–'), ...(s.has('bar') ? [{ t: 'bar', p: d.prog }] : [])]);
+      if (s.has('left')) cells.push([L('Song left'), bigLeft]);
+      if (s.has('next')) cells.push([L(d.next ? `${d.playing ? 'Next' : 'Standing by'} · #${d.next.n}` : 'Next'), M(d.next ? d.next.name : '–'), ...(s.has('after') && d.after ? [Sm(`Then #${d.after.n} ${d.after.name}`)] : [])]);
+      if (s.has('wings') && d.next && d.wingsSoon) cells.push([{ t: 'ready', text: `${d.next.name} to the wings now` }]);
+      if (cue.length) cells.push([L(`Next cue${d.cue.in != null ? ' · ' + fmt(Math.max(0, d.cue.in)) : ''}`), Sm(d.cue.text)]);
+      if (s.has('clock') || (s.has('ends') && d.rem)) cells.push([L(s.has('clock') ? d.clock : 'Show'), ...(s.has('ends') && d.rem ? [Sm(`ends ${clockTxt(d.endsAt)} (${fmt(d.rem)})`)] : [])]);
+      if (cells.length) {
+        const h = Math.max(...cells.map(stackH)) + 1.6 * us, y = H - h, cw = W / cells.length;
+        g.globalAlpha = op;
+        const grd = g.createLinearGradient(0, y, 0, H); grd.addColorStop(0, lc ? '#000' : 'rgba(34,42,80,.92)'); grd.addColorStop(1, lc ? '#000' : 'rgba(12,15,30,.95)');
+        g.fillStyle = grd; g.fillRect(0, y, W, h); g.fillStyle = lc ? '#FF9966' : acc; g.fillRect(0, y, W, .25 * us);
+        cells.forEach((items, i) => {
+          if (i) { g.fillStyle = C.line; g.fillRect(i * cw, y, 1, h); }
+          let cy = y + (h - stackH(items)) / 2; for (const it of items) { draw(it, i * cw + 1.2 * us, cy, cw - 2.4 * us); cy += H_(it) + .45 * us; }
+        });
+      }
+    } else { // side list
+      const x = W * 0.78, pad = 1.1 * us, w = W - x - pad * 2;
+      const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, lc ? '#000' : '#1a2244'); grd.addColorStop(1, lc ? '#000' : '#0c0f1e');
+      g.fillStyle = grd; g.fillRect(x, 0, W - x, H); g.fillStyle = lc ? '#FF9966' : acc; g.fillRect(x, 0, .25 * us, H);
+      let cy = pad;
+      if (s.has('left')) { draw(L('Song left'), x + pad, cy, w); cy += lineH('lbl'); draw(bigLeft, x + pad, cy, w); cy += lineH('big') + .8 * us; }
+      if (s.has('bar')) { draw({ t: 'bar', p: d.prog }, x + pad, cy, w); cy += 1.3 * us; }
+      const rows = d.list.filter(r => s.has('list') || (s.has('now') && r.st === 'now') || (s.has('next') && d.next && r.n === d.next.n) || (s.has('after') && d.after && r.n === d.after.n));
+      const rh = 1.1 * 1.25 * us + .35 * us;
+      for (const r of rows) {
+        if (r.st === 'now') { g.fillStyle = hexA(lc ? '#FF9966' : acc, .18); roundRect(g, x + pad - .3 * us, cy - .15 * us, w + .6 * us, rh, 5); g.fill(); }
+        g.globalAlpha = r.st === 'done' ? .45 : 1;
+        const col = r.st === 'now' ? '#fff' : '#c8cfe2', tm = r.st === 'now' ? 'now' : r.st === 'done' ? '✓' : (s.has('nextAt') || s.has('list')) && r.at ? clockTxt(r.at) : '';
+        g.font = `${r.st === 'now' ? 700 : 500} ${1.1 * us}px ${FONT}`; g.textBaseline = 'top';
+        g.fillStyle = r.st === 'now' ? (lc ? '#FF9966' : acc) : '#9aa5c2'; g.textAlign = 'left'; g.fillText(String(r.n), x + pad, cy);
+        const tmW = tm ? g.measureText(tm).width + .5 * us : 0;
+        g.fillStyle = col; g.fillText(clip(r.name, w - 2.5 * us - tmW), x + pad + 2.5 * us, cy);
+        if (tm) { g.fillStyle = r.st === 'now' ? (lc ? '#FF9966' : acc) : '#9aa5c2'; g.textAlign = 'right'; g.fillText(tm, x + pad + w, cy); }
+        g.globalAlpha = 1; cy += rh;
+      }
+      if (s.has('wings') && d.next && d.wingsSoon) { cy += .5 * us; draw({ t: 'ready', text: `${d.next.name} to the wings now` }, x + pad, cy, w); cy += lineH('ready') + 1.3 * us; }
+      if (cue.length) { draw(cue[0], x + pad, cy, w); cy += lineH('lbl'); draw(cue[1], x + pad, cy, w); }
+      const foot = [s.has('clock') ? d.clock : '', s.has('ends') && d.rem ? `Ends ${clockTxt(d.endsAt)} · ${fmt(d.rem)}` : ''].filter(Boolean);
+      let fy = H - pad - foot.length * lineH('sm');
+      if (foot.length) { g.fillStyle = 'rgba(255,255,255,.13)'; g.fillRect(x + pad, fy - .6 * us, w, 1); foot.forEach(f => { draw(Sm(f), x + pad, fy, w); fy += lineH('sm'); }); }
+    }
+    g.restore();
+  }
   on('sLogoPick', 'click', async () => { const p = await desk.chooseImage(); if (!p) return; S.settings.stLogo = p; saveSettings(); $('sLogoName').textContent = p.split(/[\\/]/).pop(); });
   on('sLogoClear', 'click', () => { S.settings.stLogo = ''; saveSettings(); $('sLogoName').textContent = 'No logo'; });
 
@@ -3514,7 +3653,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

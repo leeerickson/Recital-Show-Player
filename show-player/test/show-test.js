@@ -509,6 +509,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   pf = await sp(() => SP.runPreflight());
   ok(pf.items.some(i => /^Camera live: /.test(i.title || '')), 'preflight checks the camera');
   await win.keyboard.press('Escape');
+  // the camera on the stream, with the overlay drawn over it
+  const camPic = await sp(async () => {
+    const mk = () => { const c = document.createElement('canvas'); c.width = 1280; c.height = 720; return c.getContext('2d'); };
+    for (let i = 0; i < 80 && !SP.drawCamFrame(mk(), 1280, 720); i++) await new Promise(r => setTimeout(r, 100)); // the camera's picture element starts
+    const a = mk(), b = mk();
+    SP.S.settings.stCamOvl = 'none'; const drawn = SP.drawCamFrame(a, 1280, 720);
+    SP.S.settings.stCamOvl = 'same'; SP.drawCamFrame(b, 1280, 720);
+    const diff = (x, y, w, h) => { const p = a.getImageData(x, y, w, h).data, q = b.getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 30) n++; return n / (w * h); };
+    const lit = (() => { const p = a.getImageData(320, 180, 640, 360).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i] + p[i + 1] + p[i + 2] > 60) n++; return n / (p.length / 4); })();
+    return { drawn, wanted: SP.camStreamWanted(), lit, box: diff(24, 24, 260, 80), clear: diff(420, 300, 440, 160) };
+  });
+  ok(camPic.drawn && camPic.wanted && camPic.lit > 0.3, `with the camera on, the stream picture is the camera (drawn ${camPic.drawn}, wanted ${camPic.wanted}, ${Math.round(camPic.lit * 100)}% of the middle lit)`);
+  ok(camPic.box > 0.3 && camPic.clear < 0.1, `the overlay is drawn over the camera on the stream (${Math.round(camPic.box * 100)}% of the top-left box changed, ${Math.round(camPic.clear * 100)}% of the clear middle)`);
+  await sp(() => SP.streamStart({ dry: true }));
+  await waitFor(() => SP.streamer.picture === 'camera', null, 8000).catch(() => {});
+  ok(await sp(() => SP.streamer.picture) === 'camera', 'the practice stream sends the camera picture');
+  await sp(() => { SP.S.settings.stCam = false; });
+  await waitFor(() => SP.streamer.picture === 'card', null, 3000).catch(() => {});
+  ok(await sp(() => SP.streamer.picture) === 'card', 'unticking "stream the camera" goes back to the show card');
+  await sp(() => { SP.S.settings.stCam = true; SP.streamStop(); });
+  await sleep(500);
   await win.click('#bVideo'); await win.waitForSelector('#dlgVideo[open] .screen'); await win.click('#camOn'); await sleep(400);
   co = await camOut();
   ok(!co.cam && !co.ovl && co.times && await sp(() => !SP.cam.stream), 'turning the camera off stops it and brings the times strip back');

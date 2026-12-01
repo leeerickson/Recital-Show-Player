@@ -334,6 +334,8 @@
             <label class="wide">Title at the top<input type="text" id="sStTitle" placeholder="Show name (default)"></label>
             <label>Colour<select id="sStAccent"><option value="gold">Stage gold</option><option value="pink">Pink</option><option value="teal">Teal</option><option value="purple">Purple</option><option value="white">White</option></select></label>
             <label class="chk wide"><input type="checkbox" id="sStProgress"> Show a progress line for each song</label>
+            <label class="chk wide"><input type="checkbox" id="sStCam"> When the camera is on, stream the camera instead of this picture</label>
+            <label class="wide">Information over the camera<select id="sStCamOvl"><option value="same">The same as the video output (Video output → Overlay)</option><option value="audience">For viewers: on stage now and up next only</option><option value="none">None, just the camera</option></select></label>
             <label class="chk wide"><input type="checkbox" id="sStCredit"> Show “Streaming by StreamingIdiot” on the picture</label>
           </div>
           <div class="pic-preview"><canvas id="sStPreview" width="480" height="270" aria-label="Preview of the stream picture"></canvas><span class="muted">Live preview</span></div>
