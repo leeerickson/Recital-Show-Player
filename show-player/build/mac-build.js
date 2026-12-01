@@ -1,0 +1,19 @@
+// Builds the Mac app. With a Developer ID certificate (CSC_LINK) it is signed with the hardened runtime and,
+// with APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID, notarized by Apple and stapled.
+// Without them it is ad-hoc signed as before (Gatekeeper then asks the user to "Open Anyway").
+const builder = require('electron-builder');
+const pkg = require('../package.json');
+const signed = !!process.env.CSC_LINK;
+const mac = { ...pkg.build.mac };
+if (signed) {
+  delete mac.identity; // use the Developer ID certificate from CSC_LINK
+  Object.assign(mac, {
+    hardenedRuntime: true,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
+  });
+  if (!process.env.APPLE_ID) mac.notarize = false;
+}
+console.log(signed ? `Mac build: signed${process.env.APPLE_ID ? ' and notarized' : ' (not notarized: APPLE_ID not set)'}` : 'Mac build: unsigned (ad-hoc)');
+builder.build({ targets: builder.Platform.MAC.createTarget(), publish: 'never', config: { ...pkg.build, mac } })
+  .catch(err => { console.error(err); process.exit(1); });

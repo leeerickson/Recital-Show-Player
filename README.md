@@ -86,6 +86,18 @@ The build signs the Windows app with [Microsoft Artifact Signing](https://learn.
 
 Signed builds run under Smart App Control. SmartScreen can still warn about a brand-new release until it has been downloaded enough to build reputation.
 
+### Mac signing and notarization (Apple Developer ID)
+
+Once it's set up, the Mac build is signed with a **Developer ID Application** certificate under the hardened runtime (bundled ffmpeg included), notarized by Apple and stapled, so it opens without the "Open Anyway" step. A last step checks the signature, Gatekeeper's verdict and the notarization ticket. Until it's set up, the app is ad-hoc signed as before.
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/) (US$99 a year).
+2. On a Mac, in **Xcode → Settings → Accounts → Manage Certificates**, add a **Developer ID Application** certificate. In **Keychain Access**, right-click it → **Export** as a `.p12` with a password, then `base64 -i cert.p12 | pbcopy`.
+3. At [account.apple.com](https://account.apple.com), **Sign-In and Security → App-Specific Passwords**, create one for the build.
+4. In this repository's **Settings → Secrets and variables → Actions**, add:
+   - **Secrets:** `MAC_CERT_P12` (the base64 text), `MAC_CERT_PASSWORD`, `APPLE_ID` (your Apple Account email), `APPLE_APP_SPECIFIC_PASSWORD`.
+   - **Variable:** `APPLE_TEAM_ID` (10 characters, on the [Membership details](https://developer.apple.com/account#MembershipDetailsCard) page).
+5. Run the **Recital Show Player build** workflow again.
+
 ## Recital Live WordPress plugin (`wordpress-plugin/recital-live/`)
 
 A plugin that gives each show its own page for phones at `https://your-site/recital/<show>/`. Teachers, parents, techs and prop people use it to follow the show: what's on now, with count-up and countdown timers, what's next, the show time left, messages and the intermission countdown, and the full running order. With the show's **crew code**, it also shows cues (with filters for Lighting, Props, Spots, Sound, Stage and Notes) and props. The page can be added to the home screen as an app and keeps showing the last update if the signal drops. An **Other shows** menu switches between shows. The shortcode `[recital_live show="<show>"]` puts it on any page.
@@ -112,7 +124,7 @@ The **Recital Live plugin** workflow builds the zip, tests it, tests it again on
 
 ## Code signing setup for this repository
 
-The Windows build signs everything with Microsoft Artifact Signing once these are set in **Settings → Secrets and variables → Actions** (the same values as in SI-Dance-Workbook): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`; variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`. Until then, builds are made unsigned.
+The Windows build signs everything with Microsoft Artifact Signing once these are set in **Settings → Secrets and variables → Actions** (the same values as in SI-Dance-Workbook): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`; variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`. Until then, builds are made unsigned. The Mac build is signed and notarized once `APPLE_TEAM_ID` and the four Apple secrets are set (see *Mac signing and notarization* above).
 
 ## History
 

@@ -13,7 +13,7 @@
     "pack:win": "electron-builder --win --x64 --dir --publish never",
     "dist": "npm run pack:win && node build/stamp-exe.js && electron-builder --win --x64 --prepackaged dist/win-unpacked --publish never",
     "dist:portable": "npm run pack:win && node build/stamp-exe.js && electron-builder --win portable zip --x64 --prepackaged dist/win-unpacked --publish never",
-    "dist:mac": "electron-builder --mac --publish never"
+    "dist:mac": "node build/mac-build.js"
   },
   "dependencies": {
     "ffmpeg-static": "5.2.0",
@@ -97,7 +97,8 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "The microphone is used only to level the PA with the calibration noise."
+        "NSMicrophoneUsageDescription": "The microphone is used only to level the PA with the calibration noise.",
+      "NSCameraUsageDescription": "A camera or capture card can be shown on the video output with the show's times."
       },
       "artifactName": "Recital-Show-Player-${version}-mac.${ext}",
       "x64ArchFiles": "**/node_modules/ffmpeg-static/**"
