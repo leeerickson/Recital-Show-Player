@@ -92,9 +92,9 @@ Once it's set up, the Mac build is signed with a **Developer ID Application** ce
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/) (US$99 a year).
 2. On a Mac, in **Xcode → Settings → Accounts → Manage Certificates**, add a **Developer ID Application** certificate. In **Keychain Access**, right-click it → **Export** as a `.p12` with a password, then `base64 -i cert.p12 | pbcopy`.
-3. At [account.apple.com](https://account.apple.com), **Sign-In and Security → App-Specific Passwords**, create one for the build.
+3. In [App Store Connect → Users and Access → Integrations → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api), create a team key with the **Developer** role and download its `.p8` file (it can only be downloaded once). Note the **Key ID** and the **Issuer ID**.
 4. In this repository's **Settings → Secrets and variables → Actions**, add:
-   - **Secrets:** `MAC_CERT_P12` (the base64 text), `MAC_CERT_PASSWORD`, `APPLE_ID` (your Apple Account email), `APPLE_APP_SPECIFIC_PASSWORD`.
+   - **Secrets:** `MACOS_CERT_P12` (the base64 text), `MACOS_CERT_PASSWORD`, `APPLE_API_KEY_P8` (the `.p8` file's text), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`.
    - **Variable:** `APPLE_TEAM_ID` (10 characters, on the [Membership details](https://developer.apple.com/account#MembershipDetailsCard) page).
 5. Run the **Recital Show Player build** workflow again.
 
@@ -124,7 +124,7 @@ The **Recital Live plugin** workflow builds the zip, tests it, tests it again on
 
 ## Code signing setup for this repository
 
-The Windows build signs everything with Microsoft Artifact Signing once these are set in **Settings → Secrets and variables → Actions** (the same values as in SI-Dance-Workbook): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`; variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`. Until then, builds are made unsigned. The Mac build is signed and notarized once `APPLE_TEAM_ID` and the four Apple secrets are set (see *Mac signing and notarization* above).
+The Windows build signs everything with Microsoft Artifact Signing once these are set in **Settings → Secrets and variables → Actions** (the same values as in SI-Dance-Workbook): secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`; variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`. Until then, builds are made unsigned. The Mac build is signed and notarized once `APPLE_TEAM_ID` and the five Apple secrets are set (see *Mac signing and notarization* above).
 
 ## History
 
