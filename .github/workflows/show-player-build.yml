@@ -20,8 +20,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: show-player/package-lock.json
-      - name: Install (tries again once if a download fails)
-        run: npm ci || (sleep 20 && npm ci)
+      - name: Install (Electron and ffmpeg downloads are retried)
+        run: |
+          npm ci --ignore-scripts
+          node build/ci-install.js
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Test the app (plays a generated show, crashes the page and checks it carries on)
@@ -104,8 +106,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: show-player/package-lock.json
-      - name: Install (tries again once if a download fails)
-        run: npm ci || (sleep 20 && npm ci)
+      - name: Install (Electron and ffmpeg downloads are retried)
+        run: |
+          npm ci --ignore-scripts
+          node build/ci-install.js
       - name: Test the app on macOS
         run: npm test
         timeout-minutes: 10
