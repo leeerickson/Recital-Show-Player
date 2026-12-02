@@ -185,7 +185,7 @@ const Engine = (() => {
       clearTimeout(this.stopTimer);
       this.stopTimer = setTimeout(() => { if (this.token === token) this.el.pause(); }, fadeSec * 1000 + 40);
     }
-    unload() { clearTimeout(this.stopTimer); this.el.pause(); this.el.removeAttribute('src'); this.el.load(); this.track = null; this.url = ''; this.fader.gain.value = 0; }
+    unload() { clearTimeout(this.stopTimer); this.el.pause(); this.el.removeAttribute('src'); this.el.load(); this.track = null; this.url = ''; const g = this.fader.gain; try { g.cancelScheduledValues(0); g.value = 0; } catch (_) { try { g.setValueAtTime(0, ctx.currentTime + 0.05); } catch (__) { /* silent anyway: the source is gone */ } } } // a fade still running mustn't make this throw
   }
 
   /* ---------- hot sounds with ducking ---------- */

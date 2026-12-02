@@ -79,7 +79,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, updOn: true, outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -150,6 +150,7 @@
     if (!opts.quiet) { S.dirty = true; $('dirty').hidden = false; }
     clearTimeout(autoTimer); autoTimer = setTimeout(autosave, 700);
     clearTimeout(programTimer); programTimer = setTimeout(pushProgram, 1200);
+    if (S.settings.sbRole === 'main') { clearTimeout(changed.sbT); changed.sbT = setTimeout(() => sbSendShow(), 800); }
   }
   async function autosave() { try { await desk.writeAutosave({ show: S.show, filePath: S.filePath, dirty: S.dirty }); } catch (err) { log('autosave failed', String(err)); } }
 
@@ -268,6 +269,7 @@
     const L = S.live;
     if (L.state === 'playing') { toast('Already playing. Press F to fade into the next song, or Esc to fade out.'); return; }
     if (L.state === 'paused') return resume();
+    if (sbS.following) { toast('This is the backup laptop, following the main one. To play from here, press Take over now (Ctrl+Shift+T).', 6000); return; }
     let t = byId(L.standbyId);
     if (!t || !t.enabled) t = L.state === 'idle' ? firstTrack() : null;
     if (!t) { toast(tracks().length ? 'Nothing is standing by. Click a song and choose "Play this next".' : 'Add songs to the show first.'); return; }
@@ -1568,6 +1570,132 @@
     else if (k === 'Enter' && sel()) cueNext(S.selectedId);
   }), true);
 
+  /* ---------- backup laptop (hot standby) ----------
+     Main: sends the show when it changes and where it is twice a second (to any backup that connected with the code).
+     Backup: loads the main's show (finding the files on this laptop), shows what the main is doing, keeps GO locked,
+     and on Take over starts the same song at the same moment. */
+  const sbS = { status: {}, following: false, m: null, recvAt: 0, showKey: '', lostAt: 0, took: false };
+  const sbCodeGen = () => String(Math.floor(100000 + Math.random() * 900000));
+  function sbSendShow() { if (S.settings.sbRole === 'main') { try { desk.standbySend({ t: 'show', show: S.show, name: S.show.name }); } catch (_) {} } }
+  function sbLive() {
+    const L = S.live;
+    return { t: 'live', state: L.state, currentId: L.currentId, standbyId: L.standbyId, nextId: L.nextId, pos: active ? active.time : 0, played: [...L.played],
+      filler: fillerState.playing && !fillerState.fading ? fillerState.id : null, intermissionLeft: S.phones.intermissionEnds > Date.now() ? (S.phones.intermissionEnds - Date.now()) / 1000 : 0, inBreak: L.inBreak || null, sentAt: Date.now() };
+  }
+  setInterval(() => { if (S.settings.sbRole === 'main' && sbS.status.peers) { try { desk.standbySend(sbLive()); } catch (_) {} } }, 500);
+  async function sbApply(start) {
+    const r = S.settings.sbRole;
+    if (r === 'main' && !/^\d{6}$/.test(S.settings.sbCode || '')) { S.settings.sbCode = sbCodeGen(); saveSettings(); }
+    sbS.following = false; sbS.m = null; sbS.showKey = ''; unbanner('standby');
+    if (!start && r === 'backup') { await desk.standbyConfig({ role: 'off' }); renderSb(); return; }
+    await desk.standbyConfig(r === 'main' ? { role: 'main', code: S.settings.sbCode } : r === 'backup' ? { role: 'backup', host: S.settings.sbHost, code: S.settings.sbCode } : { role: 'off' });
+    if (r === 'main') setTimeout(sbSendShow, 300);
+    renderSb();
+  }
+  // The main's show, with each file found on this laptop: the same path, or the same name in the chosen music folder.
+  async function sbLoadShow(show) {
+    const key = JSON.stringify([show.id, show.name, show.tracks.map(t => [t.id, t.path, t.enabled, t.transition, t.xfade, t.startAt, t.endAt, t.dance, t.cues.length, (t.props || []).length]), show.filler.map(t => t.path), (show.breaks || []).map(b => [b.afterId, b.minutes, b.message]), (show.hotCues || []).map(h => h && h.path)]);
+    if (key === sbS.showKey) return;
+    sbS.showKey = key;
+    const items = [...show.tracks, ...show.filler, ...(show.hotCues || []).filter(Boolean)];
+    const infos = await desk.statMedia(items.map(t => t.path)).catch(() => []);
+    const missing = items.filter((t, i) => !(infos[i] && infos[i].exists));
+    let found = {};
+    if (missing.length && S.settings.sbDir) found = await desk.findMediaIn(S.settings.sbDir, missing.map(t => t.name || t.path.split(/[\\/]/).pop())).catch(() => ({}));
+    let still = 0;
+    for (const t of missing) { const p = found[String(t.name || t.path.split(/[\\/]/).pop()).toLowerCase()]; if (p) t.path = p; else still++; }
+    loadShow(show, null, false);
+    sbS.missing = still;
+    log('backup: loaded the main laptop\'s show', show.name, still ? `${still} files not found here` : 'all files found');
+    sbMirror();
+  }
+  function sbMirror() {
+    const m = sbS.m; if (!m) return;
+    const L = S.live;
+    L.played = new Set(m.played || []);
+    const t = byId(m.currentId) || byId(m.standbyId);
+    if (t && L.standbyId !== t.id) { L.standbyId = t.id; if (L.state === 'idle' || L.state === 'ended') L.state = 'standby'; renderListsSoon(); renderTransport(); }
+  }
+  function sbBannerText() {
+    const m = sbS.m, st = sbS.status;
+    if (!st.connected) return `BACKUP · not connected to the main laptop (${S.settings.sbHost || 'no address'}). Trying again…`;
+    if (!m) return 'BACKUP · connected, waiting for the main laptop…';
+    const t = byId(m.currentId), age = (Date.now() - sbS.recvAt) / 1000;
+    const what = (m.state === 'playing' || m.state === 'paused') && t ? `${m.state === 'paused' ? 'Paused' : 'Playing'} #${numberOf(t)} ${label(t)} · ${fmt(m.pos - effStart(t) + (m.state === 'playing' ? age : 0))} of ${fmt(effLen(t))}` : m.intermissionLeft > 0 ? `Intermission · ${fmt(m.intermissionLeft - age)} left` : byId(m.standbyId) ? `Standing by on #${numberOf(byId(m.standbyId))} ${label(byId(m.standbyId))}` : m.state;
+    return `BACKUP · following ${st.mainName || 'the main laptop'}: ${what}${sbS.missing ? ` · ⚠ ${sbS.missing} file${sbS.missing === 1 ? '' : 's'} not found on this laptop` : ''}`;
+  }
+  desk.onStandbyStatus(st => {
+    sbS.status = st;
+    if (S.settings.sbRole === 'backup') sbS.following = !!st.connected || !!sbS.m;
+    if (st.lost && S.settings.sbRole === 'backup') { sbS.lostAt = Date.now(); log('backup: the main laptop went away'); }
+    renderSb();
+  });
+  desk.onStandbyMsg(safe(async m => {
+    if (m.t === 'tookover' && S.settings.sbRole === 'main') { banner('standby', 'The BACKUP laptop has taken over the show. Stop this laptop\'s sound so the music isn\'t doubled.', 'warn', [{ label: 'Stop the sound now', fn: () => { stopNow(true); fillerStop(); } }]); return; }
+    if (S.settings.sbRole !== 'backup' || sbS.took) return;
+    if (m.t === 'show') { sbS.following = true; await sbLoadShow(m.show); }
+    else if (m.t === 'live') { sbS.following = true; sbS.m = m; sbS.recvAt = Date.now(); sbS.lostAt = 0; sbMirror(); }
+    else if (m.t === 'denied') { toast('The main laptop refused the code. Check it in Settings → Reliability on the main laptop.', 7000); }
+  }));
+  // While following: the banner, and taking over by itself if asked to and the main goes quiet mid-song.
+  setInterval(safe(() => {
+    if (S.settings.sbRole !== 'backup' || sbS.took) return;
+    const quiet = sbS.m && Date.now() - sbS.recvAt > 3000;
+    banner('standby', quiet ? `⚠ The MAIN laptop has stopped answering (${Math.round((Date.now() - sbS.recvAt) / 1000)} s). Take over now?` : sbBannerText(), quiet ? 'warn' : 'info', [{ label: 'Take over now', fn: () => sbTakeOver('by hand') }]);
+    if (quiet && S.settings.sbAuto && sbS.m.state === 'playing' && Date.now() - sbS.recvAt > 5000) sbTakeOver('the main laptop stopped answering');
+  }), 1000);
+  async function sbTakeOver(why) {
+    if (S.settings.sbRole !== 'backup' || sbS.took) { if (why === 'by hand') toast('This laptop isn\'t set up as a backup (Settings → Reliability → Backup laptop).'); return; }
+    const m = sbS.m;
+    if (!m) { toast('There is nothing to take over yet: the main laptop hasn\'t sent where it is.'); return; }
+    sbS.took = true; sbS.following = false;
+    const age = (Date.now() - sbS.recvAt) / 1000, L = S.live, t = byId(m.currentId);
+    log('backup: taking over', why, m.state, t ? label(t) : '', m.pos, `+${age.toFixed(2)} s`);
+    try { desk.standbyTellMain({ t: 'tookover' }); } catch (_) {}
+    S.settings.sbRole = 'off'; saveSettings(); await desk.standbyConfig({ role: 'off' });
+    L.played = new Set(m.played || []);
+    if (m.intermissionLeft > age) S.phones.intermissionEnds = Date.now() + (m.intermissionLeft - age) * 1000;
+    if (m.inBreak) L.inBreak = m.inBreak;
+    if (m.state === 'playing' && t) {
+      const at = m.pos + (m.state === 'playing' ? age : 0) + 0.12;
+      if (at < effEnd(t) - 0.5) await startTrack(t, { at, fadeIn: 0.25 });
+      else { const n = nextAfter(t.id); L.standbyId = n ? n.id : null; setState(n ? 'standby' : 'ended'); }
+    } else if (m.state === 'paused' && t) { L.standbyId = t.id; L.cueFrom = { id: t.id, at: m.pos }; setState('standby'); }
+    else { const s2 = byId(m.standbyId); if (s2) { L.standbyId = s2.id; setState('standby'); } }
+    if (m.filler) fillerPlay(m.filler);
+    banner('standby', `This laptop has taken over the show (${why}). It is now the main laptop.`, 'info');
+    renderSb(); renderTransport(); renderLists();
+    sbS.took = false;
+  }
+  function renderSb() {
+    const r = S.settings.sbRole || 'off', st = sbS.status || {};
+    document.querySelectorAll('#sbRole button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === r)));
+    $('sbMain').hidden = r !== 'main'; $('sbBackup').hidden = r !== 'backup';
+    $('sbAddr').textContent = (st.ips && st.ips.length ? st.ips.join(' or ') : 'this laptop\'s network address');
+    $('sbCodeTxt').textContent = S.settings.sbCode || '–';
+    $('sbMainMsg').textContent = r !== 'main' ? '' : st.error ? st.error : st.peers ? `${st.peers} backup laptop${st.peers === 1 ? ' is' : 's are'} following this one.` : 'No backup laptop is connected yet. (If Windows asks whether to allow Recital Show Player on the network, choose Allow.)';
+    $('sbHost').value = S.settings.sbHost || ''; if (r === 'backup') $('sbCode').value = S.settings.sbCode || '';
+    $('sbDirTxt').textContent = S.settings.sbDir || 'Same place as on the main laptop';
+    $('sbAuto').checked = !!S.settings.sbAuto;
+    $('sbBackMsg').textContent = r !== 'backup' ? '' : st.error ? st.error : st.connected ? `Following ${st.mainName || 'the main laptop'}.${sbS.missing ? ` ${sbS.missing} file(s) aren't on this laptop: choose the music folder.` : ''}` : st.role === 'backup' ? 'Connecting…' : 'Not following.';
+  }
+  document.querySelectorAll('#sbRole button').forEach(b => b.addEventListener('click', safe(async () => {
+    S.settings.sbRole = b.dataset.v; if (b.dataset.v === 'backup') S.settings.sbCode = '';
+    unbanner('standby');
+    saveSettings(); await sbApply(false);
+  })));
+  on('sbNewCode', 'click', async () => { S.settings.sbCode = sbCodeGen(); saveSettings(); await sbApply(true); });
+  on('sbHost', 'change', () => { S.settings.sbHost = $('sbHost').value.trim(); saveSettings(); });
+  on('sbCode', 'change', () => { S.settings.sbCode = $('sbCode').value.replace(/\D/g, '').slice(0, 6); saveSettings(); });
+  on('sbAuto', 'change', () => { S.settings.sbAuto = $('sbAuto').checked; saveSettings(); });
+  on('sbDirPick', 'click', async () => { const d = await desk.chooseFolder('Choose the folder with the show\'s music on this laptop'); if (d) { S.settings.sbDir = d; saveSettings(); sbS.showKey = ''; renderSb(); } });
+  on('sbConnect', 'click', async () => {
+    S.settings.sbHost = $('sbHost').value.trim(); S.settings.sbCode = $('sbCode').value.replace(/\D/g, '').slice(0, 6); saveSettings();
+    if (!S.settings.sbHost || S.settings.sbCode.length !== 6) { toast('Enter the main laptop\'s address and its 6-digit code (shown on the main laptop under Settings → Reliability).', 6000); return; }
+    await sbApply(true);
+  });
+  on('sbTake', 'click', () => sbTakeOver('by hand'));
+
   /* ---------- updates ----------
      A newer build on GitHub is offered in a banner, only when no show is running (nothing playing, nothing played
      yet, or the show is over). Download, then Install; installing is refused while music plays. */
@@ -1741,7 +1869,7 @@
   desk.onIncomingShow(safe(p => openShow(p)));
   desk.onMenu(safe(name => {
     const acts = { new: () => $('bNew').click(), open: () => openShow(), save: () => save(), saveas: () => save(true), add: () => $('bAdd').click(),
-      preflight: () => openPreflight(), runsheet: () => printRunSheet(), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), keys: () => $('dlgKeys').showModal() };
+      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), keys: () => $('dlgKeys').showModal() };
     (acts[name] || (() => {}))();
   }));
 
@@ -2377,12 +2505,12 @@
   }
   let lastStatus = 0;
   function pushStatus(force) {
-    if (!S.settings.wpOn || reh.running) return; // the dress rehearsal test is not the show
+    if (!S.settings.wpOn || reh.running || sbS.following) return; // the dress rehearsal test is not the show; a following backup leaves phones to the main
     if (!force && Date.now() - lastStatus < 1900) return;
     lastStatus = Date.now();
     try { desk.wpStatus(buildStatus()); } catch (err) { log('status build failed', String(err)); }
   }
-  function pushProgram() { if (S.settings.wpOn) { try { desk.wpProgram(buildProgram()); } catch (err) { log('program build failed', String(err)); } } }
+  function pushProgram() { if (S.settings.wpOn && !sbS.following) { try { desk.wpProgram(buildProgram()); } catch (err) { log('program build failed', String(err)); } } }
   setInterval(safe(() => pushStatus(false)), 2000);
   on('phoneMsg', 'input', e => { S.phones.message = e.target.value; clearTimeout(on.msgT); on.msgT = setTimeout(() => pushStatus(true), 600); });
   on('intGo', 'click', () => {
@@ -3811,6 +3939,7 @@
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
     applySettings(); configureWp(); applyTheme(); applyFolds(); $('sUpdOn').checked = S.settings.updOn !== false;
+    if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     await recover();
@@ -3824,7 +3953,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

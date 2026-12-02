@@ -1,0 +1,57 @@
+name: Recital Show Player long test
+# Started by hand (Actions → Recital Show Player long test → Run workflow). Plays the whole show on a loop with
+# everything on and checks memory, processes and errors stay level. Results: the run's summary and soak.csv.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to run (minutes)
+        default: '60'
+        required: true
+      os:
+        description: Which computer
+        type: choice
+        default: windows-latest
+        options: [windows-latest, macos-latest, both]
+permissions:
+  contents: read
+jobs:
+  soak:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os == 'both' && '["windows-latest","macos-latest"]' || format('["{0}"]', inputs.os)) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: show-player
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: show-player/package-lock.json
+      - name: Install (Electron and ffmpeg downloads are retried)
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          node build/ci-install.js
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      - name: Run the long test
+        shell: bash
+        run: node test/soak.js ${{ inputs.minutes }}
+        env:
+          SOAK_OUT: ${{ github.workspace }}/soak-out
+      - name: Results
+        if: always()
+        shell: bash
+        run: |
+          { echo '### Long-run test on ${{ matrix.os }}'; echo '```'; cat "$GITHUB_WORKSPACE/soak-out/summary.txt" 2>/dev/null || echo 'no summary (the test stopped early)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: long-test-${{ matrix.os }}
+          path: soak-out/

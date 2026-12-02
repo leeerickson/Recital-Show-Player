@@ -350,6 +350,23 @@
         <div class="inline"><button class="btn small" type="button" id="sCollect" title="Copies every song, video and sound into a folder next to the show file">Copy all files into the show folder</button><span class="muted" id="sCollectMsg">Do this before the show if the music is on a USB stick, a network drive or in Downloads, so a file can't go missing mid-show.</span></div>
         <label class="chk"><input type="checkbox" id="sSoftDraw"> Software drawing: use if the screen flickers, goes black or freezes (takes effect next time the app starts)</label>
       </fieldset>
+      <fieldset class="span2" id="sbBox"><legend>Backup laptop</legend>
+        <p class="muted">A second laptop, plugged into the sound desk too, follows this one: the same show, the same song, the same place in it. If this laptop fails, press <b>Take over now</b> (Ctrl+Shift+T) on the backup and it carries on from the same moment. Both laptops must be on the same network.</p>
+        <div class="seg" id="sbRole" role="radiogroup" aria-label="This laptop is"><button type="button" role="radio" data-v="off">Off</button><button type="button" role="radio" data-v="main">This is the main laptop</button><button type="button" role="radio" data-v="backup">This is the backup</button></div>
+        <div id="sbMain" hidden>
+          <p>On the backup laptop, enter this address and code: <b class="mono" id="sbAddr">–</b> · code <b class="mono" id="sbCodeTxt">–</b> <button class="btn small" type="button" id="sbNewCode">New code</button></p>
+          <p class="muted" id="sbMainMsg"></p>
+        </div>
+        <div id="sbBackup" hidden>
+          <div class="fields">
+            <label>Main laptop's address<input type="text" id="sbHost" class="mono" placeholder="e.g. 192.168.1.20" spellcheck="false"></label>
+            <label>Code<input type="text" id="sbCode" class="mono" maxlength="6" placeholder="6 digits" spellcheck="false"></label>
+            <label class="wide">Music on this laptop (if it isn't in the same place as on the main one)<span class="inline"><button class="btn small" type="button" id="sbDirPick">Choose folder…</button><span class="muted" id="sbDirTxt">Same place as on the main laptop</span></span></label>
+            <label class="chk wide"><input type="checkbox" id="sbAuto"> Take over by itself if the main laptop stops answering for 5 seconds during a song</label>
+          </div>
+          <div class="inline"><button class="btn small primary" type="button" id="sbConnect">Follow the main laptop</button><button class="btn small" type="button" id="sbTake">Take over now</button><span class="muted" id="sbBackMsg"></span></div>
+        </div>
+      </fieldset>
       <fieldset class="span2"><legend>Updates</legend>
         <label class="chk"><input type="checkbox" id="sUpdOn"> Tell me when a new version is out (checked when the app starts and every few hours, never during a show)</label>
         <div class="inline"><button class="btn small" type="button" id="sUpdCheck">Check now</button><span class="muted" id="sUpdMsg"></span></div>

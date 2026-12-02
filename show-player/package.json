@@ -10,7 +10,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/show-test.js",
+    "test": "node test/show-test.js && node test/standby-test.js",
+    "soak": "node test/soak.js",
     "pack:win": "electron-builder --win --x64 --dir --publish never",
     "dist": "npm run pack:win && node build/stamp-exe.js && electron-builder --win --x64 --prepackaged dist/win-unpacked --publish never",
     "dist:portable": "npm run pack:win && node build/stamp-exe.js && electron-builder --win portable zip --x64 --prepackaged dist/win-unpacked --publish never",

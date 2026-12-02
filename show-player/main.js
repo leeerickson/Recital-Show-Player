@@ -279,6 +279,7 @@ function buildMenu() {
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'Show', submenu: [
       { label: 'Preflight check…', accelerator: 'CmdOrCtrl+K', click: cmd('preflight') },
+      { label: 'Take over from the main laptop', accelerator: 'CmdOrCtrl+Shift+T', click: cmd('takeover') },
       { label: 'Test and calibrate…', accelerator: 'CmdOrCtrl+T', click: cmd('test') },
       { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: cmd('settings') },
       { label: 'Video output window', accelerator: 'CmdOrCtrl+Shift+O', click: cmd('video') }
@@ -354,11 +355,9 @@ ipcMain.handle('image:choose', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
-// Looks for missing files by name in a folder the user picks (searches subfolders too).
-ipcMain.handle('media:find', async (_e, names) => {
-  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder with the music', properties: ['openDirectory'] });
-  if (r.canceled) return null;
-  const want = new Map((names || []).map(n => [n.toLowerCase(), null]));
+// Looks for missing files by name in a folder (searches subfolders too).
+async function findByName(root, names) {
+  const want = new Map((names || []).map(n => [String(n).toLowerCase(), null]));
   let seen = 0;
   const walk = async (dir, depth) => {
     if (depth > 6 || seen > 50000) return;
@@ -371,10 +370,22 @@ ipcMain.handle('media:find', async (_e, names) => {
       else if (ent.isFile() && want.has(ent.name.toLowerCase()) && !want.get(ent.name.toLowerCase())) want.set(ent.name.toLowerCase(), full);
     }
   };
-  await walk(r.filePaths[0], 0);
+  await walk(root, 0);
   const out = {};
   for (const [k, v] of want) if (v) out[k] = v;
   return out;
+}
+// ... in a folder the user picks
+ipcMain.handle('media:find', async (_e, names) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder with the music', properties: ['openDirectory'] });
+  if (r.canceled) return null;
+  return findByName(r.filePaths[0], names);
+});
+// ... in a folder chosen earlier (the backup laptop's music folder)
+ipcMain.handle('media:findIn', (_e, dir, names) => dir ? findByName(String(dir), names) : {});
+ipcMain.handle('folder:choose', async (_e, title) => {
+  const r = await dialog.showOpenDialog(win, { title: title || 'Choose a folder', properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
 });
 
 ipcMain.handle('show:open', async (_e, filePath) => {
@@ -502,6 +513,87 @@ ipcMain.handle('system:info', async () => {
     powerBlocked: blockerId !== null && powerSaveBlocker.isStarted(blockerId), onBattery: (() => { try { return require('electron').powerMonitor.isOnBatteryPower(); } catch (_) { return null; } })() };
 });
 ipcMain.handle('log:folder', () => shell.openPath(path.join(userDir, 'logs')));
+/* ---------- backup laptop (hot standby) ----------
+   The main laptop listens on the local network; a backup laptop connects with the main's address and its 6-digit
+   code. The main sends the show whenever it changes and where it is twice a second; the backup follows and can
+   take over at once. Messages are lines of JSON. */
+const SB_PORT = 47811;
+const sb = { role: 'off', server: null, peers: new Set(), code: '', sock: null, host: '', retry: 0, connected: false, lastShow: '' };
+function sbStatus(extra = {}) {
+  if (!win || win.isDestroyed()) return;
+  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address);
+  win.webContents.send('standby:status', { role: sb.role, peers: sb.peers.size, connected: sb.connected, ips, port: SB_PORT, host: sb.host, ...extra });
+}
+function sbLines(sock, onMsg) {
+  let buf = '';
+  sock.setEncoding('utf8');
+  sock.on('data', d => {
+    buf += d; if (buf.length > 20e6) { sock.destroy(); return; } // a show is well under this; anything bigger isn't ours
+    let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line) { try { onMsg(JSON.parse(line)); } catch (_) { /* not ours */ } } }
+  });
+}
+const sbSend = (sock, msg) => { try { if (!sock.destroyed) sock.write(JSON.stringify(msg) + '\n'); } catch (_) {} };
+function sbStop() {
+  if (sb.server) { try { sb.server.close(); } catch (_) {} sb.server = null; }
+  sb.peers.forEach(p => { try { p.destroy(); } catch (_) {} }); sb.peers.clear();
+  if (sb.sock) { const s = sb.sock; sb.sock = null; try { s.end(); setTimeout(() => { try { s.destroy(); } catch (_) {} }, 1000); } catch (_) {} } // end, not destroy: a last message ("took over") still goes
+  clearTimeout(sb.retry); sb.connected = false; sb.role = 'off';
+}
+ipcMain.handle('standby:config', (_e, cfg) => {
+  sbStop();
+  if (cfg.role === 'main') {
+    sb.role = 'main'; sb.code = String(cfg.code || '');
+    sb.server = nodeNet.createServer(sock => {
+      sock.setNoDelay(true); sock.setKeepAlive(true, 2000);
+      let ok = false;
+      const t = setTimeout(() => { if (!ok) sock.destroy(); }, 5000);
+      sbLines(sock, m => {
+        if (!ok) {
+          if (m.t === 'hello' && String(m.code) === sb.code) { ok = true; clearTimeout(t); sb.peers.add(sock); sbSend(sock, { t: 'welcome', name: os.hostname() }); log('backup laptop connected', sock.remoteAddress); if (sb.lastShow) sock.write(sb.lastShow); sbStatus(); }
+          else { sbSend(sock, { t: 'denied' }); sock.end(); log('backup laptop refused (wrong code)', sock.remoteAddress); }
+          return;
+        }
+        if (m.t === 'tookover') { log('the backup laptop took over'); if (win && !win.isDestroyed()) win.webContents.send('standby:msg', m); }
+      });
+      const gone = () => { clearTimeout(t); if (sb.peers.delete(sock)) { log('backup laptop disconnected'); sbStatus(); } };
+      sock.on('close', gone); sock.on('error', gone);
+    });
+    sb.server.on('error', err => { log('backup listener failed', friendly(err)); sbStatus({ error: /EADDRINUSE/.test(String(err)) ? `Port ${SB_PORT} is in use by another program.` : friendly(err) }); });
+    sb.server.listen(cfg.port || SB_PORT, '0.0.0.0', () => { log('waiting for a backup laptop on port', cfg.port || SB_PORT); sbStatus(); });
+  } else if (cfg.role === 'backup') {
+    sb.role = 'backup'; sb.host = String(cfg.host || '').trim(); sb.code = String(cfg.code || '');
+    const connect = () => {
+      if (sb.role !== 'backup') return;
+      const sock = nodeNet.connect({ host: sb.host, port: cfg.port || SB_PORT });
+      sb.sock = sock; sock.setNoDelay(true); sock.setKeepAlive(true, 2000);
+      sock.on('connect', () => sbSend(sock, { t: 'hello', code: sb.code, name: os.hostname() }));
+      sbLines(sock, m => {
+        if (m.t === 'welcome') { sb.connected = true; log('following the main laptop', sb.host, m.name); sbStatus({ mainName: m.name }); }
+        else if (m.t === 'denied') { sb.connected = false; sbStatus({ error: 'The main laptop refused the code.' }); sb.role = 'denied'; }
+        if (win && !win.isDestroyed()) win.webContents.send('standby:msg', m);
+      });
+      const gone = () => {
+        if (sb.sock !== sock) return;
+        const was = sb.connected; sb.connected = false; sb.sock = null;
+        if (was) log('lost the main laptop');
+        sbStatus({ lost: was });
+        if (sb.role === 'backup') sb.retry = setTimeout(connect, 2000); // keep trying: it may be a cable or Wi-Fi blip
+      };
+      sock.on('close', gone); sock.on('error', () => {});
+    };
+    connect();
+  }
+  return { ok: true, port: SB_PORT };
+});
+// The main laptop's page sends the show and where it is; they go to every connected backup.
+ipcMain.on('standby:send', (_e, msg) => {
+  if (sb.role !== 'main') return;
+  const line = JSON.stringify(msg) + '\n';
+  if (msg.t === 'show') sb.lastShow = line;
+  sb.peers.forEach(p => { try { p.write(line); } catch (_) {} });
+});
+ipcMain.on('standby:tellmain', (_e, msg) => { if (sb.sock) sbSend(sb.sock, msg); });
+
 /* ---------- updates ----------
    Looks at the GitHub releases for a newer build (show-v<version>-build<n>), downloads the installer for this
    computer when asked, and opens it when asked. The page only offers this when no show is running. */

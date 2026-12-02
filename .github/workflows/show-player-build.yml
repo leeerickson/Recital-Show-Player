@@ -28,7 +28,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Test the app (plays a generated show, crashes the page and checks it carries on)
         run: npm test
-        timeout-minutes: 10
+        timeout-minutes: 15
       # Code signing with Microsoft Artifact Signing (formerly Trusted Signing). Turned on by the repository
       # variable AZURE_SIGNING_ACCOUNT; until it is set, the build is made unsigned as before.
       # Needs: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET (an app registration with the
@@ -115,7 +115,7 @@ jobs:
           node build/ci-install.js
       - name: Test the app on macOS
         run: npm test
-        timeout-minutes: 10
+        timeout-minutes: 15
       # Apple signing and notarization. Turned on by the repository variable APPLE_TEAM_ID; until it is set the
       # app is ad-hoc signed as before. Needs secrets MACOS_CERT_P12 (a "Developer ID Application" certificate
       # exported as .p12, base64) and MACOS_CERT_PASSWORD, loaded into a keychain by the step above (passing it
