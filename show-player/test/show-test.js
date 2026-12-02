@@ -690,12 +690,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => { try { SP.streamer.canvas.toDataURL(); return true; } catch (err) { return false; } }), 'the stream picture with the studio logo can be sent (not blocked)');
   ok(await sp(() => { const im = new Image(); return new Promise(r => { im.onload = () => r(im.naturalWidth === 400); im.onerror = () => r(false); im.src = 'show://media/' + btoa(unescape(encodeURIComponent(SP.S.settings.stLogo))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }); }), 'the studio logo loads');
   ok((await win.textContent('#stText')).startsWith('LIVE'), `the top bar says LIVE while streaming (${await win.textContent('#stText')})`);
+  const directEnc = await sp(() => SP.streamer.state.encoder);
   await sp(() => SP.streamStop());
   await sleep(4500);
   let probe = '';
   // ffmpeg prints what's in the file (to its error output, then stops because no output was asked for)
   { const r = require('child_process').spawnSync(FFMPEG, ['-hide_banner', '-i', streamOut]); probe = ((String(r.stderr).match(/Stream #.*/g) || []).join(' ').match(/h264|aac|\b854x480\b/g) || []).join(' ') || 'could not read the stream file'; }
   ok(/h264/.test(probe) && /aac/.test(probe) && /854x480/.test(probe), `the stream has H.264 video at 480p and AAC sound (${probe})`);
+  // The picture is compressed once, in the app, and passed straight through, with a whole picture every 2 seconds
+  { const r = require('child_process').spawnSync(FFMPEG, ['-hide_banner', '-skip_frame', 'nokey', '-i', streamOut, '-vf', 'showinfo', '-an', '-f', 'null', '-']);
+    const kt = (String(r.stderr).match(/pts_time:([\d.]+)/g) || []).map(x => +x.split(':')[1]);
+    const gaps = kt.slice(1).map((t, i) => t - kt[i]), worst = gaps.length ? Math.max(...gaps) : 99;
+    ok(directEnc === 'direct' && kt.length >= 2 && worst < 2.6, `the stream picture is compressed once in the app and passed straight on (${directEnc}), with a keyframe every ${worst.toFixed(1)} s or less`); }
   // the tone in the stream must be smooth: a clean sine never jumps, so every jump is a click or a gap
   const clicks = (() => {
     try {
@@ -777,7 +783,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const encs = await sp(async () => { await SP.loadEncoders(); return SP.enc.list.map(e => e.id); });
   ok(encs[encs.length - 1] === 'libx264', `the stream's video encoders are checked with a test encode (${encs.join(', ')})`);
   // A graphics-chip encoder that fails: the stream falls back to the processor by itself and keeps going
-  await sp(() => { SP.enc.list = [{ id: 'h264_nvenc', name: 'NVIDIA graphics (NVENC)' }, { id: 'libx264', name: 'Processor (x264)' }]; SP.enc.failed.clear(); SP.S.settings.stEnc = 'auto'; SP.S.settings.stQ = '720'; });
+  await sp(() => { SP.enc.list = [{ id: 'h264_nvenc', name: 'NVIDIA graphics (NVENC)' }, { id: 'libx264', name: 'Processor (x264)' }]; SP.enc.failed.clear(); SP.enc.failed.add('direct'); SP.S.settings.stEnc = 'auto'; SP.S.settings.stQ = '720'; }); // (the direct path is tested above)
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Finale'); SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(400); await sp(() => SP.go());
   await sp(() => SP.streamStart());
@@ -855,7 +861,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(!rh.running && /Ready|Not ready/.test(rh.verdict) && rh.last && rh.last.at > 0, `the test finishes with a verdict (${rh.verdict})`);
   ok(rh.rows.some(r => new RegExp(`All ${rBefore.n} songs started and finished`).test(r)), `every song in the show was started and finished (${(rh.rows[0] || '').slice(0, 90)})`);
   ok(rh.rows.some(r => /^.Processor: \d+%/.test(r)) && rh.rows.some(r => /Memory: at least/.test(r)) && rh.rows.some(r => /sound dropout|No sound dropouts/.test(r)) && rh.rows.some(r => /Screen pauses/.test(r)), 'the report covers processor, memory, screen pauses and sound dropouts');
-  ok(rh.rows.some(r => /Video: \d+ of \d+ frames dropped/.test(r)) && rh.rows.some(r => /Stream \(480p, Processor \(x264\)\): kept up at [\d.]+×/.test(r)), 'it measures dropped video frames and whether the stream kept up');
+  ok(rh.rows.some(r => /Video: \d+ of \d+ frames dropped/.test(r)) && rh.rows.some(r => /Stream \(480p, .+\): kept up at [\d.]+×/.test(r)), 'it measures dropped video frames and whether the stream kept up');
   const rAfter = await sp(() => ({ state: SP.S.live.state, standby: SP.S.live.standbyId, played: [...SP.S.live.played].sort().join(), banners: [...document.querySelectorAll('.banner')].map(b => b.dataset.id) }));
   ok(rAfter.state === rBefore.state && rAfter.standby === rBefore.standby && rAfter.played === rBefore.played && !rh.stream && !rAfter.banners.some(b => /^play-/.test(b)), `afterwards the show is back exactly where it was (${rAfter.state}, practice stream off)`);
   const during = got.status.slice(statusBefore);

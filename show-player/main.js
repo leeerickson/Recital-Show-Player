@@ -769,9 +769,10 @@ const stream = { proc: null, gen: 0, startedAt: 0, bytes: 0, lastStats: '', queu
 // Video encoders. The graphics chip's own encoder (Intel Quick Sync, NVIDIA NVENC, AMD AMF, Apple VideoToolbox)
 // takes the heavy work of compressing the stream off the processor. Each is tried with a one-second test
 // encode before it is offered; the processor (x264) always works and is the fallback.
-const ENCODERS = { h264_nvenc: 'NVIDIA graphics (NVENC)', h264_qsv: 'Intel Quick Sync', h264_amf: 'AMD graphics (AMF)', h264_videotoolbox: 'Apple VideoToolbox', libx264: 'Processor (x264)' };
+const ENCODERS = { direct: 'Direct H.264 (compressed once, in the app)', h264_nvenc: 'NVIDIA graphics (NVENC)', h264_qsv: 'Intel Quick Sync', h264_amf: 'AMD graphics (AMF)', h264_videotoolbox: 'Apple VideoToolbox', libx264: 'Processor (x264)' };
 const QUALITY = { 1080: { size: '1920:1080', kbps: 4500 }, 720: { size: '1280:720', kbps: 2500 }, 480: { size: '854:480', kbps: 1200 } };
 function encoderArgs(enc, kbps) {
+  if (enc === 'direct') return ['-c:v', 'copy']; // the page already sends H.264 at the right size: pass it straight through
   const rate = ['-b:v', `${kbps}k`, '-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`, '-g', '60'];
   switch (enc) {
     case 'h264_nvenc': return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-tune', 'll', '-rc', 'cbr', '-bf', '0', '-pix_fmt', 'yuv420p', ...rate];
@@ -811,7 +812,9 @@ function parseStreamStats(txt) {
   const num = re => { const m = re.exec(txt); return m ? parseFloat(m[1]) : null; };
   const speed = num(/speed=\s*([\d.]+)x/), frame = num(/frame=\s*(\d+)/);
   if (speed == null && frame == null) return null;
-  return { frame, fps: num(/fps=\s*([\d.]+)/), kbps: num(/bitrate=\s*([\d.]+)kbits/), drop: num(/drop=\s*(\d+)/) || 0, dup: num(/dup=\s*(\d+)/) || 0, speed };
+  const tm = /time=\s*(\d+):(\d+):([\d.]+)/.exec(txt), t = tm ? +tm[1] * 3600 + +tm[2] * 60 + +tm[3] : null;
+  // Passing the picture straight through (direct), ffmpeg reports no frames; the page counts them instead.
+  return { frame, fps: num(/fps=\s*([\d.]+)/), kbps: num(/bitrate=\s*([\d.]+)kbits/), drop: num(/drop=\s*(\d+)/) || 0, dup: num(/dup=\s*(\d+)/) || 0, speed, t };
 }
 // Sound goes to ffmpeg over its own local connection as raw samples, separate from the picture (which comes on stdin),
 // so a busy moment drawing or compressing the picture can never drop or click the sound.
@@ -901,7 +904,7 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
     '-thread_queue_size', '512', '-fflags', '+genpts', '-i', 'pipe:0',
     '-thread_queue_size', '4096', '-f', 's16le', '-ar', String(rate), '-ac', '2', '-i', `tcp://127.0.0.1:${audio.port}`,
     '-map', '0:v:0', '-map', '1:a:0', '-af', 'aresample=async=1000:first_pts=0',
-    '-vf', `scale=${size}:force_original_aspect_ratio=decrease,pad=${size}:(ow-iw)/2:(oh-ih)/2,fps=30`,
+    ...(encoder === 'direct' ? [] : ['-vf', `scale=${size}:force_original_aspect_ratio=decrease,pad=${size}:(ow-iw)/2:(oh-ih)/2,fps=30`]),
     ...encoderArgs(encoder, kbps),
     '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', ...(dry ? ['-f', 'null', '-'] : ['-f', 'flv', target])];
   try {
@@ -929,7 +932,7 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
       log('stream ended', { code, signal });
       if (stream.proc === proc) { stream.proc = null; closeAudioPipe(stream.audio); stream.audio = null; }
       // A graphics-chip encoder that fails in its first seconds is reported, so the page can fall back to the processor.
-      const early = Date.now() - stream.startedAt < 8000 && !(stream.health && stream.health.frame > 30);
+      const early = Date.now() - stream.startedAt < 8000 && !(stream.health && (stream.health.frame > 30 || stream.health.t > 1));
       if (gen === stream.gen) streamReport({ ended: true, code, gen, encoderFailed: early && encoder !== 'libx264' && code !== 0 ? encoder : '' });
     });
     log('stream started', dry ? 'dry run' : process.env.SHOW_PLAYER_STREAM_OUT ? 'test file' : target.replace(/\/[^/]*$/, '/•••'), `${quality}p`, encoder);

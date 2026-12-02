@@ -3193,9 +3193,14 @@
     if (enc.loading && !force) return enc.loading;
     return (enc.loading = desk.streamEncoders(!!force).then(r => { enc.list = r.list; enc.names = r.names; return enc; }).catch(err => { log('encoder check failed', String(err)); enc.list = [{ id: 'libx264', name: 'Processor (x264)' }]; return enc; }).finally(() => { enc.loading = null; renderEncoders(); }));
   }
+  // Direct: the page records H.264 itself (Chromium uses the graphics chip where it can) and ffmpeg only passes it
+  // on, instead of recording VP8 that ffmpeg decodes and compresses a second time. Used when this computer's
+  // recorder can make H.264; if it fails at the start, the stream falls back to the two-step way below.
+  const directOk = () => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm;codecs=h264');
   function chosenEncoder() {
     if (S.settings.stEnc === 'cpu') return 'libx264';
     if (streamer.encOverride) return streamer.encOverride;
+    if (!enc.failed.has('direct') && directOk()) return 'direct';
     const ok = (enc.list || []).map(e => e.id).filter(id => !enc.failed.has(id));
     return ok[0] || 'libx264';
   }
@@ -3203,14 +3208,17 @@
     const el = $('sStEncMsg'); if (!el) return;
     if (!enc.list) { el.textContent = 'Checking which video encoders this computer has…'; return; }
     const hw = enc.list.filter(e => e.id !== 'libx264' && !enc.failed.has(e.id));
-    el.textContent = hw.length ? `This computer can encode video on: ${hw.map(e => e.name).join(', ')}. ${S.settings.stEnc === 'cpu' ? 'Set to the processor only.' : `The stream uses ${hw[0].name}, which leaves the processor free for the show.`}`
+    const direct = S.settings.stEnc !== 'cpu' && !enc.failed.has('direct') && directOk();
+    el.textContent = direct ? `The stream picture is compressed once, as H.264, by the app's own recorder (on the graphics chip where it can), and sent on as it is.${hw.length ? ` If that ever fails it uses ${hw[0].name}.` : ''}`
+      : hw.length ? `This computer can encode video on: ${hw.map(e => e.name).join(', ')}. ${S.settings.stEnc === 'cpu' ? 'Set to the processor only.' : `The stream uses ${hw[0].name}, which leaves the processor free for the show.`}`
       : 'No graphics-chip video encoder was found on this computer, so the processor does the work (at low priority).';
   }
   function streamHealthText() {
     const st = streamer.state || {}, hs = st.health;
     if (!streamer.want || !st.live || !hs || hs.speed == null) return '';
     const behind = streamer.slowSince && Date.now() - streamer.slowSince > 3000;
-    return `${behind ? 'Falling behind' : 'Keeping up'} ${hs.speed.toFixed(2)}× · ${Math.round(hs.fps || 0)} fps · ${hs.kbps != null ? Math.round(hs.kbps).toLocaleString() + ' kb/s' : '–'} · ${hs.drop || 0} frames dropped · ${st.quality || streamQ()}p · ${st.encoderName || ''}`;
+    const fps = hs.fps != null ? hs.fps : drawRate.fps;
+    return `${behind ? 'Falling behind' : 'Keeping up'} ${hs.speed.toFixed(2)}× · ${Math.round(fps || 0)} fps · ${hs.kbps != null ? Math.round(hs.kbps).toLocaleString() + ' kb/s' : '–'} · ${hs.drop || 0} frames dropped · ${st.quality || streamQ()}p · ${st.encoderName || ''}`;
   }
   // The stream can't keep up: step down a quality level and carry on (the show itself is never touched).
   async function lowerQuality(why) {
@@ -3294,7 +3302,8 @@
     if (!streamer.want) return;
     const qName = streamQ(), q = Q_SIZE[qName];
     const target = streamTarget();
-    const r = await desk.streamStart({ url: target.url, key: target.key, quality: qName, encoder: chosenEncoder(), dry: streamer.dry, audioRate: E.ctx.sampleRate });
+    const encName = chosenEncoder();
+    const r = await desk.streamStart({ url: target.url, key: target.key, quality: qName, encoder: encName, dry: streamer.dry, audioRate: E.ctx.sampleRate });
     streamer.openedAt = Date.now(); streamer.slowSince = 0;
     if (!r.ok) { streamer.want = false; $('sStMsg').textContent = r.error; toast(`Couldn't start the stream: ${r.error}`, 6000); renderStream(); return; }
     streamer.gen = r.gen;
@@ -3307,10 +3316,15 @@
     streamer.drawTimer = setInterval(drawStreamFrame, 33);
     drawStreamFrame();
     // Picture only here; the sound goes separately as exact samples (E.pcmTapStart below).
-    const mime = ['video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+    const direct = encName === 'direct';
+    const mime = direct ? 'video/webm;codecs=h264' : ['video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
     const capStream = streamer.canvas.captureStream(30);
     streamer.cap = capStream; // stopped in streamTeardown, so reconnecting many times doesn't leave captures running
-    const rec = new MediaRecorder(new MediaStream(capStream.getVideoTracks()), { mimeType: mime, videoBitsPerSecond: q[0] > 1500 ? 9000000 : q[0] > 1000 ? 6000000 : 3000000 });
+    // Direct: the bitrate viewers get, and a whole picture every 2 seconds (what YouTube and others ask for).
+    // Otherwise a generous bitrate, since ffmpeg compresses it again.
+    const recOpts = direct ? { mimeType: mime, videoBitsPerSecond: { 1080: 4500000, 720: 2500000, 480: 1200000 }[qName] || 2500000, videoKeyFrameIntervalDuration: 2000 }
+      : { mimeType: mime, videoBitsPerSecond: q[0] > 1500 ? 9000000 : q[0] > 1000 ? 6000000 : 3000000 };
+    const rec = new MediaRecorder(new MediaStream(capStream.getVideoTracks()), recOpts);
     rec.ondataavailable = e => { if (e.data && e.data.size && streamer.rec === rec) e.data.arrayBuffer().then(b => { if (streamer.rec === rec) desk.streamData(b); }).catch(() => {}); };
     rec.onerror = e => { log('stream recorder error', String(e.error || e)); streamReconnect('The recording stopped.'); };
     streamer.rec = rec;
@@ -3388,8 +3402,10 @@
   on('sStGo', 'click', async () => { if (reh.running) { toast('The dress rehearsal test is using the stream. Stop the test first.'); return; } if (!streamer.want) return streamStart(); if (await ask('Stop the live stream?', 'Stop streaming', 'Keep streaming')) await streamStop(); });
   on('bStream', 'click', () => openSettings('stream'));
   // The picture: the video when a number has one (with the dance name over the start), otherwise the title card.
+  const drawRate = { n: 0, at: 0, fps: null }; // frames the stream picture actually sends, per second
   function drawStreamFrame() {
     try {
+      drawRate.n++; const nowMs = performance.now(); if (nowMs - drawRate.at >= 1000) { if (drawRate.at) drawRate.fps = Math.round(drawRate.n * 1000 / (nowMs - drawRate.at)); drawRate.n = 0; drawRate.at = nowMs; }
       const c = streamer.canvas, g = streamer.g; if (!c) return;
       const W = c.width, H = c.height, L = S.live;
       const t = active && active.track && (L.state === 'playing' || L.state === 'paused') ? active.track : null;
