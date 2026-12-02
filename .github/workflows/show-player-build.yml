@@ -34,6 +34,9 @@ jobs:
       # Needs: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET (an app registration with the
       # "Artifact Signing Certificate Profile Signer" role) and variables AZURE_SIGNING_ENDPOINT,
       # AZURE_SIGNING_ACCOUNT, AZURE_CERT_PROFILE.
+      - name: Stamp the build number into the app
+        shell: bash
+        run: echo "{\"build\":${{ github.run_number }},\"commit\":\"${GITHUB_SHA::7}\"}" > app/build-info.json
       - name: Package the app
         run: npm run pack:win && node build/stamp-exe.js
       - name: Sign the app's program files (Microsoft Artifact Signing)
@@ -140,6 +143,9 @@ jobs:
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           rm -f "$f"
           security find-identity -v -p codesigning "$kc"
+      - name: Stamp the build number into the app
+        shell: bash
+        run: echo "{\"build\":${{ github.run_number }},\"commit\":\"${GITHUB_SHA::7}\"}" > app/build-info.json
       - name: Build the Mac app (signed and notarized by Apple when signing is set up)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ vars.APPLE_TEAM_ID != '' }}
@@ -180,6 +186,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+      - name: Checksums (to confirm a download wasn't changed)
+        run: |
+          cd out && sha256sum recital-show-player-windows/*.exe recital-show-player-mac/*.dmg | sed 's#  [^ ]*/#  #' > SHA256SUMS.txt && cat SHA256SUMS.txt
       - id: ver
         run: echo "v=$(node -p "require('./show-player/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
@@ -192,6 +201,7 @@ jobs:
           files: |
             out/recital-show-player-windows/*.exe
             out/recital-show-player-mac/*.dmg
+            out/SHA256SUMS.txt
           body: |
             **Recital Show Player** runs the music and video for a recital: playlist with GO, straight-on and crossfade transitions, cues, props, hot sounds, pre-show music, preflight checks, speaker tests and PA calibration, and live status for phones through the Recital Live WordPress plugin.
 
@@ -200,3 +210,5 @@ jobs:
             **Mac:** download the **.dmg**, open it and drag the app into Applications. ${{ vars.APPLE_TEAM_ID != '' && 'The app is signed and notarized by Apple, so it opens normally.' || 'The first time, open **System Settings → Privacy & Security** and click **Open Anyway**.' }}
 
             Before every show, run **Show → Preflight check** (Ctrl+K).
+
+            **SHA256SUMS.txt** lists each download's fingerprint. To check one on Windows: `certutil -hashfile Recital-Show-Player-Setup-….exe SHA256`; on a Mac: `shasum -a 256 Recital-Show-Player-….dmg`. The result should match the line in the file.

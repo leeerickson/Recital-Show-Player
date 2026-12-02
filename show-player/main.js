@@ -56,6 +56,12 @@ let videoWin = null;      // the video output window, while it's open
 let logStream = null;
 let logBytes = 0;
 const LOG_CAP = 50 * 1024 * 1024; // a day's log never grows past this, whatever repeats
+// The version, and the build it came from (the build machine writes app/build-info.json).
+let buildInfo = null;
+function versionText() {
+  if (buildInfo === null) { try { buildInfo = JSON.parse(fs.readFileSync(path.join(__dirname, 'app', 'build-info.json'), 'utf8')); } catch (_) { buildInfo = {}; } }
+  return app.getVersion() + (buildInfo.build ? ` (build ${buildInfo.build})` : '');
+}
 function log(...parts) {
   if (logBytes > LOG_CAP) return;
   const line = `${new Date().toISOString()} ${parts.map(p => typeof p === 'string' ? p : JSON.stringify(p)).join(' ')}\n`;
@@ -98,7 +104,7 @@ function start() {
   logStream = fs.createWriteStream(path.join(userDir, 'logs', `show-${new Date().toISOString().slice(0, 10)}.log`), { flags: 'a' });
   logStream.on('error', () => { logStream = null; }); // e.g. the disk is full: carry on without the log rather than fail
   try { logBytes = fs.statSync(logStream.path).size; } catch (_) { logBytes = 0; }
-  log('start', app.getVersion(), process.platform, os.release());
+  log('start', versionText(), process.platform, os.release());
   const prev = readJson(path.join(userDir, 'live.json'));
   if (prev && prev.state === 'playing') log('previous run ended while playing', prev);
   liveSnapshot = prev ? { ...prev, fromLastRun: true } : null;
@@ -265,6 +271,7 @@ function buildMenu() {
       { type: 'separator' },
       { label: 'Add music or video…', accelerator: 'CmdOrCtrl+I', click: cmd('add') },
       { label: 'Copy all files into the show folder…', click: cmd('collect') },
+      { label: 'Print run sheet (PDF)…', accelerator: 'CmdOrCtrl+P', click: cmd('runsheet') },
       { type: 'separator' },
       { label: 'Show log folder', click: () => shell.openPath(path.join(userDir, 'logs')) },
       ...(mac ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Exit' }])
@@ -282,7 +289,7 @@ function buildMenu() {
     ] },
     { label: 'Help', submenu: [
       { label: 'Keyboard shortcuts', click: cmd('keys') },
-      { label: 'About Recital Show Player', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About', message: `Recital Show Player ${app.getVersion()}`,
+      { label: 'About Recital Show Player', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About', message: `Recital Show Player ${versionText()}`,
         detail: 'Runs a recital\'s music and video, with cues, props, hot sounds and live status for phones.' }) }
     ] }
   ]));
@@ -491,10 +498,30 @@ ipcMain.handle('displays:identify', () => {
 ipcMain.handle('system:info', async () => {
   let disk = null;
   try { const s = await fs.promises.statfs(userDir); disk = s.bavail * s.bsize; } catch (_) {}
-  return { platform: process.platform, version: app.getVersion(), cpus: os.cpus().length, totalMem: os.totalmem(), freeMem: os.freemem(), disk, userDir,
+  return { platform: process.platform, version: app.getVersion(), versionText: versionText(), build: (versionText(), buildInfo.build || 0), cpus: os.cpus().length, totalMem: os.totalmem(), freeMem: os.freemem(), disk, userDir,
     powerBlocked: blockerId !== null && powerSaveBlocker.isStarted(blockerId), onBattery: (() => { try { return require('electron').powerMonitor.isOnBatteryPower(); } catch (_) { return null; } })() };
 });
 ipcMain.handle('log:folder', () => shell.openPath(path.join(userDir, 'logs')));
+// Run sheet: the page builds the sheet as HTML; it's printed to a PDF here (in a hidden window with scripts off),
+// saved where the user chooses and opened.
+ipcMain.handle('runsheet:pdf', async (_e, html, name) => {
+  const safeName = String(name || 'Run sheet').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Run sheet';
+  const r = await dialog.showSaveDialog(win, { title: 'Save the run sheet', defaultPath: path.join(app.getPath('documents'), `${safeName}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+  if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+  const pw = new BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: false, sandbox: true, offscreen: false } });
+  try {
+    await pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(String(html)));
+    const letter = ['US', 'CA', 'MX', 'PH', 'CL', 'CO'].includes((app.getLocaleCountryCode && app.getLocaleCountryCode()) || 'US');
+    const pdf = await pw.webContents.printToPDF({ pageSize: letter ? 'Letter' : 'A4', printBackground: true, margins: { top: 0.45, bottom: 0.55, left: 0.45, right: 0.45 },
+      displayHeaderFooter: true, headerTemplate: '<span></span>',
+      footerTemplate: `<div style="font:8px Arial,sans-serif;color:#666;width:100%;padding:0 0.45in;display:flex;justify-content:space-between"><span>${safeName.replace(/[<>&]/g, '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>` });
+    await fs.promises.writeFile(r.filePath, pdf);
+    log('run sheet saved', r.filePath);
+    shell.openPath(r.filePath);
+    return { ok: true, path: r.filePath };
+  } catch (err) { log('run sheet failed', String(err)); return { ok: false, error: friendly(err) }; }
+  finally { if (!pw.isDestroyed()) pw.destroy(); }
+});
 // Playlist right-click → Show file in folder.
 ipcMain.handle('media:reveal', async (_e, p) => { try { await fs.promises.access(p); shell.showItemInFolder(p); return true; } catch (_) { return false; } });
 ipcMain.handle('startup:get', () => startupPrefs);

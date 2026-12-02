@@ -46,6 +46,7 @@
     <div class="tabpanel" id="panelShow">
       <div class="list-head">
         <button class="btn primary small" id="bAdd">+ Add music or video</button>
+        <button class="btn small" id="bRunSheet" title="Print the running order with times, cues and props as a PDF (Ctrl+P)">Run sheet</button>
         <button class="btn small" id="bResetShow" title="Mark every song as not played and stand by on the first one">Reset show</button>
         <span class="muted mono" id="showTotal"></span>
       </div>
@@ -461,7 +462,7 @@
 <!-- System monitor -->
 <dialog id="dlgSys" class="dlg">
   <form method="dialog" class="dlg-in">
-    <div class="dlg-head"><h2>System</h2><div class="inline"><button class="btn small" type="button" id="syPre">Run preflight</button><button class="btn small" type="button" id="syLogs">Open log folder</button><button class="btn small" value="close">Done</button></div></div>
+    <div class="dlg-head"><h2>System <span class="muted" id="syVer"></span></h2><div class="inline"><button class="btn small" type="button" id="syPre">Run preflight</button><button class="btn small" type="button" id="syLogs">Open log folder</button><button class="btn small" value="close">Done</button></div></div>
     <ul class="pflist" id="syHealth"></ul>
     <div class="sy-grid">
       <fieldset><legend>Processor (CPU)</legend><canvas id="syCpuG" width="420" height="70"></canvas><p class="muted" id="syCpuT"></p><div class="cores" id="syCores" aria-label="Load on each core"></div></fieldset>

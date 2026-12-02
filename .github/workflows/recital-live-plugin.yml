@@ -91,6 +91,8 @@ jobs:
           path: |
             dist/recital-live-*.zip
             shots/*.png
+      - name: Checksum (to confirm a download wasn't changed)
+        run: (cd dist && sha256sum recital-live-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: softprops/action-gh-release@v2
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -102,6 +104,7 @@ jobs:
           files: |
             dist/recital-live-*.zip
             shots/recital-live-phone.png
+            dist/SHA256SUMS.txt
           body: |
             **Recital Live for WordPress**: parents, teachers and crew follow the recital live on their phones, fed by the Recital Show Player desktop app.
 

@@ -145,7 +145,7 @@
   function saveSettings() { clearTimeout(settingsTimer); settingsTimer = setTimeout(() => desk.writeSettings(S.settings).catch(oops), 400); }
 
   /* ---------- dirty / autosave ---------- */
-  let autoTimer = 0, programTimer = 0;
+  let autoTimer = 0, programTimer = 0, appVersion = '';
   function changed(opts = {}) {
     if (!opts.quiet) { S.dirty = true; $('dirty').hidden = false; }
     clearTimeout(autoTimer); autoTimer = setTimeout(autosave, 700);
@@ -1568,6 +1568,54 @@
     else if (k === 'Enter' && sel()) cueNext(S.selectedId);
   }), true);
 
+  /* ---------- run sheet ----------
+     The running order on paper, for crew clipboards and the booth: each number with when it starts (from the top of
+     the show), its length, class, what happens after it, its cues with times, props and notes; intermissions in
+     place. Printed to a PDF by the main process. */
+  function runSheetHTML() {
+    const E2 = escH, list = enabled(), CTC = { light: '#F2C200', prop: '#F07B24', spot: '#19A7BC', sound: '#9A6BF7', stage: '#45A852', note: '#97A0B8' };
+    const TR = { stop: 'Wait for GO', straight: 'Straight on', crossfade: 'Crossfade' };
+    let at = 0, rows = '';
+    list.forEach((t, i) => {
+      const cues = t.cues.slice().sort((a, b) => a.t - b.t);
+      const props = t.showProps !== false ? t.props.map(p => p.text).filter(Boolean) : [];
+      const after = i === list.length - 1 ? 'End of show' : t.transition === 'crossfade' ? `Crossfade ${+t.xfade || 0}s` : TR[t.transition] || 'Wait for GO';
+      rows += `<tr class="num"><td class="n">${i + 1}</td><td class="at">${fmt(at)}</td><td><div class="dance">${E2(t.dance || t.title || t.name)}</div>${t.dance && t.title ? `<div class="sub">${E2(t.title)}</div>` : ''}${t.cls ? `<div class="sub">${E2(t.cls)}</div>` : ''}</td><td class="len">${fmt(effLen(t))}${t.type === 'video' ? '<div class="sub">video</div>' : ''}</td><td class="after">${E2(after)}</td></tr>`;
+      if (cues.length || props.length || t.notes) {
+        rows += `<tr class="det"><td></td><td></td><td colspan="3">`;
+        if (cues.length) rows += `<table class="cues">${cues.map(c => `<tr><td class="ct">${fmt(Math.max(0, c.t - effStart(t)))}</td><td><span class="tag" style="background:${CTC[c.type] || '#999'}">${E2(CT[c.type] || 'Cue')}</span></td><td>${E2(c.text)}</td></tr>`).join('')}</table>`;
+        if (props.length) rows += `<div class="props"><b>Props:</b> ${props.map(E2).join(', ')}</div>`;
+        if (t.notes) rows += `<div class="notes"><b>Notes:</b> ${E2(t.notes)}</div>`;
+        rows += `</td></tr>`;
+      }
+      at += effLen(t) - (t.transition === 'crossfade' && i < list.length - 1 ? Math.min(+t.xfade || 0, effLen(t)) : 0);
+      const b = breakAfter(t.id);
+      if (b && i < list.length - 1) { rows += `<tr class="brk"><td class="n">☕</td><td class="at">${fmt(at)}</td><td colspan="2"><b>Intermission</b> · ${b.minutes} min${b.message ? ` · ${E2(b.message)}` : ''}</td><td></td></tr>`; at += b.minutes * 60; }
+    });
+    const d = new Date(), date = d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${E2(S.show.name)} run sheet</title><style>
+      body{font:11px/1.35 Arial,Helvetica,sans-serif;color:#111;margin:0}
+      h1{font-size:20px;margin:0 0 2px} .meta{color:#555;margin-bottom:10px}
+      table.sheet{width:100%;border-collapse:collapse} .sheet th{text-align:left;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:#555;border-bottom:2px solid #111;padding:4px 6px}
+      .sheet td{padding:5px 6px;vertical-align:top} tr.num td{border-top:1px solid #bbb} tr.num{break-inside:avoid}
+      .n{width:24px;font-weight:700;font-size:13px} .at,.len,.ct{font-variant-numeric:tabular-nums;white-space:nowrap} .at{width:52px} .len{width:52px} .after{width:110px;color:#333}
+      .dance{font-weight:700;font-size:13px} .sub{color:#555;font-size:10px}
+      tr.det td{padding-top:0} table.cues{border-collapse:collapse;margin:0 0 4px} .cues td{padding:1px 8px 1px 0} .ct{color:#333;width:40px} .cues td:nth-child(2){width:62px}
+      .tag{display:inline-block;color:#000;font-size:8.5px;font-weight:700;padding:1px 5px;border-radius:3px;text-transform:uppercase;letter-spacing:.04em}
+      .props,.notes{margin:2px 0} tr.brk td{background:#f1f1f1;border-top:1px solid #bbb;border-bottom:1px solid #bbb;padding:7px 6px}
+    </style></head><body>
+      <h1>${E2(S.show.name)}</h1>
+      <div class="meta">Run sheet · ${E2(date)} · ${list.length} numbers · running time ${fmt(at)} including intermissions</div>
+      <table class="sheet"><thead><tr><th>#</th><th>Starts</th><th>Number</th><th>Length</th><th>After it</th></tr></thead><tbody>${rows}</tbody></table>
+    </body></html>`;
+  }
+  async function printRunSheet() {
+    if (!enabled().length) { toast('Add songs to the show first.'); return; }
+    const r = await desk.runSheetPdf(runSheetHTML(), `${S.show.name || 'Show'} run sheet`);
+    if (r.ok) toast('Run sheet saved and opened.'); else if (!r.canceled) toast(`The run sheet couldn't be saved: ${r.error}`, 6000);
+  }
+  on('bRunSheet', 'click', () => printRunSheet());
+
   /* ---------- folding boxes ----------
      The boxes in the right-hand column (Output, Pre-show / intermission, Message to phones, Crew chat, Song details)
      fold down to their heading: click the heading or its arrow. Remembered between runs. */
@@ -1653,7 +1701,7 @@
   desk.onIncomingShow(safe(p => openShow(p)));
   desk.onMenu(safe(name => {
     const acts = { new: () => $('bNew').click(), open: () => openShow(), save: () => save(), saveas: () => save(true), add: () => $('bAdd').click(),
-      preflight: () => openPreflight(), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), keys: () => $('dlgKeys').showModal() };
+      preflight: () => openPreflight(), runsheet: () => printRunSheet(), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), keys: () => $('dlgKeys').showModal() };
     (acts[name] || (() => {}))();
   }));
 
@@ -3706,7 +3754,8 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); applyFolds(); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
+    applySettings(); configureWp(); applyTheme(); applyFolds();
+    desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     await recover();
     renderTransport();
@@ -3719,7 +3768,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
