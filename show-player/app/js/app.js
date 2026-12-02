@@ -31,6 +31,12 @@
     for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
     return el;
   };
+  // A Lucide icon from the sprite in index.html.
+  const icon = (name, cls) => {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
+    svg.setAttribute('class', 'ic' + (cls ? ' ' + cls : '')); svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use);
+    return svg;
+  };
   const log = (...a) => { try { desk.log(...a); } catch (_) {} };
   function safe(fn) { return function (...args) { try { const r = fn.apply(this, args); if (r && r.catch) r.catch(oops); return r; } catch (err) { oops(err); } }; }
   const oopsSeen = new Map(); let oopsToastAt = 0;
@@ -79,7 +85,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, showMode: false, touch: false, updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -553,7 +559,8 @@
 
   /* ---------- rendering: playlist ---------- */
   const TR = { stop: 'Wait for GO', straight: 'Straight on', crossfade: 'Crossfade' };
-  const TRS = { stop: '■ wait', straight: '→ straight', crossfade: '⤨ xfade' };
+  const TRS = { stop: 'wait', straight: 'straight', crossfade: 'xfade' };
+  const TRI = { stop: 'square', straight: 'arrow-right', crossfade: 'arrow-right-left' };
   let renderSoon = 0;
   function renderListsSoon() { if (!renderSoon) renderSoon = requestAnimationFrame(() => { renderSoon = 0; renderLists(); }); }
   function renderLists() {
@@ -564,18 +571,20 @@
       if (t.enabled) n++;
       const cls = ['row'];
       if (t.id === S.selectedId) cls.push('sel');
-      if (t.id === L.currentId && (L.state === 'playing' || L.state === 'paused')) cls.push('playing');
-      else if (t.id === L.standbyId && L.state === 'standby') cls.push('standby');
+      let mark = null;
+      if (t.id === L.currentId && (L.state === 'playing' || L.state === 'paused')) { cls.push('playing'); mark = L.state === 'paused' ? 'pause' : 'play'; }
+      else if (t.id === L.standbyId && L.state === 'standby') { cls.push('standby'); mark = 'circle-dot'; }
       else if (nextT && t.id === nextT.id) cls.push('next');
-      else if (L.played.has(t.id)) cls.push('done');
+      else if (L.played.has(t.id)) { cls.push('done'); mark = 'check'; }
       if (!t.enabled) cls.push('off');
       if (t.missing || (t.anError && !t.duration) || cantShow(t)) cls.push('bad');
       const g = t.an ? `${gainFor(t) >= 0 ? '+' : ''}${gainFor(t).toFixed(1)} dB` : t.anError ? '!' : '…';
       return h('li', { class: cls.join(' '), 'data-id': t.id, draggable: 'true', title: t.path },
-        h('span', { class: 'n' }, t.enabled ? n : '–'),
-        h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null),
+        h('span', { class: 'n' }, mark ? icon(mark, 'mark') : null, t.enabled ? String(n) : '–'),
+        h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, icon('film'), 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null),
         h('span', { class: 't2' }, t.dance ? t.title : (t.cls || t.name)),
-        h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)));
+        h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRI[t.transition] ? icon(TRI[t.transition]) : null, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)),
+        cls.includes('playing') ? h('i', { class: 'prog', id: 'rowProg', 'aria-hidden': 'true' }) : null);
     });
     // intermission markers go right after their song
     const withBreaks = [];
@@ -584,8 +593,9 @@
       const b = breakAfter(tracks()[i].id); if (!b) return;
       const on = L.inBreak === b.id, left = on ? Math.max(0, (S.phones.intermissionEnds - Date.now()) / 1000) : 0;
       withBreaks.push(h('li', { class: 'brk' + (on ? ' on' : ''), 'data-brk': b.id, title: 'Intermission: when the song above ends, pre-show music plays and the timer starts. GO carries on with the show. Right-click to change.' },
-        h('span', { class: 'bi' }, '☕'), h('span', { class: 'bt' }, b.message || 'Intermission'), h('span', { class: 'bm', 'data-brkleft': on ? '1' : null }, on ? fmt(left) : `${b.minutes} min`)));
+        h('span', { class: 'bi' }, icon('coffee')), h('span', { class: 'bt' }, b.message || 'Intermission'), h('span', { class: 'bm', 'data-brkleft': on ? '1' : null }, on ? fmt(left) : `${b.minutes} min`)));
     });
+    if (S.settings.showMode) withBreaks.forEach(r => r.classList.contains('row') && r.setAttribute('draggable', 'false'));
     list.replaceChildren(...withBreaks);
     renderEtas();
     $('showCount').textContent = enabled().length;
@@ -639,7 +649,11 @@
     if (!t) return;
     $('iHead').textContent = `Song ${t.enabled ? numberOf(t) : '(not in show)'}`;
     $('iCueNext').textContent = S.live.played.has(t.id) && t.id !== S.live.currentId ? 'Play this again' : 'Play this next';
-    $('iFile').textContent = t.path + (t.missing ? '  (missing)' : '');
+    // Just the file name; the full path is in the tooltip (and the folder, shortened, after it).
+    const parts = String(t.path || '').split(/[\\/]/), fname = parts.pop(), dir = parts.slice(-2).join('/');
+    $('iFile').title = t.path + (t.missing ? '  (missing)' : '');
+    $('iFileName').textContent = fname + (t.missing ? '  (missing)' : '');
+    $('iFileDir').textContent = dir ? ` · in …/${dir}` : '';
     const setv = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; };
     setv('iDance', t.dance); setv('iTitle', t.title); setv('iClass', t.cls); setv('iNotes', t.notes);
     $('iTrans').value = t.transition; setv('iXfade', t.xfade); $('iXfade').disabled = t.transition !== 'crossfade';
@@ -735,7 +749,12 @@
     const ready = (L.state === 'standby' || L.state === 'idle' || L.state === 'paused') && (sb || L.state === 'paused');
     go.classList.toggle('ready', !!ready && !L.busy);
     go.classList.toggle('busy', L.state === 'playing' || L.busy);
-    $('goSub').textContent = L.state === 'paused' ? 'Resume' : L.state === 'playing' ? 'Playing' : sb ? (fromOffset(sb) ? `From ${fmt(fromOffset(sb))} · ${label(sb)}` : label(sb)) : 'Space';
+    // GO says what it will do: the song it starts, or why it won't do anything right now.
+    const nxGo = L.state === 'playing' && active && active.track ? nextAfter(active.track.id) : null;
+    $('goSub').textContent = L.state === 'paused' ? 'Resume' : L.state === 'playing' ? (nxGo ? `Playing · next: ${label(nxGo)}` : 'Playing the last song') : sb ? (fromOffset(sb) ? `From ${fmt(fromOffset(sb))} · ${label(sb)}` : `#${numberOf(sb)} ${label(sb)}`) : (L.state === 'ended' ? 'Show over' : 'Nothing standing by');
+    go.classList.toggle('idle', !ready && L.state !== 'playing' && !L.busy);
+    go.title = ready ? `GO (Space): ${L.state === 'paused' ? 'resume' : 'start ' + (sb ? label(sb) : '')}` : L.state === 'playing' ? 'GO does nothing while a song plays. F fades into the next song, Esc fades out.' : 'Nothing to start. Click a song and choose Play this next.';
+    $('pauseIc').setAttribute('href', L.state === 'paused' ? '#i-play' : '#i-pause');
     $('pauseTxt').textContent = L.state === 'paused' ? 'Resume' : 'Pause';
     const cur = active && active.track && (L.state === 'playing' || L.state === 'paused') ? active.track : sb;
     document.querySelectorAll('#segTrans button').forEach(b => b.setAttribute('aria-checked', String(!!cur && cur.transition === b.dataset.v)));
@@ -754,7 +773,17 @@
     // "Up next": while playing, the song after this one; while standing by, the one that GO starts.
     $('nextDance').textContent = (playing ? nx : t) ? label(playing ? nx : t) : '–';
     const ref = playing ? nx : t;
-    $('nextInfo').textContent = ref ? [ref.dance ? ref.title : '', fmt(effLen(ref)), playing ? (t.transition === 'stop' ? 'starts on GO' : t.transition === 'straight' ? 'plays straight on' : `crossfades in ${t.xfade}s`) : 'press GO to start'].filter(Boolean).join(' · ') : (playing ? 'This is the last song' : '');
+    $('nextInfo').textContent = ref ? [ref.dance ? ref.title : '', ref.cls].filter(Boolean).join(' · ') : (playing ? 'This is the last song' : '');
+    $('nextHow').textContent = ref ? (playing ? (breakAfter(t.id) ? 'after the intermission' : t.transition === 'stop' ? 'starts on GO' : t.transition === 'straight' ? 'plays straight on' : `crossfades in ${t.xfade}s`) : 'press GO to start') : '';
+    $('nextHow').hidden = !ref;
+    const eta = ref ? etaTimes().get(ref.id) : null;
+    $('nextMeta').textContent = ref ? [`#${numberOf(ref)}`, fmt(effLen(ref)), eta ? `about ${clockTxt(eta)}` : ''].filter(Boolean).join(' · ') : '';
+    const notes = (el, tr) => { const v = tr && String(tr.notes || '').trim(); el.hidden = !v; el.querySelector('span').textContent = v || ''; };
+    notes($('nextNotes'), ref);
+    const cur = playing ? t : null;
+    notes($('nowNotes'), cur);
+    $('nowCls').textContent = cur ? [`#${numberOf(cur)}`, label(cur)].join(' ') : 'nothing playing';
+    $('nowEmpty').hidden = !!cur; $('nowProps').hidden = !cur;
     renderPropsBox(playing ? t : null, playing ? nx : showNext);
   }
   function renderPropsBox(cur, nx) {
@@ -796,6 +825,14 @@
       $('cueNextBox').classList.toggle('warnsoon', ci.nextIn != null && ci.nextIn <= S.settings.cueWarn);
       $('cueNextBox').style.borderLeftColor = ci.nextCue ? `var(--c-${ci.nextCue.type})` : '';
       $('cueNowBox').style.borderLeftColor = lc ? `var(--c-${lc.type})` : '';
+      // No cues in this song or the next: the two cue boxes would only say "–", so they step aside.
+      const noCues = !lc && !ci.nextCue && !(t && t.cues && t.cues.length);
+      if ($('cueBar').hidden !== noCues) { $('cueBar').hidden = noCues; waveKey = ''; }
+    });
+    part('rowprog', () => {
+      const bar = $('rowProg'); if (!bar || !t) return;
+      const p = clamp((active.time - effStart(t)) / Math.max(0.1, effLen(t)), 0, 1), v = (p * 100).toFixed(1) + '%';
+      if (bar._v !== v) { bar._v = v; bar.style.width = v; }
     });
     part('clock', () => { setTxt('clock', new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); });
     part('intermission', () => {
@@ -1438,7 +1475,7 @@
       { act: 'delete', label: 'Remove intermission', danger: true, fn: () => removeBreak(b) }
     ]);
   }
-  on('plist', 'contextmenu', e => { const br = e.target.closest('.brk'); if (br) { e.preventDefault(); const b = (S.show.breaks || []).find(x => x.id === br.dataset.brk); if (b) breakMenu(b, e.clientX, e.clientY); return; } const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = byId(row.dataset.id); if (t) trackMenu(t, e.clientX, e.clientY); });
+  on('plist', 'contextmenu', e => { if (S.settings.showMode) { e.preventDefault(); toast('Show mode is on: turn it off (Ctrl+Shift+M) to change the playlist.'); return; } const br = e.target.closest('.brk'); if (br) { e.preventDefault(); const b = (S.show.breaks || []).find(x => x.id === br.dataset.brk); if (b) breakMenu(b, e.clientX, e.clientY); return; } const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = byId(row.dataset.id); if (t) trackMenu(t, e.clientX, e.clientY); });
   on('flist', 'contextmenu', e => { const row = e.target.closest('.row'); if (!row) return; e.preventDefault(); const t = S.show.filler.find(x => x.id === row.dataset.id); if (t) fillerMenu(t, e.clientX, e.clientY); });
   on('plist', 'dblclick', e => { const row = e.target.closest('.row'); if (row) cueNext(row.dataset.id); });
   function setupDrag(listId, getArr, setArr, where) {
@@ -1446,10 +1483,11 @@
     let dragId = null;
     const clear = () => list.querySelectorAll('.drop-before,.drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
     const target = e => { const rows = [...list.querySelectorAll('.row')]; for (const r of rows) { const b = r.getBoundingClientRect(); if (e.clientY < b.top + b.height / 2) return { row: r, before: true }; } return rows.length ? { row: rows[rows.length - 1], before: false } : null; };
-    on(list, 'dragstart', e => { const row = e.target.closest('.row'); if (!row) return; dragId = row.dataset.id; e.dataTransfer.setData('text/x-sp-' + where, dragId); e.dataTransfer.effectAllowed = 'move'; });
+    on(list, 'dragstart', e => { if (S.settings.showMode) { e.preventDefault(); return; } const row = e.target.closest('.row'); if (!row) return; dragId = row.dataset.id; e.dataTransfer.setData('text/x-sp-' + where, dragId); e.dataTransfer.effectAllowed = 'move'; });
     on(list, 'dragend', () => { dragId = null; clear(); list.classList.remove('over'); });
     on(list, 'dragover', e => {
       const types = e.dataTransfer.types;
+      if (S.settings.showMode) return; // show mode: nothing dropped in by accident
       if (!(types.includes('text/x-sp-' + where) || types.includes('Files'))) return;
       e.preventDefault(); clear();
       const tg = target(e); if (tg) tg.row.classList.add(tg.before ? 'drop-before' : 'drop-after'); else list.classList.add('over');
@@ -1869,7 +1907,7 @@
   desk.onIncomingShow(safe(p => openShow(p)));
   desk.onMenu(safe(name => {
     const acts = { new: () => $('bNew').click(), open: () => openShow(), save: () => save(), saveas: () => save(true), add: () => $('bAdd').click(),
-      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), keys: () => $('dlgKeys').showModal() };
+      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), showmode: () => setShowMode(), keys: () => $('dlgKeys').showModal() };
     (acts[name] || (() => {}))();
   }));
 
@@ -3197,6 +3235,24 @@
     $('sLcars').setAttribute('aria-pressed', String(!!S.settings.lcars));
     $('sLcars').textContent = S.settings.lcars ? 'LCARS mode: on' : 'LCARS mode';
   }
+  // Show mode: editing out of the way, nothing to drag or delete by accident. Touch: bigger everything.
+  function applyModes() {
+    const sm = !!S.settings.showMode, b = document.body;
+    b.classList.toggle('show-mode', sm); b.classList.toggle('touch', !!S.settings.touch);
+    $('bShowMode').setAttribute('aria-pressed', String(sm));
+    $('bShowMode').querySelector('.lbl').textContent = sm ? 'Show mode: on' : 'Show mode';
+    $('bShowMode').classList.toggle('on', sm);
+    $('showName').readOnly = sm;
+    document.querySelectorAll('#plist .row').forEach(r => r.setAttribute('draggable', String(!sm)));
+    if ($('sTouch').checked !== !!S.settings.touch) $('sTouch').checked = !!S.settings.touch;
+    waveKey = ''; waveCache.key = '';
+  }
+  function setShowMode(on) {
+    S.settings.showMode = on == null ? !S.settings.showMode : !!on; saveSettings(); applyModes();
+    toast(S.settings.showMode ? 'Show mode on: editing is hidden. Press Ctrl+Shift+M or the button again to edit.' : 'Show mode off: editing is back.', 4000);
+  }
+  on('bShowMode', 'click', () => setShowMode());
+  on('sTouch', 'change', () => { S.settings.touch = $('sTouch').checked; saveSettings(); applyModes(); });
   on('sTheme', 'change', () => {
     const th = $('sTheme').value;
     S.settings.lcars = th === 'lcars'; if (th !== 'lcars') S.settings.uiTheme = th;
@@ -3938,7 +3994,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); applyFolds(); $('sUpdOn').checked = S.settings.updOn !== false;
+    applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
@@ -3953,7 +4009,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

@@ -320,9 +320,54 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // On a 1366×768 laptop screen, everything that matters fits without scrolling
   await app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).setContentSize(1366, 768)); await sleep(700);
-  const fit = await win.evaluate(() => { const c = document.querySelector('.col.center'), b = c.getBoundingClientRect(); const ids = ['tLeft', 'cueNextBox', 'bGo', 'hots', 'nextDance', 'mMaster', 'fPlay', 'phoneMsg']; return { scrolls: c.scrollHeight > c.clientHeight + 2, offscreen: ids.filter(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.bottom > window.innerHeight + 1 || r.height === 0; }) }; });
+  const fit = await win.evaluate(() => { const c = document.querySelector('.col.center'), b = c.getBoundingClientRect(); const ids = ['tLeft', ...(document.getElementById('cueBar').hidden ? [] : ['cueNextBox']), 'bGo', 'hots', 'nextDance', 'mMaster', 'fPlay', 'phoneMsg']; return { scrolls: c.scrollHeight > c.clientHeight + 2, offscreen: ids.filter(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.bottom > window.innerHeight + 1 || r.height === 0; }) }; });
   ok(!fit.scrolls && fit.offscreen.length === 0, `at 1366×768 the timers, cues, GO, hot sounds, master, pre-show and phone message are all on screen (${JSON.stringify(fit)})`);
   await app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows().find(w => /\/index\.html/.test(w.webContents.getURL())) || BrowserWindow.getAllWindows()[0]).setContentSize(1440, 900)); await sleep(500);
+
+  // The look: icons, GO says what it will do, progress on the playing row, cue boxes step aside, show mode, touch
+  {
+    const was = await sp(() => ({ state: SP.S.live.state, sb: SP.S.live.standbyId, sel: SP.S.selectedId, cues: SP.S.show.tracks.map(t => t.cues) }));
+    const icons = await sp(() => { const uses = [...document.querySelectorAll('svg.ic use')]; return { n: uses.length, broken: uses.filter(u => !document.getElementById((u.getAttribute('href') || '').slice(1))).map(u => u.getAttribute('href')), top: ['bNew', 'bOpen', 'bSave', 'bPreflight', 'bTest', 'bVideo', 'bSettings', 'bShowMode', 'bStream', 'bPhones'].filter(id => !document.querySelector(`#${id} svg.ic`)), drawn: (() => { const r = document.querySelector('#bSettings svg.ic').getBoundingClientRect(); return r.width > 10 && r.height > 10; })() }; });
+    ok(icons.n >= 20 && !icons.broken.length && !icons.top.length && icons.drawn, `buttons have icons, all from the built-in set (${icons.n} icons${icons.broken.length ? ', broken: ' + icons.broken.join(' ') : ''}${icons.top.length ? ', missing on: ' + icons.top.join(' ') : ''})`);
+    const lbl = await sp(() => ({ hidden: getComputedStyle(document.querySelector('#bTest .lbl')).display === 'none', aria: document.getElementById('bTest').getAttribute('aria-label') }));
+    ok(lbl.hidden && lbl.aria === 'Test and calibrate', 'the tool buttons are icons with a name on hover (labels show on wide screens)');
+    await sp(() => { SP.stopNow(false); SP.S.live.played = new Set(); SP.cueNext(SP.S.show.tracks.find(t => t.enabled).id); }); await sleep(300);
+    const goSb = await sp(() => ({ sub: document.getElementById('goSub').textContent, ready: document.getElementById('bGo').classList.contains('ready'), bg: getComputedStyle(document.getElementById('bGo')).backgroundColor, mark: !!document.querySelector('#plist .row.standby .mark') }));
+    ok(goSb.ready && /^#1 /.test(goSb.sub) && goSb.mark, `standing by, GO is green and names the song it starts (${goSb.sub})`);
+    await sp(() => SP.go()); await win.waitForFunction(() => SP.S.live.state === 'playing', null, { timeout: 8000 }).catch(() => {});
+    await sleep(1500); const p1 = await sp(() => parseFloat(document.getElementById('rowProg').style.width)); await sleep(1500); const p2 = await sp(() => parseFloat(document.getElementById('rowProg').style.width));
+    const goPl = await sp(() => ({ sub: document.getElementById('goSub').textContent, busy: document.getElementById('bGo').classList.contains('busy'), mark: !!document.querySelector('#plist .row.playing .mark') }));
+    ok(goPl.busy && /^Playing · next: /.test(goPl.sub) && goPl.mark, `playing, GO is dimmed and says what's next (${goPl.sub})`);
+    ok(p2 > p1 && p1 > 0, `the playing row has a progress bar that moves (${p1}% → ${p2}%)`);
+    await sp(() => { SP.S.show.tracks.forEach(t => { t.cues = []; }); SP.S.live.lastCue = null; SP.updateText(); });
+    const hid = await sp(() => document.getElementById('cueBar').hidden);
+    await sp(c => { SP.S.show.tracks.forEach((t, i) => { t.cues = c[i]; }); SP.S.show.tracks.find(t => t.enabled).cues.push({ id: 'uiq', t: 9999, type: 'note', text: 'late' }); SP.updateText(); }, was.cues);
+    const shown = await sp(() => !document.getElementById('cueBar').hidden);
+    await sp(() => { const t = SP.S.show.tracks.find(t => t.enabled); t.cues = t.cues.filter(c => c.id !== 'uiq'); });
+    ok(hid && shown, 'with no cues in this song or the next, the cue boxes step aside (and come back when there are cues)');
+    const card = await sp(() => ({ next: document.getElementById('nextDance').textContent, how: document.getElementById('nextHow').textContent, meta: document.getElementById('nextMeta').textContent, now: document.getElementById('nowCls').textContent }));
+    ok(card.next && card.next !== '–' && card.how && /#\d+ · \d+:\d\d/.test(card.meta) && /^#1 /.test(card.now), `Up next shows the dance, how it starts and its length; This number shows what's playing (${card.next}: ${card.how}, ${card.meta})`);
+    await sp(() => { SP.S.selectedId = SP.S.show.tracks[0].id; SP.renderInspector(); });
+    const file = await sp(() => ({ name: document.getElementById('iFileName').textContent, title: document.getElementById('iFile').title, path: SP.S.show.tracks[0].path }));
+    ok(!/[\\/]/.test(file.name) && file.path.endsWith(file.name.replace('  (missing)', '')) && file.title.startsWith(file.path), `song details show the file name, with the full path on hover (${file.name})`);
+    // show mode
+    await sp(() => SP.setShowMode(true)); await sleep(200);
+    const sm = await sp(() => { const vis = id => { const e = document.getElementById(id); return !!e && e.getClientRects().length > 0; }; return { add: vis('bAdd'), insp: vis('inspBody') || vis('inspEmpty'), save: vis('bSave'), trans: !!document.querySelector('.transmode').getClientRects().length, go: vis('bGo'), hots: vis('hots'), meters: vis('mMaster'), drag: [...document.querySelectorAll('#plist .row')].some(r => r.draggable), clock: parseFloat(getComputedStyle(document.getElementById('clock')).fontSize), pressed: document.getElementById('bShowMode').getAttribute('aria-pressed') }; });
+    ok(!sm.add && !sm.insp && !sm.save && !sm.trans && !sm.drag && sm.pressed === 'true', `show mode hides editing: Add, Save, song details, After this song, and rows can't be dragged (${JSON.stringify(sm)})`);
+    ok(sm.go && sm.hots && sm.meters && sm.clock >= 28, 'show mode keeps GO, hot sounds and the meters, with a big clock');
+    await sp(() => { const r = document.querySelector('#plist .row'); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 })); });
+    ok(await sp(() => !document.querySelector('.ctxmenu:not([hidden]), #ctx:not([hidden])') || !SP.ctx.open), 'show mode: right-click does not open the edit menu');
+    ok(await sp(() => SP.S.settings.showMode === true), 'show mode is remembered');
+    await sp(() => SP.setShowMode(false)); await sleep(200);
+    ok(await sp(() => document.getElementById('bAdd').getClientRects().length > 0 && [...document.querySelectorAll('#plist .row')].every(r => r.draggable)), 'turning show mode off brings editing back');
+    // touch
+    const h0 = await sp(() => document.querySelector('#plist .row').getBoundingClientRect().height);
+    await sp(() => { SP.S.settings.touch = true; SP.applyModes(); }); await sleep(150);
+    const h1 = await sp(() => ({ row: document.querySelector('#plist .row').getBoundingClientRect().height, tb: document.getElementById('bPause').getBoundingClientRect().height, box: document.getElementById('sTouch').checked }));
+    await sp(() => { SP.S.settings.touch = false; SP.applyModes(); });
+    ok(h1.row > h0 + 8 && h1.tb >= 50 && h1.box, `touch mode makes rows and buttons bigger (row ${h0.toFixed(0)} → ${h1.row.toFixed(0)} px, buttons ${h1.tb.toFixed(0)} px)`);
+    await sp(w => { SP.stopNow(false); SP.S.live.played = new Set(); if (w.sb) SP.cueNext(w.sb); SP.S.selectedId = w.sel; SP.renderInspector(); }, was); await sleep(300);
+  }
 
   // Pressing C opens the New cue box with the cursor in it (and the next-cue countdown counts down)
   await sp(() => { SP.S.show.tracks[0].cues.push({ id: 'cd1', t: 7.5, type: 'stage', text: 'Curtain' }); });

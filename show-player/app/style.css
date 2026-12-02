@@ -603,3 +603,104 @@ button.sys:hover{border-color:var(--line)}
 .brk.on .bm{color:var(--accent); font-weight:700}
 .int-screen{font-size:12.5px; margin-top:2px}
 :root[data-theme="lcars"] .brk{border-radius:999px; border:2px solid var(--lc-lav, #CC99CC); color:var(--lc-orange, #FF9966)}
+
+/* ---------- Icons (Lucide, from the sprite in index.html) ---------- */
+.ic{width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; vertical-align:-2px}
+.btn .ic{width:15px; height:15px}
+.tb > .ic{width:16px; height:16px; margin-right:-2px}
+.tb b{flex:1; text-align:left}
+.tb.danger > .ic{color:var(--warn)}
+
+/* ---------- Top bar: tools as icon buttons (labels show when there's room), stream and phones as status pills ---------- */
+.tools{display:flex; align-items:center; gap:6px}
+.ibtn{position:relative; padding:6px 9px}
+.ibtn .ic{width:17px; height:17px}
+.ibtn .lbl{display:none}
+.ibtn .dot{position:absolute; top:3px; right:3px; width:8px; height:8px; box-shadow:0 0 0 2px var(--surface)}
+@media (min-width:1760px){ .ibtn .lbl{display:inline} .ibtn{padding:6px 11px} }
+.ibtn.on{background:var(--accent); color:var(--accent-ink); border-color:transparent}
+.ibtn.on .lbl{display:inline}
+.pill{font-weight:600}
+.pill .ic{width:14px; height:14px}
+.pill .dot{width:7px; height:7px}
+.pill:has(.dot.ok){background:color-mix(in srgb, var(--ok) 18%, transparent); border-color:var(--ok); color:var(--ink)}
+.pill:has(.dot.warn){background:color-mix(in srgb, var(--amber) 18%, transparent); border-color:var(--amber)}
+.pill:has(.dot.bad){background:color-mix(in srgb, var(--warn) 20%, transparent); border-color:var(--warn)}
+.pill:has(.dot.live), .pill:has(.dot.on){background:color-mix(in srgb, var(--ok) 18%, transparent); border-color:var(--ok)}
+
+/* ---------- GO: the loudest thing on the screen ---------- */
+.go{position:relative; width:240px; min-height:104px; gap:4px; padding:10px 14px}
+.go b{display:inline-flex; align-items:center; justify-content:center; gap:10px; font-size:44px}
+.go b .ic{width:34px; height:34px; fill:currentColor; stroke-width:1.5}
+.go #goSub{font-size:14px; font-weight:700; max-width:212px; opacity:1}
+.go .go-key{position:absolute; top:6px; right:9px; font-family:var(--f-mono); font-size:10px; font-weight:600; opacity:.7; max-width:none}
+.go.ready{box-shadow:0 0 0 2px color-mix(in srgb, var(--go) 50%, transparent), 0 6px 24px color-mix(in srgb, var(--go) 35%, transparent)}
+.go.busy, .go.idle{background:var(--surface-2); color:var(--muted); animation:none; box-shadow:none; border:1px dashed var(--line)}
+.go.busy b, .go.idle b{font-size:34px} .go.busy b .ic, .go.idle b .ic{width:26px; height:26px}
+.go.busy #goSub{color:var(--ink); font-weight:600; font-size:12.5px}
+
+/* ---------- Playlist: icons, progress on the playing row, a tick on played rows ---------- */
+.row .n{display:flex; align-items:center; justify-content:flex-end; gap:2px}
+.row .n .mark{width:12px; height:12px; stroke-width:2.5}
+.row.playing .n::before, .row.standby .n::before{content:none}
+.row.playing .n .mark{color:var(--go); fill:var(--go)}
+.row.standby .n .mark{color:var(--amber)}
+.row.done .n .mark{color:var(--ok)}
+.row .tr{display:inline-flex; align-items:center; gap:3px}
+.row .tr .ic{width:11px; height:11px}
+.row .badge{display:inline-flex; align-items:center; gap:3px; vertical-align:1px}
+.row .badge .ic{width:10px; height:10px}
+.row .prog{position:absolute; left:8px; bottom:3px; height:3px; width:0; max-width:calc(100% - 16px); border-radius:2px; background:var(--go); transition:width .2s linear; pointer-events:none}
+.row.playing{padding-bottom:9px}
+.row.done{opacity:.5}
+.brk .bi .ic{width:14px; height:14px}
+
+/* ---------- Centre: the two cards fill the space below the hot sounds ---------- */
+.center .hotrow{flex:none}
+.nextrow{flex:1 1 auto; min-height:120px; align-items:stretch}
+.nextrow .panel{display:flex; flex-direction:column; gap:6px; overflow:auto; min-height:0}
+.card-head{display:flex; align-items:center; justify-content:space-between; gap:8px}
+.chip{font-size:11px; font-weight:650; padding:2px 8px; border-radius:999px; background:var(--surface-2); color:var(--ink); white-space:nowrap}
+.upnext .un-dance{font-size:24px}
+.un-sub{font-size:13px; color:var(--muted)}
+.un-meta{font-size:12px; color:var(--muted)}
+.card-notes{display:flex; gap:7px; align-items:flex-start; padding:7px 9px; border-radius:8px; background:var(--surface-2); font-size:13px; line-height:1.4; white-space:pre-wrap}
+.card-notes .ic{margin-top:2px; color:var(--amber)}
+.card-props b{display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--muted); font-weight:600}
+.card-props ul{margin:3px 0 0; padding-left:18px; font-size:13px}
+.thisnum #nowCls{font-size:12px; text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+/* ---------- Song details: just the file name ---------- */
+.file-line{overflow-wrap:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.file-line #iFileName{color:var(--ink)}
+.file-line .file-dir{opacity:.75}
+
+/* ---------- Show mode: editing hidden, a big clock ---------- */
+body.show-mode .edit-only,
+body.show-mode #bNew, body.show-mode #bOpen, body.show-mode #bSave, body.show-mode #bTest, body.show-mode #bVideo, body.show-mode #dirty{display:none!important}
+body.show-mode .clock{font-size:30px; font-weight:700; min-width:110px}
+body.show-mode .showname{pointer-events:none}
+body.show-mode .row{cursor:default}
+body.show-mode .wave{height:150px}
+
+/* ---------- Touch: bigger rows, buttons and sliders ---------- */
+body.touch{font-size:15px}
+body.touch .btn{padding:9px 14px; font-size:14px; min-height:40px}
+body.touch .btn.small{padding:7px 12px; font-size:13.5px; min-height:36px}
+body.touch .ibtn{min-width:44px}
+body.touch .row{padding:14px 10px; gap:4px 10px}
+body.touch .row .t1{font-size:15.5px}
+body.touch .row .t2{font-size:13px}
+body.touch .tb{min-height:52px; padding:10px 14px}
+body.touch .tb b{font-size:15px}
+body.touch .go{min-height:128px; width:260px}
+body.touch .seg button{padding:11px 14px; font-size:14px}
+body.touch .hots button, body.touch .hot{min-height:58px}
+body.touch input[type=range]{height:32px}
+body.touch input[type=range]::-webkit-slider-thumb{transform:scale(1.5)}
+body.touch input[type=text], body.touch input[type=number], body.touch select{min-height:38px; font-size:14.5px}
+body.touch .fold-head{min-height:40px}
+body.touch .pill{padding:8px 13px}
+.touch-pick{display:flex; align-items:center; gap:6px}
+.clock, .dirty{white-space:nowrap}
+.thisnum .card-empty{font-size:13px}

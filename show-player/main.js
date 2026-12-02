@@ -285,6 +285,7 @@ function buildMenu() {
       { label: 'Video output window', accelerator: 'CmdOrCtrl+Shift+O', click: cmd('video') }
     ] },
     { label: 'View', submenu: [
+      { label: 'Show mode (hide editing)', accelerator: 'CmdOrCtrl+Shift+M', click: cmd('showmode') }, { type: 'separator' },
       { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
       ...(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }])
     ] },
