@@ -1013,6 +1013,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.keyboard.press('Escape');
   await sp(() => { SP.E.simulateRoom(null); SP.S.settings.geqOn = false; SP.applySettings(); });
 
+  // Microphone calibration profiles: the UMM-6 built in, files loaded, and the mic's own error taken off the measurement
+  {
+    await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]'); await sleep(300);
+    const bi = await sp(() => ({ opts: [...document.querySelectorAll('#rcProf option')].map(o => o.textContent), auto: (SP.micProfileFor('Dayton Audio UMM-6 USB Measurement Mic') || {}).id, other: SP.micProfileFor('Laptop internal mic') }));
+    ok(bi.opts.some(o => /Dayton Audio UMM-6 \(built in/.test(o)) && bi.auto === 'umm6' && bi.other === null, `the Dayton Audio UMM-6 profile is built in and chosen for a UMM-6 automatically (${bi.opts.length} choices)`);
+    const bad = await sp(() => { try { SP.parseMicCal('hello\nthis is not a calibration file', 'notes.txt'); return 'accepted'; } catch (e) { return e.message; } });
+    ok(/doesn't look like a microphone calibration file/.test(bad), 'a file that isn\'t a calibration file is refused, with a reason');
+    // a Dayton-style file: flat to 2 kHz, then the mic reads 6 dB high
+    const lines = ['"Sens Factor =-1.2dB, AGain=0dB, SERNO: 7001234"']; for (let f = 10; f <= 24000; f *= 1.12) lines.push(`${f.toFixed(3)}\t${f < 2000 ? '0.00' : '6.00'}\t0.0`);
+    const calFile = path.join(tmp, '7001234_90deg.txt'); fs.writeFileSync(calFile, lines.join('\r\n'));
+    await win.setInputFiles('#rcProfFile', calFile); await sleep(400);
+    const ld = await sp(() => ({ profs: SP.S.settings.micProfiles.map(p => p.name), pick: SP.S.settings.micProfile, sel: document.getElementById('rcProf').selectedOptions[0].textContent, msg: document.getElementById('rcProfMsg').textContent, corr: SP.micCorrAt(SP.micProfileFor('x'), [500, 1000, 8000]) }));
+    ok(ld.profs.length === 1 && ld.profs[0] === 'Dayton Audio UMM-6 · serial 7001234 · 90°' && ld.sel === ld.profs[0], `a UMM-6 calibration file loads and is chosen (${ld.profs[0]})`);
+    ok(/sensitivity factor -1.2 dB/.test(ld.msg) && /90° file: point the mic straight up/.test(ld.msg), `it shows what the file says (${ld.msg.slice(0, 90)}…)`);
+    ok(Math.abs(ld.corr[0]) < 0.2 && Math.abs(ld.corr[1]) < 0.3 && Math.abs(ld.corr[2] - 6) < 0.2, `the correction follows the file (${ld.corr.map(v => v.toFixed(1)).join(', ')} dB at 500 Hz, 1 kHz, 8 kHz)`);
+    // measure the same pretend room with no correction and with the file: high bands come out 6 dB lower
+    const measure = async pick => { await sp(p => { SP.S.settings.micProfile = p; SP.rc.seats = []; SP.rc.measureSec = 3; SP.rc.noiseSec = 0.8; SP.E.simulateRoom([{ f: 300, gain: 0.1, q: 1 }]); document.getElementById('rcGo').click(); }, pick);
+      await waitFor(() => SP.rc.seats.length === 1 || /Stopped|barely|Couldn/.test(document.getElementById('rcMsg').textContent), null, 30000).catch(() => {});
+      return sp(() => { const F = SP.E.GEQ_FREQS, s = SP.rc.seats[0]; if (!s) return null; const at = f => s.resp[F.findIndex(x => x >= f)]; return { lo: at(500), hi: at(6000) }; }); };
+    const plain = await measure('none'), withCal = await measure(ld.pick);
+    const shift = plain && withCal ? (withCal.hi - withCal.lo) - (plain.hi - plain.lo) : NaN;
+    ok(Math.abs(shift + 6) < 1.2, `room calibration takes the mic's error off: above 2 kHz it measures ${isNaN(shift) ? '?' : shift.toFixed(1)} dB against the uncorrected mic (the file says the mic reads 6 dB high)`);
+    await sp(() => { SP.rc.seats = []; SP.rc.measureSec = 6; SP.rc.noiseSec = 1.5; SP.E.simulateRoom(null); document.getElementById('rcReset').click(); });
+    await sp(() => { window.__askYes = true; });
+    await sp(() => { SP.S.settings.micProfile = SP.S.settings.micProfiles[0].id; SP.renderMicProfiles(); });
+    ok(await sp(() => !document.getElementById('rcProfDel').hidden), 'a loaded file can be removed (the built-in one can\'t)');
+    await sp(() => { SP.S.settings.micProfiles = []; SP.S.settings.micProfile = 'auto'; SP.renderMicProfiles(); });
+    await win.keyboard.press('Escape');
+  }
+
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(300);

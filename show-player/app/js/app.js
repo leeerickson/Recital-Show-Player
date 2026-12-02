@@ -85,7 +85,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, showMode: false, touch: false, updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, showMode: false, touch: false, micProfiles: [], micProfile: 'auto', updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -3060,6 +3060,93 @@
      and narrow dips are smoothed over rather than chased. The answer is checked against a model of the EQ and
      then measured again through the EQ, and the EQ is marked FLAT with how even the room now is. */
   const rc = { seats: [], running: false, abort: false, lastOut: null, measureSec: 6, noiseSec: 1.5 };
+
+  /* Microphone calibration profiles. A measurement mic's calibration file lists how far its response is off at
+     each frequency; the room measurement takes that off, so the EQ corrects the room and not the mic.
+     Built in: the Dayton Audio UMM-6. Each UMM-6 has its own file (by serial number, from Dayton Audio); until
+     that is loaded the built-in profile treats it as flat, which the UMM-6 very nearly is. Other files can be
+     loaded: the usual text format, one "frequency  dB  [phase]" per line (Dayton, miniDSP, REW, .txt/.cal/.frd/.csv). */
+  const MIC_BUILTIN = [{ id: 'umm6', name: 'Dayton Audio UMM-6 (built in, flat until its own file is loaded)', builtin: true, match: 'UMM-?6', points: [] }];
+  const micProfiles = () => [...MIC_BUILTIN, ...(S.settings.micProfiles || [])];
+  // The file's points are 'frequency, dB off'. Comments (*, ", #, ;, //) and the header are skipped; the
+  // "Sens Factor" and serial number in a Dayton header are kept.
+  function parseMicCal(text, fileName = '') {
+    const points = []; let sens = null, serial = '';
+    for (const raw of String(text).split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      const sf = line.match(/Sens(?:itivity)?\s*Factor\s*=\s*(-?[\d.]+)\s*dB/i); if (sf) sens = +sf[1];
+      const sn = line.match(/SERNO\s*[:=]?\s*([\w-]+)/i) || line.match(/serial(?:\s*(?:no|number))?\s*[:=]\s*([\w-]+)/i); if (sn) serial = sn[1];
+      if (/^(\*|"|#|;|\/\/)/.test(line)) continue;
+      const nums = line.split(/[\s,;\t]+/).map(Number);
+      if (nums.length < 2 || !isFinite(nums[0]) || !isFinite(nums[1])) continue;
+      if (nums[0] < 5 || nums[0] > 48000 || Math.abs(nums[1]) > 40) continue;
+      points.push([nums[0], nums[1]]);
+    }
+    points.sort((a, b) => a[0] - b[0]);
+    if (points.length < 8) throw new Error(`That doesn't look like a microphone calibration file (found ${points.length} frequency points; a calibration file has a "frequency  dB" pair on each line).`);
+    if (points[0][0] > 200 || points[points.length - 1][0] < 5000) throw new Error(`That file only covers ${Math.round(points[0][0])} Hz to ${Math.round(points[points.length - 1][0])} Hz; a microphone calibration file should cover most of 20 Hz – 20 kHz.`);
+    // Dayton's files have a "Sens Factor = …dB, SERNO: …" header; unless it names another model, it's the UMM-6's
+    const dayton = sens != null && /SERNO/i.test(text);
+    const isUmm6 = /UMM-?6/i.test(text + ' ' + fileName) || (dayton && !/iMM|EMM|OmniMic/i.test(text + ' ' + fileName));
+    const deg90 = /(^|[^\d])90\s*(deg|°|_|-|\b)/i.test(fileName);
+    const name = (isUmm6 ? 'Dayton Audio UMM-6' : fileName.replace(/\.[^.]+$/, '') || 'Microphone') + (serial ? ` · serial ${serial}` : '') + (deg90 ? ' · 90°' : /(^|[^\d])0\s*(deg|°)/i.test(fileName) ? ' · 0°' : '');
+    return { id: 'f' + Date.now().toString(36), name, file: fileName, serial, sens, deg90, match: isUmm6 ? 'UMM-?6' : '', points, at: Date.now() };
+  }
+  // The profile for this mic: the one chosen, or (on Auto) a loaded file that matches the mic's name, else the built-in one.
+  function micProfileFor(label) {
+    const all = micProfiles(), pick = S.settings.micProfile || 'auto';
+    if (pick === 'none') return null;
+    if (pick !== 'auto') return all.find(p => p.id === pick) || null;
+    const m = all.filter(p => p.match && new RegExp(p.match, 'i').test(label || ''));
+    return m.filter(p => !p.builtin).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || m[0] || null;
+  }
+  // dB the mic is off at each frequency, averaged over a third of an octave around it (log-interpolated between points)
+  function micCorrAt(prof, freqs) {
+    const P = prof && prof.points && prof.points.length ? prof.points : null;
+    if (!P) return freqs.map(() => 0);
+    const at = f => { if (f <= P[0][0]) return P[0][1]; if (f >= P[P.length - 1][0]) return P[P.length - 1][1];
+      let i = 1; while (P[i][0] < f) i++; const [f0, d0] = P[i - 1], [f1, d1] = P[i]; const k = Math.log(f / f0) / Math.log(f1 / f0); return d0 + (d1 - d0) * k; };
+    return freqs.map(f => { let t = 0; for (let j = -2; j <= 2; j++) t += at(f * Math.pow(2, j / 15)); return t / 5; });
+  }
+  function rcMicCorr() { return micCorrAt(micProfileFor(E.micLabel() || selLabel('rcMic')), E.GEQ_FREQS); }
+  const selLabel = id => { const o = $(id).selectedOptions[0]; return o ? o.textContent : ''; };
+  function renderMicProfiles() {
+    const sel = $('rcProf'), all = micProfiles(), pick = S.settings.micProfile || 'auto';
+    sel.replaceChildren(h('option', { value: 'auto' }, 'Auto (match the microphone)'), ...all.map(p => h('option', { value: p.id }, p.name)), h('option', { value: 'none' }, 'None (treat the mic as flat)'));
+    sel.value = all.some(p => p.id === pick) || pick === 'none' ? pick : 'auto';
+    const prof = micProfileFor(selLabel('rcMic'));
+    $('rcProfDel').hidden = !(prof && !prof.builtin && sel.value === prof.id);
+    let msg;
+    if (!prof) msg = sel.value === 'none' ? 'No correction for the microphone.' : `No profile matches "${selLabel('rcMic') || 'this microphone'}", so it's treated as flat. Choose one, or load its calibration file.`;
+    else if (!prof.points.length) msg = `Using the built-in UMM-6 profile (treated as flat). For the most accurate result, load your UMM-6's own calibration file: download it from Dayton Audio with the serial number on the mic.`;
+    else { const c = micCorrAt(prof, E.GEQ_FREQS), mx = Math.max(...c.map(Math.abs)); msg = `Using ${prof.name}: ${prof.points.length} points, ${Math.round(prof.points[0][0])} Hz – ${(prof.points[prof.points.length - 1][0] / 1000).toFixed(1)} kHz, corrects up to ${mx.toFixed(1)} dB${prof.sens != null ? `, sensitivity factor ${prof.sens} dB` : ''}.${prof.deg90 ? ' This is the 90° file: point the mic straight up at the ceiling.' : prof.match ? ' Point the mic at the stage (or load the 90° file and point it at the ceiling).' : ''}`; }
+    $('rcProfMsg').textContent = msg;
+    // with nothing measured yet, the graph shows the mic's own curve from its file
+    const showMic = prof && prof.points.length && !rc.seats.length && !S.settings.geqCal;
+    $('rcMicKey').hidden = !showMic;
+    if (showMic) drawCurves($('rcCurve'), [{ f: CURVE_F, db: micCorrAt(prof, CURVE_F), color: '--amber', width: 2, dash: [5, 3] }]);
+    else if (!rc.seats.length && !S.settings.geqCal) drawCurves($('rcCurve'), []);
+  }
+  on('rcProf', 'change', () => { S.settings.micProfile = $('rcProf').value; saveSettings(); renderMicProfiles(); });
+  on('rcMic', 'change', renderMicProfiles);
+  on('rcProfLoad', 'click', () => $('rcProfFile').click());
+  on('rcProfFile', 'change', async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      if (f.size > 2e6) throw new Error('That file is too big to be a calibration file.');
+      const prof = parseMicCal(await f.text(), f.name);
+      // the same mic loaded again replaces its old file
+      S.settings.micProfiles = (S.settings.micProfiles || []).filter(p => !(p.serial && p.serial === prof.serial && p.deg90 === prof.deg90) && p.file !== prof.file).concat(prof);
+      S.settings.micProfile = prof.id; saveSettings(); renderMicProfiles();
+      log('mic calibration loaded', { name: prof.name, points: prof.points.length });
+      toast(`Loaded ${prof.name}.`);
+    } catch (err) { $('rcProfMsg').textContent = err.message; }
+  });
+  on('rcProfDel', 'click', async () => {
+    const id = $('rcProf').value, p = (S.settings.micProfiles || []).find(x => x.id === id); if (!p) return;
+    if (!(await ask(`Remove the calibration profile "${p.name}"?`, 'Remove'))) return;
+    S.settings.micProfiles = S.settings.micProfiles.filter(x => x.id !== id); S.settings.micProfile = 'auto'; saveSettings(); renderMicProfiles();
+  });
   const sleepAbort = ms => new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (Date.now() - t0 >= ms || rc.abort) { clearInterval(iv); res(); } }, 50); });
   const toDb = p => 10 * Math.log10(p + 1e-20), toP = db => Math.pow(10, db / 10);
   async function rcListen(sec, prog0, prog1) { // averages the mic and sent-signal band powers over a few seconds
@@ -3102,12 +3189,13 @@
       const m = await rcMeasureOnce();
       if (!m) { $('rcMsg').textContent = 'Stopped.'; return; }
       // response = what the mic heard minus what was sent, per band; a band counts if the noise was 10 dB above the room
-      const resp = m.loud.mic.map((v, i) => v - m.loud.out[i]);
+      const corr = rcMicCorr(), prof = micProfileFor(E.micLabel());
+      const resp = m.loud.mic.map((v, i) => v - m.loud.out[i] - corr[i]); // less the microphone's own error, from its calibration file
       const ok = m.loud.mic.map((v, i) => v - m.quiet.mic[i] >= 10);
       const okN = ok.filter(Boolean).length;
       if (okN < 12) { $('rcMsg').textContent = `The microphone barely heard the noise (only ${okN} of 32 bands were clearly above the room's background noise). Check that the right microphone is chosen and the speakers are on, turn the amplifier up a little, and try again.`; return; }
       rc.seats.push({ resp, ok }); rc.lastOut = m.loud.out;
-      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel() });
+      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel(), profile: prof ? prof.name : 'none' });
       const r = rcAnalyse();
       drawCurves($('rcCurve'), [{ f: E.GEQ_FREQS, db: r.dev, color: '--warn', width: 2 }, { f: CURVE_F, db: E.geqResponse(CURVE_F, r.gains), color: '--accent', width: 2 }]);
       $('rcMsg').textContent = `Seat ${rc.seats.length} measured: the room varies by ±${r.beforeDev} dB (${hzLabel(E.GEQ_FREQS[r.lo])} Hz – ${hzLabel(E.GEQ_FREQS[r.hi])} Hz, the speakers' range). Move the mic to another seat and measure again for a better average, or click Flatten the EQ. Leave the mic at this seat for the check afterwards.`;
@@ -3149,11 +3237,12 @@
       const m = await rcMeasureOnce({ viaGeq: true });
       if (!m) { $('rcMsg').textContent = 'Stopped. The EQ was set but not checked.'; saveSettings(); return; }
       // measured through the EQ, against the plain noise sent at this seat before (the EQ is part of the result now)
-      const after = m.loud.mic.map((v, i) => v - rc.lastOut[i]);
+      const corr = rcMicCorr();
+      const after = m.loud.mic.map((v, i) => v - rc.lastOut[i] - corr[i]);
       const sm = after.map((v, i) => { let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (after[j] != null && isFinite(after[j])) { t += after[j] * 0.25; w += 0.25; } return t / w; });
       const afterDev = sm.map(v => v - r.ref);
       const before = r.dev, aSpread = r.spread(afterDev);
-      S.settings.geqCal = { at: Date.now(), seats: rc.seats.length, mic: E.micLabel(), before: before.map(v => v == null ? null : Math.round(v * 10) / 10), after: afterDev.map((v, i) => r.ok[i] ? Math.round(v * 10) / 10 : null),
+      S.settings.geqCal = { at: Date.now(), seats: rc.seats.length, mic: E.micLabel(), micProfile: (micProfileFor(E.micLabel()) || {}).name || '', before: before.map(v => v == null ? null : Math.round(v * 10) / 10), after: afterDev.map((v, i) => r.ok[i] ? Math.round(v * 10) / 10 : null),
         lo: r.lo, hi: r.hi, beforeDev: r.beforeDev, afterDev: aSpread };
       S.settings.geqFlat = true; // marks the EQ as the room-flattened ("FLAT") curve until it's changed by hand
       saveSettings();
@@ -3186,7 +3275,13 @@
     $('tOut').onchange = safe(async () => { await chooseOutput($('tOut').value); });
     $('tLevelTxt').textContent = `${$('tLevel').value} dBFS`;
     $('cTarget').value = S.settings.calTarget;
-    E.inputs().then(ins => { for (const id of ['cMic', 'rcMic']) { $(id).replaceChildren(...ins.map(i => h('option', { value: i.id }, i.label))); if (!ins.length) $(id).append(h('option', { value: '' }, 'No microphone found')); } });
+    E.inputs().then(ins => {
+      for (const id of ['cMic', 'rcMic']) { $(id).replaceChildren(...ins.map(i => h('option', { value: i.id }, i.label))); if (!ins.length) $(id).append(h('option', { value: '' }, 'No microphone found')); }
+      // a UMM-6 plugged in is chosen for room calibration straight away
+      const umm = ins.find(i => /UMM-?6/i.test(i.label)); if (umm) { $('rcMic').value = umm.id; $('cMic').value = umm.id; }
+      renderMicProfiles();
+    });
+    renderMicProfiles();
     renderRoomCal();
     $('cMsg').textContent = S.settings.micOffset == null ? 'The mic isn\'t calibrated yet, so readings are relative. Type a sound meter reading once and click Calibrate mic for real dB.' : 'Mic is calibrated.';
     $('dlgTest').showModal();
@@ -4056,7 +4151,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

@@ -466,9 +466,16 @@
           <button class="btn" type="button" id="rcReset" hidden>Start over</button>
           <button class="btn danger" type="button" id="rcStop">Stop</button>
         </div>
+        <div class="inline rc-prof">
+          <label>Mic calibration<select id="rcProf" title="The microphone's calibration profile. The room measurement takes the mic's own error off, so the EQ corrects the room, not the mic."></select></label>
+          <button class="btn small" type="button" id="rcProfLoad" title="Load a microphone calibration file: the UMM-6 file from Dayton Audio (by serial number), or any .txt/.cal/.frd/.csv with a frequency and dB on each line">Load calibration file…</button>
+          <button class="btn small danger" type="button" id="rcProfDel" hidden>Remove</button>
+          <input type="file" id="rcProfFile" accept=".txt,.cal,.frd,.csv,.mic,text/plain" hidden>
+        </div>
+        <p id="rcProfMsg" class="muted rc-profmsg"></p>
         <div class="rc-prog" id="rcProg" hidden><div class="rh-bar"><i id="rcBar"></i></div></div>
         <canvas id="rcCurve" class="geq-curve" width="960" height="170" aria-label="Room response before and after"></canvas>
-        <p class="rc-legend"><span class="k before"></span> the room before <span class="k eq"></span> EQ correction <span class="k after"></span> the room after</p>
+        <p class="rc-legend"><span class="k before"></span> the room before <span class="k eq"></span> EQ correction <span class="k after"></span> the room after<span id="rcMicKey" hidden><span class="k mic"></span> the microphone's own error (from its file)</span></p>
         <p id="rcMsg" class="muted"></p>
       </fieldset>
       <fieldset class="span2"><legend>Level the PA with a microphone</legend>
