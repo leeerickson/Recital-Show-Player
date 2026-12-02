@@ -581,7 +581,8 @@
       const g = t.an ? `${gainFor(t) >= 0 ? '+' : ''}${gainFor(t).toFixed(1)} dB` : t.anError ? '!' : '…';
       return h('li', { class: cls.join(' '), 'data-id': t.id, draggable: 'true', title: t.path },
         h('span', { class: 'n' }, mark ? icon(mark, 'mark') : null, t.enabled ? String(n) : '–'),
-        h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, icon('film'), 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null),
+        h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, icon('film'), 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null,
+          t.cues && t.cues.length ? h('span', { class: 'badge cq', title: `${t.cues.length} cue${t.cues.length === 1 ? '' : 's'}: ` + [...t.cues].sort((a, b) => a.t - b.t).slice(0, 8).map(c => `${fmt(c.t)} ${c.text || CT[c.type]}`).join(', ') + (t.cues.length > 8 ? '…' : '') }, icon('flag'), String(t.cues.length)) : null),
         h('span', { class: 't2' }, t.dance ? t.title : (t.cls || t.name)),
         h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRI[t.transition] ? icon(TRI[t.transition]) : null, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)),
         cls.includes('playing') ? h('i', { class: 'prog', id: 'rowProg', 'aria-hidden': 'true' }) : null);
@@ -676,7 +677,7 @@
       h('input', { type: 'text', class: 'mono', value: fmt(c.t, true), 'aria-label': 'Cue time', onchange: e => { const v = parseTime(e.target.value); if (!isNaN(v)) { c.t = clamp(v, 0, t.duration || 36000); changed(); } renderCues(); } }),
       h('select', { 'aria-label': 'Cue type', onchange: e => { c.type = e.target.value; changed(); renderCues(); } },
         ...['light', 'prop', 'spot', 'sound', 'stage', 'note'].map(v => h('option', { value: v, selected: v === c.type }, CT[v]))),
-      h('input', { type: 'text', value: c.text, placeholder: 'What to call', 'aria-label': 'Cue text', oninput: e => { c.text = e.target.value; changed(); } }),
+      h('input', { type: 'text', class: 'cue-text', value: c.text, placeholder: 'What to call', 'aria-label': 'Cue text', oninput: e => { c.text = e.target.value; changed(); } }),
       h('button', { class: 'xbtn', title: 'Delete cue', onclick: () => { t.cues = t.cues.filter(x => x !== c); changed(); renderCues(); } }, '×'))));
     if (!t.cues.length) $('iCues').append(h('li', { class: 'muted' }, 'No cues yet. Press C during the song, or "+ Cue at playhead".'));
   }
@@ -829,6 +830,7 @@
       const noCues = !lc && !ci.nextCue && !(t && t.cues && t.cues.length);
       if ($('cueBar').hidden !== noCues) { $('cueBar').hidden = noCues; waveKey = ''; }
     });
+    part('cuelist', renderNowCues);
     part('rowprog', () => {
       const bar = $('rowProg'); if (!bar || !t) return;
       const p = clamp((active.time - effStart(t)) / Math.max(0.1, effLen(t)), 0, 1), v = (p * 100).toFixed(1) + '%';
@@ -853,6 +855,38 @@
     try { drawWave(); } catch (err) { if (frameN % 300 === 0) log('waveform error', String(err)); }
     try { if (frameN % 2 === 0) drawMeters(); } catch (err) { if (frameN % 300 === 0) log('meter error', String(err)); }
     try { if (frameN % 3 === 1) drawSpectrum(); } catch (err) { if (frameN % 300 === 0) log('spectrum error', String(err)); }
+  }
+  // This number: every cue in the playing song. Passed ones dimmed with a tick, the one that just fired
+  // highlighted, the coming ones counting down; the list keeps the next cue in view.
+  function renderNowCues() {
+    const L = S.live, t = active && active.track && (L.state === 'playing' || L.state === 'paused') ? active.track : null;
+    const box = $('nowCues'), cues = t ? [...t.cues].sort((a, b) => a.t - b.t) : [];
+    box.hidden = !cues.length;
+    if (!cues.length) { box._key = ''; return; }
+    const pos = active.time, live = L.lastCue && L.lastCue.trackId === t.id ? L.lastCue.cue : null;
+    const key = t.id + '|' + cues.map(c => c.id + c.t + c.type + c.text).join(',');
+    if (box._key !== key) {
+      box._key = key;
+      box.replaceChildren(...cues.map(c => h('li', { 'data-cue': c.id, style: `--ct:var(--c-${c.type})` },
+        h('span', { class: 'cl-when mono' }), h('span', { class: 'ctype', style: `background:var(--c-${c.type})` }, CT[c.type]), h('span', { class: 'cl-text' }, c.text || '(no text)'))));
+    }
+    let nextLi = null;
+    [...box.children].forEach((li, i) => {
+      const c = cues[i], past = c.t <= pos + 0.02, isLive = c === live || (live && live.id === c.id), dt = c.t - pos;
+      const st = isLive ? 'live' : past ? 'past' : !nextLi ? 'next' : 'later';
+      if (st === 'next') nextLi = li;
+      if (li._st !== st) { li._st = st; li.className = st; li.querySelector('.cl-when').replaceChildren(past ? icon('check') : ''); }
+      if (!past) { const v = dt < 10 ? `in ${fmt(dt, true)}` : `in ${fmt(dt)}`; const w = li.querySelector('.cl-when'); if (w._v !== v) { w._v = v; w.textContent = v; } }
+      else li.querySelector('.cl-when')._v = '';
+      li.classList.toggle('soon', st === 'next' && dt <= S.settings.cueWarn);
+    });
+    const target = nextLi || box.lastElementChild, card = $('propsBox');
+    if (target && box._shown !== target) {
+      box._shown = target;
+      const cr = card.getBoundingClientRect(), tr = target.getBoundingClientRect();
+      const prev = target.previousElementSibling, anchor = prev ? prev.getBoundingClientRect().top : tr.top;
+      card.scrollTo({ top: Math.max(0, card.scrollTop + anchor - cr.top - 34), behavior: 'smooth' }); // the next cue near the top, the one before it just above
+    }
   }
   function setCueText(el, c, prefix = '') {
     const key = c ? prefix + c.id + c.text + c.type : '';
@@ -922,12 +956,25 @@
     if (effEnd(t) < dur) wctx.fillRect(x(effEnd(t)), 0, W - x(effEnd(t)), H);
     if (t.transition === 'crossfade' && nextAfter(t.id)) { wctx.fillStyle = 'rgba(245,184,61,.16)'; wctx.fillRect(x(effEnd(t) - (+t.xfade || 0)), 0, x(+t.xfade || 0), H); }
     // cues
+    // Each cue's name sits in a flag; flags that would overlap drop to the next row (up to 3 rows),
+    // and if all 3 rows are taken there, the flag shrinks to what fits before the next one.
     wctx.font = `600 ${11 * dpr}px Inter`;
-    for (const c of t.cues) {
-      const cx = x(c.t); wctx.fillStyle = css.getPropertyValue(`--c-${c.type}`).trim() || '#fff';
-      wctx.fillRect(cx - dpr / 2, 0, Math.max(1, dpr * 1.5), H);
-      wctx.fillRect(cx, 0, Math.min(140 * dpr, wctx.measureText(c.text || CT[c.type]).width + 8 * dpr), 15 * dpr);
-      wctx.fillStyle = '#111'; wctx.fillText((c.text || CT[c.type]).slice(0, 30), cx + 4 * dpr, 11 * dpr);
+    const laneH = 15 * dpr, lanes = [-1e9, -1e9, -1e9], gap = 3 * dpr;
+    for (const c of [...t.cues].sort((a, b) => a.t - b.t)) {
+      const cx = x(c.t), col = css.getPropertyValue(`--c-${c.type}`).trim() || '#fff', txt = c.text || CT[c.type];
+      wctx.fillStyle = col; wctx.fillRect(cx - dpr / 2, 0, Math.max(1, dpr * 1.5), H);
+      let w = Math.min(140 * dpr, wctx.measureText(txt).width + 8 * dpr);
+      let lane = lanes.findIndex(end => end + gap <= cx);
+      if (lane < 0) { // all 3 rows are busy here: shrink to fit before the next cue's line
+        lane = lanes.indexOf(Math.min(...lanes));
+        const next = t.cues.filter(o => o !== c && o.t > c.t).reduce((m, o) => Math.min(m, x(o.t)), W);
+        w = Math.max(6 * dpr, Math.min(w, next - cx - gap));
+      }
+      const y = lane * laneH;
+      wctx.fillRect(cx, y, w, laneH - dpr);
+      wctx.save(); wctx.beginPath(); wctx.rect(cx, y, w - 2 * dpr, laneH); wctx.clip();
+      wctx.fillStyle = '#111'; wctx.fillText(txt, cx + 4 * dpr, y + 11 * dpr); wctx.restore();
+      lanes[lane] = cx + w;
     }
     // playhead
     wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H);

@@ -47,6 +47,7 @@
 <symbol id="i-sticky-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z" /><path d="M15 3v4a2 2 0 0 0 2 2h4" /></symbol>
 <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /><path d="M12 22V12" /><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7" /><path d="m7.5 4.27 9 5.15" /></symbol>
 <symbol id="i-shrink" viewBox="0 0 24 24"><path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8" /><path d="M9 19.8V15m0 0H4.2M9 15l-6 6" /><path d="M15 4.2V9m0 0h4.8M15 9l6-6" /><path d="M9 4.2V9m0 0H4.2M9 9 3 3" /></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" x2="4" y1="22" y2="15" /></symbol>
 </svg>
 <!-- icons:end -->
 <header class="top">
@@ -162,7 +163,8 @@
       </div>
       <div class="panel props thisnum" id="propsBox">
         <div class="card-head"><span class="label">This number</span><span class="muted" id="nowCls"></span></div>
-        <div class="card-empty muted" id="nowEmpty">When a song plays, its notes and props show here.</div>
+        <div class="card-empty muted" id="nowEmpty">When a song plays, its cues, notes and props show here.</div>
+        <ol class="cuelist" id="nowCues" aria-label="Cues in this song" hidden></ol>
         <div class="card-notes" id="nowNotes" hidden><svg class="ic" aria-hidden="true"><use href="#i-sticky-note"/></svg><span></span></div>
         <div class="card-props" id="nowProps"><b><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg>Props</b><ul id="propsNow"></ul></div>
       </div>
