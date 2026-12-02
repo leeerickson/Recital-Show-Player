@@ -49,7 +49,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       // stand-in GitHub releases for the update check: an older build, a newer one, and the plugin's own release
       if (req.url === '/releases') { const a = n => ({ name: n, size: 4096, browser_download_url: `${wpUrl}/dl/${n}` }); return send(200, [
         { tag_name: 'recital-live-v9.9.9-build1', html_url: `${wpUrl}/r/plugin`, assets: [] },
-        { tag_name: 'show-v0.19.0-build7', html_url: `${wpUrl}/r/7`, assets: [a('Recital-Show-Player-Setup-0.19.0.exe'), a('Recital-Show-Player-0.19.0-mac.dmg'), a('Recital-Show-Player-0.19.0.AppImage')] },
+        { tag_name: 'show-v99.0.0-build7', html_url: `${wpUrl}/r/7`, assets: [a('Recital-Show-Player-Setup-99.0.0.exe'), a('Recital-Show-Player-99.0.0-mac.dmg'), a('Recital-Show-Player-99.0.0.AppImage')] },
         { tag_name: 'show-v0.17.1-build30', html_url: `${wpUrl}/r/old`, assets: [] }]); }
       if (req.url.startsWith('/dl/')) { got.dl = (got.dl || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 }); return res.end(Buffer.alloc(4096, 7)); }
       if (req.url.endsWith('/ping')) return send(200, { ok: true, plugin: 'recital-live', version: '0.1.0', server_now: Date.now() });
@@ -273,10 +273,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await app.evaluate(({ app }, p) => app.setPath('downloads', p), dlDir);
   await sp(() => SP.checkUpdates(true));
   const up = await sp(() => ({ r: SP.upd.last, msg: document.getElementById('sUpdMsg').textContent, banner: (document.querySelector('.banner[data-id="update"]') || {}).textContent || '' }));
-  ok(up.r && up.r.ok && up.r.available && up.r.version === '0.19.0' && up.r.build === 7 && /0\.19\.0 \(build 7\)/.test(up.banner) && /Download/.test(up.banner), `a newer version is offered in a banner (${up.banner.slice(0, 80)})`);
+  ok(up.r && up.r.ok && up.r.available && up.r.version === '99.0.0' && up.r.build === 7 && /99\.0\.0 \(build 7\)/.test(up.banner) && /Download/.test(up.banner), `a newer version is offered in a banner (${up.banner.slice(0, 80)})`);
   await win.click('.banner[data-id="update"] button:has-text("Download")');
-  for (let i = 0; i < 40 && !fs.existsSync(path.join(dlDir, 'Recital-Show-Player-0.19.0.AppImage')) && !fs.readdirSync(dlDir).some(f => /0\.19\.0/.test(f) && !/\.part$/.test(f)); i++) await sleep(200);
-  const dlFile = fs.readdirSync(dlDir).find(f => /0\.19\.0/.test(f) && !/\.part$/.test(f));
+  for (let i = 0; i < 40 && !fs.existsSync(path.join(dlDir, 'Recital-Show-Player-99.0.0.AppImage')) && !fs.readdirSync(dlDir).some(f => /99\.0\.0/.test(f) && !/\.part$/.test(f)); i++) await sleep(200);
+  const dlFile = fs.readdirSync(dlDir).find(f => /99\.0\.0/.test(f) && !/\.part$/.test(f));
   ok(dlFile && fs.statSync(path.join(dlDir, dlFile)).size === 4096 && /Install/.test(await win.textContent('.banner[data-id="update"]')), `Download fetches the installer for this computer and offers Install (${dlFile || 'nothing'})`);
   await sp(() => document.querySelector('.banner[data-id="update"]') && document.querySelector('.banner[data-id="update"]').remove());
 
