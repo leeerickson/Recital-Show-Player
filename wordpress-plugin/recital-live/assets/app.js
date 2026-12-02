@@ -460,7 +460,7 @@
 		var s = status();
 		var ended = s && s.state === 'ended';
 		var sig = JSON.stringify([data && data.program ? data.program.updated : 0, list.length, cur, ended, isCrew(), expanded,
-			list.map(function (t) { return [t.id, t.n, t.title, t.dance, t.duration]; })]);
+			list.map(function (t) { return [t.id, t.n, t.title, t.dance, t.duration]; }), breaks(), s ? s.state : '']);
 		if (lastSigs.program === sig) return;
 		lastSigs.program = sig;
 		clear(node);
@@ -486,8 +486,28 @@
 			if (expanded[id]) li.appendChild(details(t));
 			if (i === cur && !ended) li.setAttribute('aria-current', 'step');
 			node.appendChild(li);
+			// an intermission after this number
+			var b = breakAfter(t.id);
+			if (b && i < list.length - 1) {
+				var bl = el('li', 'brk');
+				var now = s && s.state === 'intermission' && cur === i + 1;
+				if (now) bl.className = 'brk current';
+				else if (ended || cur > i + 1 || (cur === i + 1 && s && (s.state === 'playing' || s.state === 'paused'))) bl.className = 'brk done';
+				var row = el('div', 'row');
+				row.appendChild(el('span', 'n', '\u2615'));
+				var bn = el('span', 'names');
+				bn.appendChild(el('span', 'pd', now ? 'Intermission now' : 'Intermission'));
+				if (b.message) bn.appendChild(el('span', 'pt', str(b.message)));
+				row.appendChild(bn);
+				row.appendChild(el('span', 'dur', num(b.minutes) > 0 ? Math.round(num(b.minutes)) + ' min' : ''));
+				bl.appendChild(row);
+				node.appendChild(bl);
+			}
 		});
 	}
+	// Intermission markers from the desk: { after_id, minutes, message }.
+	function breaks() { return data && isObj(data.program) ? arr(data.program.breaks).filter(isObj) : []; }
+	function breakAfter(id) { var list = breaks(); for (var i = 0; i < list.length; i++) if (str(list[i].after_id) === str(id)) return list[i]; return null; }
 
 	function details(t) {
 		var d = el('div', 'details');

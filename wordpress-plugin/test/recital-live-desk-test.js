@@ -153,6 +153,12 @@ const secs = txt => { const m = /(\d+):(\d+)(?::(\d+))?/.exec(txt || ''); if (!m
   ok(cd > 570 && cd <= 600, `the intermission countdown is right (${cd} s of 600)`);
   await win.click('#intGo');
 
+  // an intermission marker on the desk shows in the running order on the phone, and goes when it's removed
+  await win.evaluate(() => { const t = SP.S.show.tracks[1]; SP.addBreak(t, 20); SP.S.show.breaks[0].message = 'Raffle in the lobby'; });
+  ok(await until(() => { const li = [...document.querySelectorAll('#programList > li')]; const i = li.findIndex(x => x.classList.contains('brk')); return i === 2 && /Intermission/.test(li[i].textContent) && /20 min/.test(li[i].textContent) && /Raffle in the lobby/.test(li[i].textContent) && /Tiny Tots Tap/.test(li[1].textContent); }, null, 12000), 'an intermission marker shows in the running order on the phone, after its song, with its length and message');
+  await win.evaluate(() => SP.removeBreak(SP.S.show.breaks[0]));
+  ok(await until(() => !document.querySelector('#programList > li.brk'), null, 12000), 'removing the marker takes it off the phone');
+
   // the site stops answering: the desk carries on and says so; then recovers
   php.kill(); await sleep(300);
   await win.evaluate(() => SP.go());

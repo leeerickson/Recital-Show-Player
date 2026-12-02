@@ -2226,7 +2226,9 @@
     return { show: S.show.name, updated: Date.now(), tracks: enabled().map((t, i) => ({
       id: t.id, n: i + 1, title: t.title, dance: t.dance, class: t.cls, duration: Math.round(effLen(t) * 10) / 10, type: t.type, transition: t.transition,
       notes: t.notes, show_props: t.showProps !== false, props: t.showProps !== false ? t.props.map(p => p.text).filter(Boolean) : [],
-      cues: t.cues.slice().sort((a, b) => a.t - b.t).map(c => ({ t: Math.round((c.t - effStart(t)) * 10) / 10, type: c.type, text: c.text })) })) };
+      cues: t.cues.slice().sort((a, b) => a.t - b.t).map(c => ({ t: Math.round((c.t - effStart(t)) * 10) / 10, type: c.type, text: c.text })) })),
+      // intermission markers, for the running order on phones (only those after a song that's in the show)
+      breaks: (S.show.breaks || []).filter(b => { const t = byId(b.afterId); return t && t.enabled; }).map(b => ({ after_id: b.afterId, minutes: b.minutes, message: b.message || '' })) };
   }
   function buildStatus() {
     const L = S.live, ci = cueInfo();
