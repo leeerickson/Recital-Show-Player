@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: show:; media-src 'self' blob: data: show:; font-src 'self'; connect-src 'self' show: blob: data:; worker-src 'self'">
 <title>Recital Show Player</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
@@ -217,6 +218,7 @@
         <button type="button" class="set-tab" role="tab" data-pane="stream" aria-selected="false">Streaming</button>
         <button type="button" class="set-tab" role="tab" data-pane="reliability" aria-selected="false">Reliability</button>
         <button type="button" class="lcars-toggle" id="sLcars" aria-pressed="false" title="A starship-console look for the dashboard. Everything works the same. Press again to switch back.">LCARS mode</button>
+        <label class="theme-pick">Theme<select id="sTheme" title="How the dashboard looks. Everything works the same in every theme."><option value="standard">Standard</option><option value="lcars">Starship console (LCARS)</option><option value="cleardark">Clear dark (high visibility)</option><option value="clearlight">Clear light (high visibility)</option><option value="glass">Glass</option><option value="rack">Broadcast rack</option><option value="crimson">Crimson houndstooth</option><option value="launch">Launch control</option><option value="cockpit">Hyperspace cockpit</option><option value="nasa">NASA</option><option value="cartoon">Cartoon</option><option value="retro">Woodgrain retro</option><option value="rain">Digital rain</option><option value="fairytale">Fairytale</option><option value="orbital">Orbital (clean light sci-fi)</option><option value="orbitaldark">Orbital dark</option><option value="christmas">Christmas</option><option value="cinema">Cinema red</option><option value="crayon">Crayon box</option><option value="broken">Broken (deliberately sloppy)</option></select></label>
       </nav>
       <div class="set-panes">
       <section class="set-pane dlg-grid" data-pane="output" role="tabpanel">

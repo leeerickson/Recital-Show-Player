@@ -79,7 +79,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -833,15 +833,20 @@
   }
   // Theme colours, looked up once every 2 s instead of 60 times a second.
   const themeCss = { at: 0, vals: {}, getPropertyValue(name) { const now = performance.now(); if (now - this.at > 2000) { this.at = now; this.vals = {}; } return this.vals[name] ?? (this.vals[name] = getComputedStyle(document.documentElement).getPropertyValue(name)); } };
-  let waveKey = '';
+  let waveKey = '', waveFullAt = 0;
+  // A graphics-chip reset wipes canvases. Start again when that happens, and redraw everything every few seconds
+  // anyway, so the waveform and cue marks can never stay blank because nothing else changed.
+  wave.addEventListener('contextlost', () => { waveKey = ''; waveCache.key = ''; log('waveform: graphics context lost'); });
+  wave.addEventListener('contextrestored', () => { waveKey = ''; waveCache.key = ''; log('waveform: graphics context restored'); });
   function drawWave() {
+    if (performance.now() - waveFullAt > 5000) { waveFullAt = performance.now(); waveKey = ''; waveCache.key = ''; }
     const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H = Math.round(wave.clientHeight * dpr);
     if (!W || !H) return;
     if (wave.width !== W || wave.height !== H) { wave.width = W; wave.height = H; waveCache.key = ''; }
     const css = themeCss;
     const wt = waveTrack();
     // Nothing moved by a whole pixel and nothing was edited: leave the picture as it is.
-    const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
+    const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
     if (drawKey === waveKey) return;
     waveKey = drawKey;
     wctx.clearRect(0, 0, W, H);
@@ -855,11 +860,14 @@
       if (t.an && t.an.peaks) {
         let pk = peakCache.get(t.an.peaks); if (!pk) { pk = i8FromB64(t.an.peaks); peakCache.set(t.an.peaks, pk); }
         const nb = pk.length / 2, mid = H / 2;
+        // Scaled to the song's own loudest point, so a quietly mastered file still fills the box.
+        let top = 0; for (let i = 0; i < pk.length; i++) { const v = pk[i] < 0 ? -pk[i] : pk[i]; if (v > top) top = v; }
+        const norm = Math.max(16, top);
         o.fillStyle = '#fff';
         for (let px = 0; px < W; px++) {
           const b0 = Math.floor(px / W * nb), b1 = Math.max(b0 + 1, Math.floor((px + 1) / W * nb));
           let mn = 0, mx = 0; for (let b = b0; b < b1; b++) { if (pk[b * 2] < mn) mn = pk[b * 2]; if (pk[b * 2 + 1] > mx) mx = pk[b * 2 + 1]; }
-          const y0 = mid - mx / 127 * mid * 0.95, y1 = mid - mn / 127 * mid * 0.95;
+          const y0 = mid - mx / norm * mid * 0.95, y1 = mid - mn / norm * mid * 0.95;
           o.fillRect(px, y0, 1, Math.max(1, y1 - y0));
         }
       }
@@ -2936,10 +2944,40 @@
   on('dlgTest', 'close', () => { for (const id of ['vtAvc', 'vtHevc']) { const v = $(id); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {} } if (rc.running) rc.abort = true; calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
 
   /* ---------- LCARS mode (Easter egg) ---------- */
+  // Themes: Standard, the Show Player's own LCARS look, and the themes adapted from StreamScope (themes.css).
   function applyTheme() {
-    if (S.settings.lcars) document.documentElement.dataset.theme = 'lcars'; else delete document.documentElement.dataset.theme;
+    const th = S.settings.lcars ? 'lcars' : (S.settings.uiTheme || 'standard'), root = document.documentElement;
+    if (S.settings.lcars) root.dataset.theme = 'lcars'; else delete root.dataset.theme;
+    if (th !== 'lcars' && th !== 'standard') root.dataset.uiTheme = th; else delete root.dataset.uiTheme;
+    if ($('sTheme').value !== th) $('sTheme').value = th;
+    if (th === 'rain') digitalRain();
+    themeCss.at = 0; waveKey = ''; waveCache.key = ''; // the waveform picks up the new colours now
     $('sLcars').setAttribute('aria-pressed', String(!!S.settings.lcars));
     $('sLcars').textContent = S.settings.lcars ? 'LCARS mode: on' : 'LCARS mode';
+  }
+  on('sTheme', 'change', () => {
+    const th = $('sTheme').value;
+    S.settings.lcars = th === 'lcars'; if (th !== 'lcars') S.settings.uiTheme = th;
+    saveSettings(); applyTheme(); updateOutTimes();
+  });
+  // Digital rain: one tile of falling code columns, drawn once and used as the background (from StreamScope).
+  let rainMade = false;
+  function digitalRain() {
+    if (rainMade) return; rainMade = true;
+    const W = 640, H = 640, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
+    const glyphs = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:=*+-<>|'.split('');
+    const size = 16, cols = W / size; x.font = `${size - 2}px "MS Gothic", "Cascadia Mono", Consolas, monospace`; x.textBaseline = 'top';
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < cols; i++) {
+      if (rnd() < .35) continue;
+      const len = 6 + Math.floor(rnd() * 22), head = Math.floor(rnd() * (H / size));
+      for (let k = 0; k < len; k++) {
+        const row = (head - k + H / size) % (H / size), a = k === 0 ? .55 : Math.max(.04, .32 * (1 - k / len));
+        x.fillStyle = k === 0 ? `rgba(200,255,215,${a})` : `rgba(57,255,106,${a})`;
+        x.fillText(glyphs[Math.floor(rnd() * glyphs.length)], i * size + 2, row * size);
+      }
+    }
+    document.documentElement.style.setProperty('--rain-bg', `url(${c.toDataURL('image/png')})`);
   }
   on('sLcars', 'click', () => { S.settings.lcars = !S.settings.lcars; saveSettings(); applyTheme(); updateOutTimes(); toast(S.settings.lcars ? 'LCARS mode engaged.' : 'Back to the standard look.'); });
 

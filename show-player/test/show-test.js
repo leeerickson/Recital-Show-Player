@@ -207,6 +207,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(eta.first && Math.abs(eta.gap - eta.len) < 1, `the playlist works out when each song will start (next one ${eta.gap.toFixed(1)} s after this one, which is ${eta.len.toFixed(1)} s long)`);
   ok(eta.shown.filter(v => /\d{1,2}:\d{2}/.test(v)).length >= 2, `clock times show by the songs still to come (${eta.shown.filter(Boolean).slice(0, 3).join(', ')})`);
 
+  // The waveform is drawn big enough to see, and comes back by itself if the canvas is wiped (a graphics reset)
+  const waveLit = () => win.evaluate(() => { const w = document.getElementById('wave'), d = w.getContext('2d').getImageData(0, 0, w.width, w.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n / (w.width * w.height); });
+  const lit0 = await waveLit();
+  ok(lit0 > 0.25, `the waveform fills its box (${Math.round(lit0 * 100)}% drawn)`);
+  await win.evaluate(() => { const w = document.getElementById('wave'); w.getContext('2d').clearRect(0, 0, w.width, w.height); });
+  await sleep(5600);
+  const lit1 = await waveLit();
+  ok(lit1 > 0.25, `a wiped waveform redraws itself within a few seconds (${Math.round(lit1 * 100)}% drawn again)`);
   // Drag the waveform while stopped to choose where GO starts; the master slider doesn't swallow Space
   const box = await win.$eval('#wave', el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   await win.mouse.move(box.x + box.w * 0.2, box.y + box.h / 2); await win.mouse.down();
@@ -253,6 +261,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await win.evaluate(() => document.documentElement.dataset.theme === 'lcars' && getComputedStyle(document.querySelector('#bGo b'), '::after').content.includes('ENGAGE')) && await sp(() => SP.S.settings.lcars === true), 'the LCARS mode button turns on the starship look (GO says ENGAGE) and remembers it');
   await win.click('#sLcars');
   ok(await win.evaluate(() => !document.documentElement.dataset.theme), 'pressing it again goes back to the standard look');
+  // Themes (adapted from StreamScope)
+  const themeIs = () => win.evaluate(() => ({ ui: document.documentElement.dataset.uiTheme || '', lc: document.documentElement.dataset.theme || '', bg: getComputedStyle(document.body).backgroundColor, seg: (() => { const b = document.querySelector('.seg button'); b.setAttribute('aria-checked', 'true'); const c = getComputedStyle(b); const r = [c.color, c.backgroundColor]; b.removeAttribute('aria-checked'); return r; })() }));
+  const nThemes = await win.evaluate(() => document.querySelectorAll('#sTheme option').length);
+  await win.selectOption('#sTheme', 'glass');
+  let th = await themeIs();
+  ok(nThemes === 20 && th.ui === 'glass' && await sp(() => SP.S.settings.uiTheme === 'glass'), `the Theme list has ${nThemes} looks, and choosing Glass applies it and remembers it`);
+  const bad = await win.evaluate(() => [...document.querySelectorAll('#sTheme option')].map(o => o.value).filter(v => !['standard', 'lcars'].includes(v)).filter(v => { document.documentElement.dataset.uiTheme = v; const b = document.querySelector('.seg button'); b.setAttribute('aria-checked', 'true'); const c = getComputedStyle(b); const same = c.color === c.backgroundColor; b.removeAttribute('aria-checked'); return same || !getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); }));
+  await win.evaluate(() => { document.documentElement.dataset.uiTheme = 'glass'; });
+  ok(bad.length === 0, 'every theme keeps its colours valid: selected buttons readable, a background colour set' + (bad.length ? ': ' + bad.join(', ') : ''));
+  await win.selectOption('#sTheme', 'lcars');
+  th = await themeIs();
+  ok(th.lc === 'lcars' && !th.ui && await sp(() => SP.S.settings.lcars === true), 'choosing Starship console in the list turns on the LCARS look');
+  await win.selectOption('#sTheme', 'standard');
+  th = await themeIs();
+  ok(!th.lc && !th.ui && await sp(() => !SP.S.settings.lcars && SP.S.settings.uiTheme === 'standard'), 'Standard goes back to the normal look');
   await win.click('#dlgSettings button[value=close]');
 
   // On a 1366×768 laptop screen, everything that matters fits without scrolling

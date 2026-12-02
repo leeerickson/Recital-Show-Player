@@ -382,6 +382,8 @@ fieldset a{color:var(--accent)}
 /* ===== LCARS mode (Easter egg): an original starship-console look. Same layout and information, restyled. ===== */
 .lcars-toggle{margin-top:18px; border:none; border-radius:999px; padding:7px 14px; font:700 12px var(--f-display); letter-spacing:.12em; text-transform:uppercase; background:linear-gradient(90deg,#FF9900 0 30%,#CC99CC 30% 62%,#9999FF 62%); color:#000; cursor:pointer; text-align:right; font-stretch:70%}
 .lcars-toggle[aria-pressed="true"]{outline:2px solid #FFCC99; outline-offset:2px}
+.theme-pick{display:grid; gap:4px; margin-top:12px; font-size:10.5px; font-weight:650; letter-spacing:.09em; text-transform:uppercase; color:var(--muted)}
+.theme-pick select{text-transform:none; letter-spacing:0; font-size:12.5px; font-weight:500; color:var(--ink)}
 :root[data-theme="lcars"]{
   --bg:#000; --surface:#000; --surface-2:#11111C; --ink:#FFCC99; --muted:#9F9FD6; --line:#2A2A3A;
   --accent:#FF9900; --accent-ink:#000; --go:#FF9900; --go-ink:#000; --warn:#FF6655; --warn-bg:#2A0E0A; --amber:#FFCC66; --ok:#99CCFF;
