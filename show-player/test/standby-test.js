@@ -74,9 +74,17 @@ const APP = path.join(__dirname, '..');
   await backup.waitForFunction(() => SP.sbS.status.connected && SP.sbS.m && SP.sbS.m.state === 'playing', null, { timeout: 15000 }).catch(() => {});
   const beforeKill = await M(() => ({ t: SP.active.track.title, pos: SP.active.time }));
   const killedAt = Date.now();
-  mainApp.process().kill('SIGKILL');
+  // the whole app at once, as when a laptop dies (on Windows, kill the process tree so nothing is left talking)
+  if (process.platform === 'win32') { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(mainApp.process().pid)], { stdio: 'ignore' }); } catch (_) { mainApp.process().kill('SIGKILL'); } }
+  else mainApp.process().kill('SIGKILL');
   const auto = await backup.waitForFunction(() => SP.S.live.state === 'playing' && SP.active, null, { timeout: 15000 }).then(() => true, () => false);
   const after = await B(() => ({ t: SP.active && SP.active.track.title, pos: SP.active ? SP.active.time : 0, banner: (document.querySelector('.banner[data-id="standby"]') || {}).textContent || '' }));
+  if (!auto) {
+    const d = await B(() => ({ now: Date.now(), recvAt: SP.sbS.recvAt, m: SP.sbS.m && SP.sbS.m.state, took: SP.sbS.took, role: SP.S.settings.sbRole, auto: SP.S.settings.sbAuto, status: SP.sbS.status, live: SP.S.live.state, banner: (document.querySelector('.banner[data-id="standby"]') || {}).textContent || '' })).catch(e => e.message);
+    console.log('backup state after the main laptop died:', JSON.stringify(d));
+    try { const ld = path.join(tmp, 'backup-data', 'logs'); for (const f of fs.readdirSync(ld)) console.log(fs.readFileSync(path.join(ld, f), 'utf8').split('\n').filter(l => /backup|main laptop|takeover|taking over|error|fail/i.test(l)).slice(-25).join('\n')); } catch (e) { console.log('no backup log', e.message); }
+    console.log('main process still running after kill:', mainApp.process().exitCode, mainApp.process().signalCode);
+  }
   const expected = beforeKill.pos + (Date.now() - killedAt) / 1000;
   ok(auto && after.t === beforeKill.t && /taken over/.test(after.banner), `when the main laptop dies mid-song, the backup takes over by itself (${after.t}, ${((Date.now() - killedAt) / 1000).toFixed(1)} s after)`);
   ok(Math.abs(after.pos - expected) < 1.5, `... carrying on from where the song had got to (backup ${after.pos.toFixed(1)} s, expected about ${expected.toFixed(1)} s)`);
