@@ -261,6 +261,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await win.evaluate(() => document.documentElement.dataset.theme === 'lcars' && getComputedStyle(document.querySelector('#bGo b'), '::after').content.includes('ENGAGE')) && await sp(() => SP.S.settings.lcars === true), 'the LCARS mode button turns on the starship look (GO says ENGAGE) and remembers it');
   await win.click('#sLcars');
   ok(await win.evaluate(() => !document.documentElement.dataset.theme), 'pressing it again goes back to the standard look');
+  await win.click('#dlgSettings button[value=close]');
+  // The boxes in the right-hand column fold down to their heading, and remember it
+  const foldState = () => win.evaluate(() => ({ meter: document.getElementById('mL').offsetParent !== null, chatHead: document.querySelector('#chatBox .chat-head').offsetParent !== null, chatList: document.getElementById('chatList').offsetParent !== null, details: document.getElementById('inspBody').offsetParent !== null || document.getElementById('inspEmpty').offsetParent !== null }));
+  await win.click('.fold[data-fold="meters"]');
+  await win.click('#chatBox .chat-head .label');
+  await win.click('.fold[data-fold="details"]');
+  let fst = await foldState();
+  ok(!fst.meter && fst.chatHead && !fst.chatList && !fst.details && await sp(() => SP.S.settings.folds.meters && SP.S.settings.folds.chat && SP.S.settings.folds.details), 'the right-hand boxes fold down to their heading (by the arrow or the heading) and it is remembered');
+  await win.keyboard.press('Escape'); // no dialog: a key after clicking a fold arrow still reaches the show
+  await win.click('.fold[data-fold="meters"]'); await win.click('.fold[data-fold="chat"]'); await win.click('.fold[data-fold="details"]');
+  fst = await foldState();
+  ok(fst.meter && fst.chatList && fst.details && await sp(() => !SP.S.settings.folds.meters && !SP.S.settings.folds.chat), 'clicking again opens them');
+  await win.click('#bSettings'); await win.waitForSelector('#dlgSettings[open]');
   // Themes (adapted from StreamScope)
   const themeIs = () => win.evaluate(() => ({ ui: document.documentElement.dataset.uiTheme || '', lc: document.documentElement.dataset.theme || '', bg: getComputedStyle(document.body).backgroundColor, seg: (() => { const b = document.querySelector('.seg button'); b.setAttribute('aria-checked', 'true'); const c = getComputedStyle(b); const r = [c.color, c.backgroundColor]; b.removeAttribute('aria-checked'); return r; })() }));
   const nThemes = await win.evaluate(() => document.querySelectorAll('#sTheme option').length);

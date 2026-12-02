@@ -488,6 +488,18 @@ button.sys:hover{border-color:var(--line)}
 
 /* Crew chat on the desk */
 .chat-head{display:flex; justify-content:space-between; align-items:center}
+/* boxes that fold down to their heading */
+.fold-head{display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none}
+.fold-head > .label:first-child, .fold-head > span:first-child{flex:1}
+.chat-head.fold-head .xbtn{margin-left:auto}
+.fold{flex:none; width:22px; height:20px; border:none; border-radius:5px; background:transparent; color:var(--muted); cursor:pointer; padding:0; display:grid; place-items:center}
+.fold::before{content:""; width:7px; height:7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:translateY(-2px) rotate(45deg); transition:transform .15s}
+.fold[aria-expanded="false"]::before{transform:translateY(1px) rotate(-45deg)}
+.fold:hover{background:var(--surface-2); color:var(--ink)}
+.desk .panel.folded > :not(.fold-head){display:none}
+.desk .panel.folded{padding-bottom:7px}
+.insp-title.fold-head{justify-content:space-between}
+#insp.details-folded :is(#inspEmpty, #inspBody){display:none!important}
 .chat-head .xbtn{font-size:11.5px}
 .chat-badge{display:inline-block; min-width:18px; text-align:center; padding:0 5px; border-radius:999px; background:var(--amber); color:#1A1200; font-size:11px; margin-left:4px}
 .chatlist{list-style:none; margin:6px 0; padding:0; display:grid; gap:4px; max-height:150px; overflow:auto; font-size:13px}

@@ -79,7 +79,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -1567,6 +1567,32 @@
     else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); const arr = tracks(), i = arr.findIndex(t => t.id === S.selectedId); const j = clamp(i + (k === 'ArrowUp' ? -1 : 1), 0, arr.length - 1); if (arr[j]) { S.selectedId = arr[j].id; renderLists(); renderInspector(); } }
     else if (k === 'Enter' && sel()) cueNext(S.selectedId);
   }), true);
+
+  /* ---------- folding boxes ----------
+     The boxes in the right-hand column (Output, Pre-show / intermission, Message to phones, Crew chat, Song details)
+     fold down to their heading: click the heading or its arrow. Remembered between runs. */
+  const FOLDS = [['meters', '#desk > .meters'], ['filler', '#desk > .fillstrip'], ['phones', '#desk > .phonebox'], ['chat', '#chatBox']];
+  function setFold(key, folded) {
+    const box = key === 'details' ? $('insp') : document.querySelector(FOLDS.find(f => f[0] === key)[1]);
+    box.classList.toggle(key === 'details' ? 'details-folded' : 'folded', folded);
+    const btn = document.querySelector(`.fold[data-fold="${key}"]`);
+    if (btn) { btn.setAttribute('aria-expanded', String(!folded)); btn.title = folded ? 'Show this box' : 'Fold this box away'; }
+  }
+  function foldToggle(key) { const f = S.settings.folds || (S.settings.folds = {}); f[key] = !f[key]; setFold(key, f[key]); saveSettings(); }
+  function makeFold(key, head) {
+    const b = h('button', { type: 'button', class: 'fold', 'data-fold': key, 'aria-expanded': 'true', 'aria-label': 'Fold or show this box' }, '');
+    b.onclick = e => { e.stopPropagation(); foldToggle(key); };
+    head.append(b); head.classList.add('fold-head');
+    head.addEventListener('click', e => { if (!e.target.closest('button,input,a') ) foldToggle(key); });
+  }
+  for (const [key, sel] of FOLDS) {
+    const box = document.querySelector(sel); if (!box) continue;
+    let head = box.firstElementChild;
+    if (head.matches('span.label')) { const w = h('div', {}); head.replaceWith(w); w.append(head); head = w; }
+    makeFold(key, head);
+  }
+  { const t = document.querySelector('#insp > .insp-title'); if (t) makeFold('details', t); }
+  function applyFolds() { const f = S.settings.folds || {}; for (const k of ['meters', 'filler', 'phones', 'chat', 'details']) setFold(k, !!f[k]); }
 
   /* ---------- tabs ---------- */
   on('tabShow', 'click', () => setTab('show'));
@@ -3680,7 +3706,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
+    applySettings(); configureWp(); applyTheme(); applyFolds(); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     await recover();
     renderTransport();
@@ -3693,7 +3719,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
