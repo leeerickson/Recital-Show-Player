@@ -46,6 +46,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     let body = ''; req.on('data', c => { body += c; }); req.on('end', () => {
       const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
       if (req.url === '/speedtest') { got.speed = (got.speed || 0) + body.length; return send(200, { ok: true }); }
+      // stand-in GitHub releases for the update check: an older build, a newer one, and the plugin's own release
+      if (req.url === '/releases') { const a = n => ({ name: n, size: 4096, browser_download_url: `${wpUrl}/dl/${n}` }); return send(200, [
+        { tag_name: 'recital-live-v9.9.9-build1', html_url: `${wpUrl}/r/plugin`, assets: [] },
+        { tag_name: 'show-v0.19.0-build7', html_url: `${wpUrl}/r/7`, assets: [a('Recital-Show-Player-Setup-0.19.0.exe'), a('Recital-Show-Player-0.19.0-mac.dmg'), a('Recital-Show-Player-0.19.0.AppImage')] },
+        { tag_name: 'show-v0.17.1-build30', html_url: `${wpUrl}/r/old`, assets: [] }]); }
+      if (req.url.startsWith('/dl/')) { got.dl = (got.dl || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 }); return res.end(Buffer.alloc(4096, 7)); }
       if (req.url.endsWith('/ping')) return send(200, { ok: true, plugin: 'recital-live', version: '0.1.0', server_now: Date.now() });
       const m = /\/shows\/([^/]+)\/(program|status)$/.exec(req.url);
       if (m && req.method === 'POST') {
@@ -61,7 +67,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--user-data-dir=${path.join(tmp, 'profile')}`],
-    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest` }
+    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases` }
   });
   let win = await app.firstWindow();
   const errors = []; const watch = w => w.on('pageerror', e => errors.push(e.message));
@@ -262,6 +268,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.click('#sLcars');
   ok(await win.evaluate(() => !document.documentElement.dataset.theme), 'pressing it again goes back to the standard look');
   await win.click('#dlgSettings button[value=close]');
+  // Updates: a newer build is offered (only when no show is running) and downloads
+  const dlDir = path.join(tmp, 'downloads'); fs.mkdirSync(dlDir, { recursive: true });
+  await app.evaluate(({ app }, p) => app.setPath('downloads', p), dlDir);
+  await sp(() => SP.checkUpdates(true));
+  const up = await sp(() => ({ r: SP.upd.last, msg: document.getElementById('sUpdMsg').textContent, banner: (document.querySelector('.banner[data-id="update"]') || {}).textContent || '' }));
+  ok(up.r && up.r.ok && up.r.available && up.r.version === '0.19.0' && up.r.build === 7 && /0\.19\.0 \(build 7\)/.test(up.banner) && /Download/.test(up.banner), `a newer version is offered in a banner (${up.banner.slice(0, 80)})`);
+  await win.click('.banner[data-id="update"] button:has-text("Download")');
+  for (let i = 0; i < 40 && !fs.existsSync(path.join(dlDir, 'Recital-Show-Player-0.19.0.AppImage')) && !fs.readdirSync(dlDir).some(f => /0\.19\.0/.test(f) && !/\.part$/.test(f)); i++) await sleep(200);
+  const dlFile = fs.readdirSync(dlDir).find(f => /0\.19\.0/.test(f) && !/\.part$/.test(f));
+  ok(dlFile && fs.statSync(path.join(dlDir, dlFile)).size === 4096 && /Install/.test(await win.textContent('.banner[data-id="update"]')), `Download fetches the installer for this computer and offers Install (${dlFile || 'nothing'})`);
+  await sp(() => document.querySelector('.banner[data-id="update"]') && document.querySelector('.banner[data-id="update"]').remove());
+
   // Run sheet: a PDF of the running order with times, cues, props and intermissions
   const rsPath = path.join(tmp, 'Run sheet.pdf');
   await app.evaluate(({ dialog, shell }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }); shell.openPath = async () => ''; }, rsPath);

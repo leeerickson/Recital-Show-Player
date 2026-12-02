@@ -79,7 +79,7 @@
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
-    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, outGraphics: false,
+    stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, updOn: true, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false
@@ -1567,6 +1567,46 @@
     else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); const arr = tracks(), i = arr.findIndex(t => t.id === S.selectedId); const j = clamp(i + (k === 'ArrowUp' ? -1 : 1), 0, arr.length - 1); if (arr[j]) { S.selectedId = arr[j].id; renderLists(); renderInspector(); } }
     else if (k === 'Enter' && sel()) cueNext(S.selectedId);
   }), true);
+
+  /* ---------- updates ----------
+     A newer build on GitHub is offered in a banner, only when no show is running (nothing playing, nothing played
+     yet, or the show is over). Download, then Install; installing is refused while music plays. */
+  const upd = { last: null, file: '', checking: false };
+  const showBusy = () => S.live.state === 'playing' || S.live.state === 'paused' || (S.live.played.size > 0 && S.live.state !== 'ended') || fillerState.playing;
+  async function checkUpdates(byHand) {
+    if (upd.checking) return; upd.checking = true;
+    try {
+      const r = await desk.updateCheck(); upd.last = r;
+      const msg = !r.ok ? r.error : r.available ? `Version ${r.version} (build ${r.build}) is available.` : `You have the newest version${appVersion ? ` (${appVersion})` : ''}.`;
+      $('sUpdMsg').textContent = msg;
+      if (r.ok && r.available && (byHand || !showBusy())) offerUpdate(r);
+      if (byHand && !r.ok) toast(r.error, 6000);
+    } catch (err) { $('sUpdMsg').textContent = String(err.message || err); }
+    finally { upd.checking = false; }
+  }
+  function offerUpdate(r) {
+    const acts = r.canDownload ? [{ label: 'Download', fn: () => downloadUpdate() }] : [];
+    acts.push({ label: 'What\'s new', fn: () => desk.updatePage() });
+    banner('update', `A new version of Recital Show Player is out: ${r.version} (build ${r.build}). You have ${r.current}.`, 'info', acts);
+  }
+  async function downloadUpdate() {
+    banner('update', 'Downloading the new version…', 'info');
+    const r = await desk.updateDownload();
+    if (!r.ok) { banner('update', `The download didn't finish: ${r.error}`, 'warn', [{ label: 'Try again', fn: () => downloadUpdate() }]); return; }
+    upd.file = r.file;
+    banner('update', `The new version is downloaded. ${navigator.platform.startsWith('Mac') ? 'Install opens it: drag the app into Applications.' : 'Install closes Recital Show Player and runs the installer.'} Not during a show.`, 'info', [{ label: 'Install', fn: () => installUpdate() }]);
+  }
+  async function installUpdate() {
+    if (showBusy()) { toast('Install it after the show: the show is running.', 5000); return; }
+    if (S.dirty) await save().catch(() => {});
+    const r = await desk.updateInstall();
+    if (!r.ok) toast(`Couldn't install: ${r.error}`, 6000);
+  }
+  desk.onUpdateProgress(p => { const b = document.querySelector('.banner[data-id="update"] span'); if (b && p) b.textContent = `Downloading the new version… ${Math.round(p * 100)}%`; });
+  on('sUpdCheck', 'click', () => checkUpdates(true));
+  on('sUpdOn', 'change', () => { S.settings.updOn = $('sUpdOn').checked; saveSettings(); });
+  setTimeout(safe(() => { if (S.settings.updOn !== false && !showBusy()) checkUpdates(false); }), 20000);
+  setInterval(safe(() => { if (S.settings.updOn !== false && !showBusy()) checkUpdates(false); }), 6 * 3600 * 1000);
 
   /* ---------- run sheet ----------
      The running order on paper, for crew clipboards and the booth: each number with when it starts (from the top of
@@ -3770,7 +3810,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); applyFolds();
+    applySettings(); configureWp(); applyTheme(); applyFolds(); $('sUpdOn').checked = S.settings.updOn !== false;
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     await recover();
@@ -3784,7 +3824,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

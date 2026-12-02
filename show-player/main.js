@@ -502,6 +502,71 @@ ipcMain.handle('system:info', async () => {
     powerBlocked: blockerId !== null && powerSaveBlocker.isStarted(blockerId), onBattery: (() => { try { return require('electron').powerMonitor.isOnBatteryPower(); } catch (_) { return null; } })() };
 });
 ipcMain.handle('log:folder', () => shell.openPath(path.join(userDir, 'logs')));
+/* ---------- updates ----------
+   Looks at the GitHub releases for a newer build (show-v<version>-build<n>), downloads the installer for this
+   computer when asked, and opens it when asked. The page only offers this when no show is running. */
+const UPD = (() => { try { return require('./package.json').updates || {}; } catch (_) { return {}; } })();
+const verNum = v => String(v || '').split('.').map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+const update = { found: null, file: '', downloading: false };
+ipcMain.handle('update:check', async () => {
+  if (!UPD.github) return { ok: false, error: 'No update address is set.' };
+  versionText(); // reads build-info.json
+  const mine = { v: verNum(app.getVersion()), b: +(buildInfo.build || 0) };
+  try {
+    const res = await net.fetch(process.env.SHOW_PLAYER_UPDATE_URL /* the test's stand-in */ || `https://api.github.com/repos/${UPD.github}/releases?per_page=20`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Recital-Show-Player' } });
+    if (res.status === 404 || res.status === 401 || res.status === 403) return { ok: false, error: res.status === 403 ? 'GitHub is limiting checks right now; it tries again later.' : 'The releases page is private, so this computer can\'t see new versions.' };
+    if (!res.ok) return { ok: false, error: `GitHub answered ${res.status}.` };
+    const list = await res.json();
+    const pick = process.platform === 'darwin' ? /\.dmg$/i : process.platform === 'win32' ? /Setup.*\.exe$/i : /\.AppImage$/i;
+    let best = null;
+    for (const r of Array.isArray(list) ? list : []) {
+      const m = new RegExp(`^${(UPD.tagPrefix || 'show-v').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\d.]+)-build(\\d+)$`).exec(r.tag_name || '');
+      if (!m || r.draft) continue;
+      const cand = { v: verNum(m[1]), b: +m[2], version: m[1], build: +m[2], page: r.html_url, asset: pick && (r.assets || []).find(a => pick.test(a.name)) };
+      if (!best || cand.v > best.v || (cand.v === best.v && cand.b > best.b)) best = cand;
+    }
+    if (!best) return { ok: true, available: false };
+    const newer = best.v > mine.v || (best.v === mine.v && mine.b && best.b > mine.b);
+    update.found = newer ? best : null;
+    return { ok: true, available: newer, version: best.version, build: best.build, page: best.page, canDownload: !!(newer && best.asset), current: versionText() };
+  } catch (err) { return { ok: false, error: `Couldn't reach GitHub (${friendly(err)}).` }; }
+});
+ipcMain.handle('update:download', async () => {
+  const f = update.found; if (!f || !f.asset) return { ok: false, error: 'There is nothing to download.' };
+  if (update.downloading) return { ok: false, error: 'Already downloading.' };
+  update.downloading = true;
+  const file = path.join(app.getPath('downloads'), f.asset.name.replace(/[\\/:*?"<>|]+/g, '_'));
+  try {
+    const res = await net.fetch(f.asset.browser_download_url, { headers: { 'User-Agent': 'Recital-Show-Player' } });
+    if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
+    const total = +res.headers.get('content-length') || f.asset.size || 0;
+    const tmp = file + '.part', out = fs.createWriteStream(tmp);
+    let got = 0, last = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      got += value.length; if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+      if (Date.now() - last > 300 && win && !win.isDestroyed()) { last = Date.now(); win.webContents.send('update:progress', total ? got / total : 0); }
+    }
+    await new Promise((r, j) => { out.on('error', j); out.end(r); });
+    if (total && got !== total) throw new Error('the download was cut short');
+    await fs.promises.rename(tmp, file);
+    update.file = file; log('update downloaded', file);
+    return { ok: true, file };
+  } catch (err) { log('update download failed', friendly(err)); return { ok: false, error: friendly(err) }; }
+  finally { update.downloading = false; }
+});
+ipcMain.handle('update:install', async () => {
+  if (!update.file) return { ok: false, error: 'Download it first.' };
+  if (isPlaying) return { ok: false, error: 'Not while music is playing.' };
+  log('update install', update.file);
+  const err = await shell.openPath(update.file);
+  if (err) return { ok: false, error: err };
+  if (process.platform === 'win32') setTimeout(() => { app.forceQuit = true; app.quit(); }, 1500); // the installer replaces the app
+  return { ok: true };
+});
+ipcMain.handle('update:page', () => update.found && shell.openExternal(update.found.page));
+
 // Run sheet: the page builds the sheet as HTML; it's printed to a PDF here (in a hidden window with scripts off),
 // saved where the user chooses and opened.
 ipcMain.handle('runsheet:pdf', async (_e, html, name) => {

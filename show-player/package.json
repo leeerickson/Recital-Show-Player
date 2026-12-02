@@ -6,6 +6,7 @@
   "main": "main.js",
   "author": "Choreography Workbook",
   "license": "GPL-3.0-only",
+  "updates": { "github": "leeerickson/Recital-Show-Player", "tagPrefix": "show-v" },
   "private": true,
   "scripts": {
     "start": "electron .",
