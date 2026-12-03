@@ -2447,6 +2447,7 @@
     setPane = k;
     document.querySelectorAll('.set-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === k)));
     document.querySelectorAll('.set-pane').forEach(p => { p.hidden = p.dataset.pane !== k; });
+    if (k === 'fixer') fxLoop(); // the live picture and readouts run only while this pane is showing
   }
   on(document.querySelector('.set-nav'), 'click', e => { const b = e.target.closest('.set-tab'); if (b) showPane(b.dataset.pane); });
   function openSettings(pane) {
@@ -3692,7 +3693,7 @@
     if (ln) ln.textContent = ls.inLufs > -60 ? `now ${ls.lufs.toFixed(1)} LUFS${on && S.settings.fx.level > 0 ? ` (${ls.rider >= 0 ? '+' : ''}${ls.rider.toFixed(1)} dB)` : ''}` : 'now silent';
     verbDraw();
     document.querySelectorAll('#afx .afx-gr').forEach((g, i) => {
-      const v = on && bands[i] ? bands[i].gr : 0; g.querySelector('i').style.width = `${clamp(-v / 12, 0, 1) * 100}%`; g.querySelector('span').textContent = `${v.toFixed(1)} dB`;
+      const v = on && bands[i] ? bands[i].gr : 0; g.querySelector('i').style.width = `${clamp(-v / 12, 0, 1) * 100}%`; g.querySelector('span').textContent = `${v > -0.05 ? '0.0' : v.toFixed(1)} dB`;
     });
   }
 

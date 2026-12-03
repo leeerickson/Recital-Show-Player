@@ -35,14 +35,14 @@ class LiveTools extends AudioWorkletProcessor {
     super();
     this.p = { clean: 0, gateThr: -50, gateRel: 150, smooth: 0, deFreq: 6500, level: 0, target: -16, speed: 3 };
     this.gEnv = 0; this.gGain = 1; this.gOpen = false;
-    this.sBp = new Biquad().set('bp', 6500, 1.4); this.sHp = new Biquad().set('hp', 4500, 0.707);
+    this.sBp = new Biquad().set('bp', 6500, 1.4); this.shelf = new Biquad().set('hs', 5200, 0.707, 0); this.shelfDb = 0;
     this.sEnv = 0; this.fEnv = 0; this.sGain = 1;
     this.kHs = new Biquad().set('hs', 1681, 0.707, 4); this.kHp = new Biquad().set('hp', 38, 0.5);
     this.ms = 0; this.rider = 0; this.loud = -70;
     this.n = 0; this.gGrMax = 0; this.sGrMax = 0;
     this.port.onmessage = e => {
       Object.assign(this.p, e.data);
-      this.sBp.set('bp', this.p.deFreq, 1.4); this.sHp.set('hp', this.p.deFreq * 0.7, 0.707);
+      this.sBp.set('bp', this.p.deFreq, 1.4); this.shelfDb = 99; // recomputed next block
     };
   }
   process(inputs, outputs) {
@@ -60,6 +60,9 @@ class LiveTools extends AudioWorkletProcessor {
     const tauMs = Math.exp(-N / (sampleRate * 3)), rideK = 1 - Math.exp(-N / (sampleRate * Math.max(0.5, p.speed)));
     let msAcc = 0;
     const r0 = this.rider;
+    // the highs are turned down with a high shelf just below the S frequency, set once per block (about 3 ms)
+    const shDb = sMax > 0 ? Math.round(db(this.sGain) * 4) / 4 : 0;
+    if (shDb !== this.shelfDb) { this.shelfDb = shDb; this.shelf.set('hs', p.deFreq * 0.8, 0.707, shDb); }
     let gEnv = this.gEnv, gGain = this.gGain, gOpen = this.gOpen, sEnv = this.sEnv, fEnv = this.fEnv, sGain = this.sGain;
     for (let i = 0; i < N; i++) {
       const l = L[i], r = R[i], m = (l + r) * 0.5, pk = Math.max(Math.abs(l), Math.abs(r));
@@ -82,8 +85,7 @@ class LiveTools extends AudioWorkletProcessor {
         // how far the S band stands out: it normally sits well below the whole; over the line, turn the highs down
         const excess = db(sEnv) - (db(fEnv) - 6), want = sEnv > 0.003 && excess > 0 ? lin(-Math.min(sMax, excess * 1.5)) : 1;
         sGain = want < sGain ? 0.7 * sGain + 0.3 * want : 0.999 * sGain + 0.001 * want;
-        const hl = this.sHp.run(l, 0), hr = this.sHp.run(r, 1);
-        yl = l - hl * (1 - sGain); yr = r - hr * (1 - sGain);
+        yl = this.shelf.run(l, 0); yr = this.shelf.run(r, 1);
       } else sGain = 1;
       const rg = lin(r0 + (this.rider - r0) * (i / N));
       oL[i] = yl * g * rg; if (oR !== oL) oR[i] = yr * g * rg;

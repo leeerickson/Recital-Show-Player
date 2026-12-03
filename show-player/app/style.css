@@ -809,3 +809,10 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .afx-verb.off .afx-knob{opacity:.55}
 .afx-room p{font-size:13px; margin:8px 0 10px; color:var(--ax-ink)}
 .afx-room .btn{color:var(--ax-ink); background:#d3d7cf; border-color:#c3c7bf}
+.afx-bands,.afx-row,.afx-row.three,.afx-row.four,.afx-more{grid-template-columns:repeat(var(--cols,4),minmax(0,1fr))}
+.afx-row.three{--cols:3}
+.afx-more{--cols:6}
+.afx-top{grid-template-columns:190px minmax(0,1fr) 190px}
+.set-pane[data-pane="fixer"]{overflow-x:hidden}
+.afx-sub{flex-wrap:wrap; justify-content:center}
+.afx-lufs{flex-basis:100%; text-align:center}

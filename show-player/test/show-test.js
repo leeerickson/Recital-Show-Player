@@ -473,13 +473,52 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);
   const mig = await sp(() => [SP.fxMigrate({ mbOn: true, mbAmount: 1, spatialOn: true, width: 1.5, bassCentre: false }), SP.fxMigrate({ mbOn: false, spatialOn: false }), SP.fxMigrate({ fx: { on: true, air: 0.4, bands: [{ thr: -30 }] } })]);
   ok(mig[0].on && mig[0].glue === 0.5 && mig[0].width === 1.5 && mig[0].bassCentre === false && !mig[1].on && mig[1].width === 1, 'old multiband and spatial settings carry over to the Audio Fixer');
+  ok(mig[2].clean === 0 && mig[2].hum === 60 && mig[2].lufs === -16, 'Fixer settings saved by the last version get the new live tools, off');
   ok(mig[2].air === 0.4 && mig[2].bands[0].thr === -30 && mig[2].bands[0].ratio === 2.5 && mig[2].bands.length === 4 && mig[2].xover.length === 3, 'saved Fixer settings fill in anything missing');
+
+  ok(await sp(() => SP.E.liveReady), 'the live tools (gate, de-esser, level rider) loaded');
+  const live = await sp(async () => {
+    const E = SP.E, ctx = E.ctx, n = ctx.sampleRate * 8;
+    const make = (hz, amp) => { const b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = amp * Math.sin(2 * Math.PI * hz * i / ctx.sampleRate); return b; };
+    const base = SP.fxClone(E.FX_DEFAULT); base.bands.forEach(b => { b.width = 1; });
+    const fxs = o => ({ fx: { ...base, on: true, glue: 0, ...o } });
+    const measure = async (buf, settings, ms = 700) => {
+      Object.assign(SP.S.settings, settings); SP.applySettings();
+      await new Promise(r => setTimeout(r, 300));
+      E.playHot('probe', buf, -6, null, false);
+      await new Promise(r => setTimeout(r, ms));
+      const m = E.meters(), res = { L: m.rmsL, lufs: E.liveStats.lufs, verb: E.verbLevel() }; E.stopHot('probe', 0.01);
+      await new Promise(r => setTimeout(r, 200));
+      return res;
+    };
+    const vb = o => ({ fx: { ...base, on: false }, verb: { ...E.VERB_DEFAULT, on: true, mix: 0.5, ...o } });
+    const out = {
+      hum0: await measure(make(120, 0.2), fxs({ clean: 0 })), hum1: await measure(make(120, 0.2), fxs({ clean: 1, hum: 60 })),
+      humOff: await measure(make(120, 0.2), fxs({ clean: 1, hum: 0 })),
+      q0: await measure(make(1000, 0.002), fxs({ clean: 0 }), 900), q1: await measure(make(1000, 0.002), fxs({ clean: 1 }), 900),
+      s0: await measure(make(7000, 0.3), fxs({ smooth: 0 })), s1: await measure(make(7000, 0.3), fxs({ smooth: 1 })),
+      k0: await measure(make(1000, 0.3), fxs({ smooth: 0 })), k1: await measure(make(1000, 0.3), fxs({ smooth: 1 })),
+      lv0: await measure(make(1000, 0.1), fxs({ level: 0 }), 8000), lv1: await measure(make(1000, 0.1), fxs({ level: 1, lufs: -16, levelSpeed: 0.5 }), 6000),
+      vOff: await measure(make(1000, 0.2), { fx: { ...base, on: false }, verb: { ...E.VERB_DEFAULT, on: false } }),
+      vOn: await measure(make(1000, 0.2), vb({}), 1200), vLow: await measure(make(80, 0.2), vb({}), 1200)
+    };
+    out.verbReady = E.verbReady;
+    SP.S.settings.fx = SP.fxClone(E.FX_DEFAULT); SP.S.settings.verb = { ...E.VERB_DEFAULT }; SP.applySettings();
+    return out;
+  });
+  console.log('INFO live tools: ' + Object.entries(live).map(([k, v]) => typeof v === 'object' ? `${k} ${db(v.L)} (${db(v.lufs)} LUFS, verb ${db(v.verb)})` : `${k} ${v}`).join(' | '));
+  ok(live.hum0.L - live.hum1.L > 12 && Math.abs(live.hum0.L - live.humOff.L) < 3, `Clean takes out mains hum: 120 Hz down ${db(live.hum0.L - live.hum1.L)} dB with Hum at 60 Hz`);
+  ok(live.q0.L - live.q1.L > 10, `Clean's gate lowers quiet room noise (${db(live.q0.L - live.q1.L)} dB)`);
+  ok(live.s0.L - live.s1.L > 4 && Math.abs(live.k0.L - live.k1.L) < 0.5, `Smooth softens S sounds (7 kHz down ${db(live.s0.L - live.s1.L)} dB) and leaves the rest alone (1 kHz ${db(live.k1.L - live.k0.L)} dB)`);
+  ok(Math.abs(live.lv1.lufs + 16) < 1.5 && live.lv1.L - live.lv0.L > 3, `Level rides the volume to the target (${db(live.lv1.lufs)} LUFS for a -16 target, from ${db(live.lv0.lufs)})`);
+  ok(live.verbReady && live.vOn.verb > -50 && live.vOff.verb < -100, `Mid Verb adds reverb when on (${db(live.vOn.verb)} dB) and none when off`);
+  ok(live.vOn.verb - live.vLow.verb > 15, `Mid Verb stays out of the lows (80 Hz reverb ${db(live.vOn.verb - live.vLow.verb)} dB under 1 kHz)`);
 
   await win.click('#bSettings');
   await win.click('.set-tab[data-pane=fixer]');
   ok(await win.isVisible('#afx') && (await win.textContent('.afx-title')).includes('StreamingIdiot'), 'Settings has the Audio Fixer panel');
   const kn = await win.$$eval('#afxSimple .afx-k', els => els.map(e => e.dataset.k));
-  ok(kn.join() === 'weight,air,glue,tone,width,volume', `the simple view has Weight, Air, Glue, Tone, Width and Volume (${kn})`);
+  ok(kn.join() === 'weight,air,glue,tone,width,volume,clean,smooth,level', `the simple view has Weight, Air, Glue, Tone, Width, Volume and the live tools Clean, Smooth and Level (${kn})`);
   ok(!(await win.$('#sSpatial')) && !(await win.$('#sMb')), 'the old spatial enhancer and multiband compressor are gone');
   await win.focus('.afx-k[data-k=weight] .afx-knob'); await win.keyboard.press('ArrowUp'); await win.keyboard.press('ArrowUp');
   ok(await sp(() => Math.abs(SP.S.settings.fx.weight - 0.02) < 1e-6), 'arrow keys turn a knob');
@@ -497,10 +536,33 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => SP.S.settings.fx.on === true), 'the On switch turns the Fixer on');
   await sleep(400);
   ok(await sp(() => document.getElementById('fxVis').width > 0 && /Output silent|^$/.test(document.getElementById('fxSilent').textContent)), 'the band picture draws (and says when nothing is playing)');
+  await win.selectOption('#fxLufs', '-23');
+  ok(await sp(() => SP.S.settings.fx.lufs === -23), 'the Level target can be set (-14, -16, -18 or -23 LUFS)');
+  ok(/LUFS|silent/.test(await win.textContent('#fxLufsNow')), 'Level shows the loudness right now');
+  ok((await win.$$('#averbKnobs .afx-knob')).length === 4 && await win.isVisible('#vbBand'), 'Mid Verb is on the page with Mix, Length, Pre-delay, Width and the band window');
+  await win.click('#vbOn');
+  ok(await sp(() => SP.S.settings.verb.on === true), 'Mid Verb has its own On switch');
+  await win.focus('#vbBand'); await win.keyboard.press('Home'); await win.keyboard.press('ArrowRight');
+  ok(await sp(() => SP.S.settings.verb.lo === 318), 'the arrow keys move a band handle a semitone (300 to 318 Hz)');
+  await win.keyboard.press('End'); await win.keyboard.press('Shift+ArrowLeft');
+  ok(await sp(() => SP.S.settings.verb.hi === 2500), 'Shift moves it an octave (5 kHz to 2.5 kHz)');
+  const bb = await win.$eval('#vbBand', e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; });
+  const hx = bb.x + 12 + (bb.w - 24) * Math.log(318 / 20) / Math.log(1000);
+  await win.mouse.move(hx, bb.y); await win.mouse.down(); await win.mouse.move(hx - 40, bb.y, { steps: 4 }); await win.mouse.up();
+  ok(await sp(() => SP.S.settings.verb.lo < 300), 'dragging the low handle moves it');
+  await win.dblclick('#vbBand', { position: { x: hx - 40 - bb.x, y: 20 } });
+  ok(await sp(() => SP.S.settings.verb.lo === 300), 'double-click puts a handle back');
+  ok(await win.isVisible('#afxRoomCal'), 'a Room EQ card points to the built-in room calibration');
+  await sp(() => { SP.S.settings.verb = { ...SP.E.VERB_DEFAULT }; SP.applySettings(); SP.verbRender(); });
   await win.click('.afx-seg button[data-view=detailed]');
   ok(await win.isVisible('#afxDetail') && !(await win.isVisible('#afxSimple')), 'Detailed shows every band');
   ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 6, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources and ceiling');
   ok((await win.textContent('#afxBands')).includes('120 to 1.0k Hz'), 'each band shows its range');
+  ok((await win.$$('#afxLiveMore .afx-knob')).length === 5 && await win.isVisible('#fxHum'), 'Detailed has the live tools: low cut, hum, gate opens and closes, S sounds and level speed');
+  await win.selectOption('#fxHum', '50');
+  ok(await sp(() => SP.S.settings.fx.hum === 50), 'Hum can be set to 50 Hz (or 60, or off)');
+  await sleep(300);
+  ok(await sp(() => /dB/.test(document.querySelector('#afx .afx-gr span').textContent)), 'the band meters keep updating in the Detailed view');
   await sp(() => { window._fxc = window.confirm; window.confirm = () => true; });
   await win.click('#fxReset');
   await waitFor(() => SP.S.settings.fx.glue === 0.5, null, 3000);
