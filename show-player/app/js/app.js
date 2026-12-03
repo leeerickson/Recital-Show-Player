@@ -3043,7 +3043,8 @@
   const CURVE_F = Array.from({ length: 240 }, (_, i) => 20 * Math.pow(1000, i / 239));
   function drawCurves(c, series) {
     if (!c) return;
-    const g = c.getContext('2d'), W = c.width, H = c.height, col = n => themeCss.getPropertyValue(n).trim() || '#888';
+    const light = c.closest('.afx'), LIGHT = { '--muted': '#7a808c', '--line': '#bfc3bb', '--accent': '#1e2230', '--warn': '#d99a1e', '--ok': '#1fae9a', '--amber': '#e0a526' };
+    const g = c.getContext('2d'), W = c.width, H = c.height, col = n => light ? LIGHT[n] || '#555' : themeCss.getPropertyValue(n).trim() || '#888';
     const X = f => (Math.log10(f / 20) / 3) * (W - 40) + 30, Y = db => H / 2 - clamp(db, -15, 15) / 15 * (H / 2 - 12);
     g.clearRect(0, 0, W, H);
     g.font = '11px ui-monospace, monospace'; g.fillStyle = col('--muted'); g.strokeStyle = col('--line'); g.lineWidth = 1;
@@ -3652,7 +3653,42 @@
     S.settings.fx.on = true; const cb = $('fxOn'); if (cb) cb.checked = true; const box = $('afx'); if (box) box.classList.remove('off');
     toast('Audio Fixer turned on, so you can hear the change. Untick On to turn it off.', 5000);
   }
-  const fxSet = (k, v) => { fxWake(k); S.settings.fx[k] = v; applySettings(); saveSettings(); };
+  const fxSet = (k, v) => { fxWake(k); S.settings.fx[k] = v; applySettings(); saveSettings(); if (FX_PRESET_KEYS.includes(k)) fxPresetSync(); };
+  // Suggested presets: starting points for the simple-view knobs. The detailed band settings, crossovers,
+  // volume and ceiling are left as they are (Glue, Tone and Width scale the bands).
+  const FX_PRESET_KEYS = ['weight', 'air', 'depth', 'glue', 'tone', 'width', 'clean', 'smooth', 'level'];
+  const FX_PRESETS = [
+    { id: 'recital', name: 'Dance recital (all-round)', desc: 'A bit of everything: fuller bass, a touch of air, even levels', v: [0.2, 0.25, 0.25, 0.5, 0, 1.1, 0.3, 0.2, 0.4] },
+    { id: 'gentle', name: 'Gentle polish', desc: 'Light touch for music that already sounds good', v: [0.1, 0.15, 0.1, 0.3, 0, 1.05, 0.15, 0.1, 0.2] },
+    { id: 'small', name: 'Small speakers / portable PA', desc: 'Depth makes the bass heard on speakers that can\'t go low; no sub octave', v: [0, 0.2, 0.6, 0.55, 0.1, 1, 0.3, 0.25, 0.4] },
+    { id: 'subs', name: 'Big PA with subwoofers', desc: 'Weight\'s sub octave for speakers that reach 40 Hz', v: [0.35, 0.25, 0.1, 0.5, 0, 1.15, 0.3, 0.2, 0.4] },
+    { id: 'gym', name: 'Gym or echoey hall', desc: 'Less boom and sizzle to bounce around, narrower, cleaner', v: [0.1, 0.1, 0.25, 0.45, -0.15, 0.85, 0.5, 0.4, 0.4] },
+    { id: 'outdoor', name: 'Outdoor stage', desc: 'Bass and clarity that carry in the open air', v: [0.15, 0.3, 0.45, 0.6, 0.1, 0.9, 0.4, 0.3, 0.5] },
+    { id: 'hiphop', name: 'Hip hop / jazz funk', desc: 'Punchy, heavy bass and tight levels', v: [0.45, 0.3, 0.35, 0.65, 0, 1.1, 0.2, 0.2, 0.5] },
+    { id: 'ballet', name: 'Ballet / lyrical', desc: 'Natural and open: little compression, wide', v: [0.1, 0.2, 0.1, 0.25, 0, 1.2, 0.2, 0.15, 0.3] },
+    { id: 'tap', name: 'Tap / acro', desc: 'Keeps the taps crisp: light compression, more air', v: [0.1, 0.35, 0.15, 0.3, 0.1, 1, 0.2, 0.1, 0.3] },
+    { id: 'old', name: 'Old or dull recordings', desc: 'Brings back the top and bottom of tired tracks', v: [0.25, 0.45, 0.3, 0.6, 0.25, 1.1, 0.45, 0.3, 0.6] },
+    { id: 'speech', name: 'Announcements & speech', desc: 'Clear voice: no bass extras, narrow, cleaned up', v: [0, 0.1, 0, 0.55, 0.05, 0.6, 0.6, 0.45, 0.6] },
+    { id: 'none', name: 'No enhancement (defaults)', desc: 'The Fixer\'s defaults: no Weight, Air or Depth', v: null }
+  ];
+  const fxPresetVals = p => p.v ? Object.fromEntries(FX_PRESET_KEYS.map((k, i) => [k, p.v[i]])) : Object.fromEntries(FX_PRESET_KEYS.map(k => [k, E.FX_DEFAULT[k]]));
+  const fxPresetNow = () => FX_PRESETS.find(p => { const v = fxPresetVals(p); return FX_PRESET_KEYS.every(k => Math.abs((+S.settings.fx[k] || 0) - v[k]) < 0.006); });
+  function fxPresetSync() {
+    const sel = $('fxPreset'); if (!sel) return;
+    const p = fxPresetNow();
+    if (!sel.options.length || sel.dataset.n !== String(FX_PRESETS.length)) {
+      sel.replaceChildren(h('option', { value: '' }, 'Custom'), ...FX_PRESETS.map(q => h('option', { value: q.id, title: q.desc }, q.name)));
+      sel.dataset.n = String(FX_PRESETS.length);
+    }
+    sel.value = p ? p.id : ''; sel.options[0].textContent = p ? 'Custom' : 'Custom (your settings)';
+    sel.title = p ? p.desc : 'Your own settings. Pick a preset as a starting point.';
+  }
+  function fxPresetApply(id) {
+    const p = FX_PRESETS.find(q => q.id === id); if (!p) return;
+    Object.assign(S.settings.fx, fxPresetVals(p)); if (p.v) S.settings.fx.on = true;
+    applySettings(); saveSettings(); fxRender();
+    toast(`Audio Fixer preset: ${p.name}. ${p.desc}. Adjust the knobs to taste.`, 5000);
+  }
   const fxBandSet = (i, k, v) => { fxWake(k); S.settings.fx.bands[i][k] = v; applySettings(); saveSettings(); };
   const fxPct = v => `${Math.round(v * 100)}%`;
   const fxHz = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`;
@@ -3715,6 +3751,7 @@
     const f = S.settings.fx; fx.knobs = {};
     const K = (key, o) => (fx.knobs[key] = fxKnob({ key, ...o }));
     $('fxOn').checked = !!f.on; box.classList.toggle('off', !f.on);
+    fxPresetSync(); $('fxPreset').onchange = safe(() => { if ($('fxPreset').value) fxPresetApply($('fxPreset').value); else fxPresetSync(); });
     $('fxOn').onchange = safe(() => { fxSet('on', $('fxOn').checked); box.classList.toggle('off', !f.on); });
     // simple view
     const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
@@ -4549,7 +4586,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, fx, verbRender, rcShowSeats, GEQ_TARGETS, targetCurve, geqSetTarget, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, fx, verbRender, rcShowSeats, GEQ_TARGETS, FX_PRESETS, targetCurve, geqSetTarget, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

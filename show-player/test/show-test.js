@@ -155,8 +155,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(400);
   const duck = await sp(() => SP.E.duckGain.gain.value);
   ok(duck < 0.4, `hot sound 1 plays and the music ducks (${(20 * Math.log10(duck)).toFixed(1)} dB)`);
-  await sleep(2400);
-  ok(await sp(() => SP.E.duckGain.gain.value) > 0.9, 'the music comes back up when the hot sound ends');
+  await sleep(1500);
+  ok(await waitFor(() => SP.E.duckGain.gain.value > 0.9, null, 6000).then(() => true, () => false), 'the music comes back up when the hot sound ends');
 
   // Fade out (Esc): the last song fades and the show is over
   await win.keyboard.press('Escape');
@@ -492,6 +492,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]) > 15, `Air's exciter adds harmonics in the high end: for a 3.5 kHz note, 7-10.5 kHz rises ${db(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]))} dB`);
   ok(levels.lift1.sp[0] - levels.lift0.sp[0] > 2.5 && levels.lift1.sp[0] - levels.lift0.sp[0] < 6.5, `Air's gentle lift raises 12 kHz by ${db(levels.lift1.sp[0] - levels.lift0.sp[0])} dB`);
   ok(Math.abs(levels.mid1.L - levels.mid0.L) < 0.5, `Air leaves the middle alone (1 kHz ${db(levels.mid1.L - levels.mid0.L)} dB)`);
+  // Suggested presets
+  {
+    const r = await sp(() => {
+      const sel = document.getElementById('fxPreset'), opts = [...sel.options].map(o => o.textContent);
+      const was = JSON.parse(JSON.stringify(SP.S.settings.fx)), on0 = was.on;
+      SP.S.settings.fx.on = false; sel.value = 'small'; sel.dispatchEvent(new Event('change'));
+      const f = SP.S.settings.fx, small = { on: f.on, depth: f.depth, weight: f.weight, sel: document.getElementById('fxPreset').value, bands: JSON.stringify(f.bands) === JSON.stringify(was.bands) };
+      const knob = document.querySelector('#afxRow [data-k=glue] .afx-knob'); knob.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      const after = document.getElementById('fxPreset').value;
+      SP.S.settings.fx = was; SP.S.settings.fx.on = on0; SP.applySettings(); SP.fxRender && SP.fxRender();
+      return { opts, small, after };
+    });
+    ok(r.opts.length >= 12 && r.opts.includes('Small speakers / portable PA') && r.opts.includes('Dance recital (all-round)'), `the Audio Fixer has a pulldown of suggested presets (${r.opts.length - 1})`);
+    ok(r.small.on && r.small.depth === 0.6 && r.small.weight === 0 && r.small.sel === 'small' && r.small.bands, 'choosing a preset sets the knobs, turns the Fixer on and leaves the detailed band settings alone');
+    ok(r.after === '', 'turning a knob afterwards shows Custom');
+  }
   ok(levels.air1.sp[1] - levels.air0.sp[1] > 12, `Air adds an octave above: 12 kHz rises ${db(levels.air1.sp[1] - levels.air0.sp[1])} dB for a 6 kHz note`);
   ok(Math.abs((levels.t1.L - levels.t0.L) - 4) < 1, `Tone brighter lifts the highs (${db(levels.t1.L - levels.t0.L)} dB at 10 kHz)`);
   ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);

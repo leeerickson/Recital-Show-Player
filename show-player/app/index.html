@@ -302,19 +302,29 @@
         <label class="chk"><input type="checkbox" id="sHpf"> Cut rumble below 60 Hz</label>
         <div class="eq" id="sEq"></div>
       </fieldset>
-      <fieldset class="span2" id="geqBox"><legend>32-band EQ (room)</legend>
+      <div class="afx afx-geq span2" id="geqBox">
+        <div class="afx-head">
+          <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
+          <span class="grow"></span>
+          <label class="afx-preset geq-tgt">Target<select id="sGeqTarget" title="The sound room calibration aims for. Changing it re-works the EQ from the last measurement, with no new test."></select></label>
+          <label class="afx-on" title="Off sends the sound straight through, untouched"><input type="checkbox" id="sGeqOn"> On</label>
+        </div>
         <div class="inline geq-rooms"><label>Saved rooms<select id="sRoomSel" title="Rooms you have set up before: the 32-band EQ, its target, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
-        <div class="inline geq-head"><label class="chk"><input type="checkbox" id="sGeqOn"> On</label><label class="geq-tgt">Target<select id="sGeqTarget" title="The sound room calibration aims for. Changing it re-works the EQ from the last measurement, with no new test."></select></label><span class="geq-mark" id="gqMark"></span><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button><button class="btn small" type="button" id="sGeqCal">Room calibration…</button></div>
-        <canvas id="sGeqCurve" class="geq-curve" width="960" height="130" aria-label="The 32-band EQ's curve"></canvas>
+        <div class="geq-win">
+          <div class="afx-cap"><span>The EQ's curve, 20 Hz to 20 kHz. Dashed: the room before, and the target.</span><span class="geq-mark" id="gqMark"></span></div>
+          <canvas id="sGeqCurve" class="geq-curve" width="960" height="150" aria-label="The 32-band EQ's curve"></canvas>
+        </div>
         <div class="geq" id="sGeq"></div>
-        <p class="muted">Evens out the speakers and the room, 20 Hz to 20 kHz. Set it automatically with <b>Room calibration</b> in Test &amp; calibrate (a microphone listens to pink noise). The 5-band EQ above is for taste, on top of this.</p>
-      </fieldset>
+        <div class="afx-foot"><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button><button class="btn small" type="button" id="sGeqCal">Room calibration…</button></div>
+        <p class="afx-note">Evens out the speakers and the room, 20 Hz to 20 kHz. Set it automatically with <b>Room calibration</b> (a microphone listens to pink noise), or drag the bands by hand. The 5-band EQ above is for taste, on top of this.</p>
+      </div>
       </section>
       <section class="set-pane" data-pane="fixer" role="tabpanel" hidden>
       <div class="afx" id="afx">
         <div class="afx-head">
           <div class="afx-title"><b>Audio Fixer</b><span class="afx-by">By StreamingIdiot.com</span></div>
           <span class="grow"></span>
+          <label class="afx-preset" title="Suggested starting points. Pick one, then adjust to taste.">Preset<select id="fxPreset"></select></label>
           <label class="afx-on" title="Off sends the sound straight through, untouched"><input type="checkbox" id="fxOn"> On</label>
           <div class="afx-seg" role="group" aria-label="View"><button type="button" data-view="simple">Simple</button><button type="button" data-view="detailed">Detailed</button></div>
         </div>
