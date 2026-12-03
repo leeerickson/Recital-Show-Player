@@ -1102,7 +1102,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // 32-band EQ and room calibration, in a pretend room (+8 dB boom at 100 Hz, -6 dB dip at 2.5 kHz) heard by a pretend mic
   await sp(() => { SP.stopNow(false); SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }]); });
   await sp(() => SP.openSettings('tone')); await sleep(300);
-  ok((await win.$$('#sGeq input[type=range]')).length === 32 && !(await win.isChecked('#sGeqOn')), 'Settings → Tone & width has a 32-band EQ (off until used)');
+  ok((await win.$$('#sGeq input[type=range]')).length === 32 && !(await win.isChecked('#sGeqOn')), 'Settings → EQ has a 32-band EQ (off until used)');
   await win.keyboard.press('Escape');
   await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]');
   await sp(() => document.getElementById('rcGo').click());
@@ -1119,12 +1119,68 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.keyboard.press('Escape');
   await sp(() => SP.openSettings('tone')); await sleep(300);
   ok(rcr.flat && /^FLAT ✓ Room-calibrated .* within ±[\d.]+ dB$/.test(await win.textContent('#gqMark')), `the EQ is marked flat in Settings (${await win.textContent('#gqMark')})`);
+  // Targets: re-work the EQ from the measurement, with no new test
+  const tOpts = await win.$$eval('#sGeqTarget option', os => os.map(o => o.textContent));
+  ok(['Flat', 'Warm', 'Bright', 'Natural room', 'Speech & vocals', 'Big bass'].every(t => tOpts.includes(t)), `the EQ has targets (${tOpts.join(', ')})`);
+  const r100 = () => sp(() => SP.E.geqResponse([100, 8000], SP.S.settings.geq));
+  const flatR = await r100();
+  await win.selectOption('#sGeqTarget', 'warm'); await sleep(200);
+  const warmR = await r100();
+  ok(warmR[0] - flatR[0] > 1.5 && warmR[1] - flatR[1] < -0.8 && /^WARM ✓ Room-calibrated .* of the target$/.test(await win.textContent('#gqMark')), `choosing Warm re-works the EQ from the last measurement: 100 Hz ${(warmR[0] - flatR[0]).toFixed(1)} dB, 8 kHz ${(warmR[1] - flatR[1]).toFixed(1)} dB (${await win.textContent('#gqMark')})`);
+  await win.selectOption('#sGeqTarget', 'bass'); await sleep(200);
+  const bassR = await r100();
+  ok(bassR[0] - flatR[0] > 3, `Big bass lifts the low end (${(bassR[0] - flatR[0]).toFixed(1)} dB at 100 Hz)`);
+  await win.selectOption('#sGeqTarget', 'flat'); await sleep(200);
+  const backR = await r100();
+  ok(Math.abs(backR[0] - flatR[0]) < 1 && /^FLAT ✓/.test(await win.textContent('#gqMark')), 'back to Flat gives the flat EQ again');
+  // Saved rooms
+  await win.fill('#sRoomName', 'Test Hall'); await win.click('#sRoomSave'); await sleep(200);
+  ok(await sp(() => SP.S.settings.geqRooms.length === 1 && SP.S.settings.geqRooms[0].name === 'Test Hall' && !!SP.S.settings.geqRooms[0].s.geqCal), 'Save room keeps the EQ, its target and its measurement under a name');
+  ok((await win.$$eval('#sRoomSel option', os => os.map(o => o.textContent))).some(t => /^Test Hall · Flat, calibrated/.test(t)), 'the saved room is in the pulldown above the EQ');
+  const savedGeq = await sp(() => SP.S.settings.geq.slice());
   await sp(() => { const r = document.querySelectorAll('#sGeq input[type=range]')[16]; r.value = '3'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); });
   ok(/changed by hand/.test(await win.textContent('#gqMark')) && await sp(() => !SP.S.settings.geqFlat), 'changing a band by hand takes the FLAT mark off');
   await win.click('#sGeqZero');
   ok(await sp(() => SP.S.settings.geq.every(v => v === 0) && !SP.S.settings.geqCal) && (await win.textContent('#gqMark')) === '', 'Reset puts every band back to 0 dB');
+  await sp(() => { SP.S.settings.masterDb = -7; SP.applySettings(); });
+  const roomId = await sp(() => SP.S.settings.geqRooms[0].id);
+  await win.selectOption('#sRoomSel', roomId); await sleep(200);
+  ok(await sp(g => JSON.stringify(SP.S.settings.geq) === JSON.stringify(g) && SP.S.settings.geqOn && !!SP.S.settings.geqCal && SP.S.settings.masterDb === 0, savedGeq) && /^FLAT ✓/.test(await win.textContent('#gqMark')), 'choosing the saved room puts its EQ, measurement and master level back, with no new test');
+  await sp(() => { window._rmc = window.confirm; window.confirm = () => true; });
+  await win.click('#sRoomDel'); await sleep(200);
+  await sp(() => { window.confirm = window._rmc; });
+  ok(await sp(() => SP.S.settings.geqRooms.length === 0), 'a saved room can be deleted');
+  await win.click('#sGeqZero'); await sleep(150);
+  await win.selectOption('#sGeqTarget', 'warm'); await sleep(150);
+  ok(await sp(() => SP.S.settings.geqOn && SP.S.settings.geqCurveOnly && SP.E.geqResponse([60], SP.S.settings.geq)[0] > 2) && /Warm curve \(no room measurement yet\)/.test(await win.textContent('#gqMark')), 'with no measurement, a target puts its own curve on the EQ');
+  await win.selectOption('#sGeqTarget', 'flat'); await sleep(150);
+  ok(await sp(() => SP.S.settings.geq.every(v => v === 0)), 'and Flat takes it off again');
   await win.keyboard.press('Escape');
   await sp(() => { SP.E.simulateRoom(null); SP.S.settings.geqOn = false; SP.applySettings(); });
+
+  // Several seats, averaged: name them, untick one to leave it out, remove one
+  {
+    await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]'); await sleep(200);
+    const seatsR = await sp(() => {
+      const F = SP.E.GEQ_FREQS, at = f => F.findIndex(x => x >= f);
+      const mk = (name, boomDb) => ({ name, on: true, okN: 32, ok: F.map(() => true), resp: F.map((f, i) => -40 + (i === at(100) ? boomDb : 0)) });
+      SP.rc.seats = [mk('Front left', 9), mk('Back right', 3), mk('Odd one', 30)];
+      document.getElementById('rcApply').hidden = false; document.getElementById('rcReset').hidden = false;
+      SP.rcShowSeats();
+      const avg3 = SP.rcAnalyse().dev[at(100)];
+      SP.rc.seats[2].on = false; SP.rcShowSeats();
+      const avg2 = SP.rcAnalyse().dev[at(100)];
+      const lis = [...document.querySelectorAll('#rcSeats li')];
+      return { avg3, avg2, n: lis.length, off: lis[2].classList.contains('off'), names: lis.map(l => l.querySelector('input[type=text]').value), msg: document.getElementById('rcMsg').textContent };
+    });
+    ok(seatsR.n === 3 && seatsR.names.join() === 'Front left,Back right,Odd one' && await win.isVisible('#rcSeatsBox'), 'each seat measured is listed by name');
+    ok(seatsR.avg3 > seatsR.avg2 + 3 && seatsR.off && /average of 2 seats/.test(seatsR.msg), `the EQ uses the average of the ticked seats (100 Hz boom ${seatsR.avg3.toFixed(1)} dB with all three, ${seatsR.avg2.toFixed(1)} dB without the odd one)`);
+    await win.click('#rcSeats li:nth-child(3) button');
+    ok(await sp(() => SP.rc.seats.length === 2) && (await win.$$('#rcSeats li')).length === 2, 'a seat can be removed');
+    await win.click('#rcReset');
+    ok(await sp(() => SP.rc.seats.length === 0 && document.getElementById('rcSeatsBox').hidden), 'Start over clears the seats');
+    await win.keyboard.press('Escape');
+  }
 
   // Microphone calibration profiles: the UMM-6 built in, files loaded, and the mic's own error taken off the measurement
   {

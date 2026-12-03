@@ -539,6 +539,21 @@ button.sys:hover{border-color:var(--line)}
 
 /* 32-band EQ and room calibration */
 .geq-head{gap:10px; align-items:center} .geq-head .grow{flex:1}
+.geq-rooms{gap:8px; align-items:flex-end; flex-wrap:wrap; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--line)}
+.geq-rooms label{display:flex; flex-direction:column; gap:3px}
+.geq-rooms select{min-width:260px}
+.geq-rooms input[type=text]{flex:1; min-width:200px}
+.geq-tgt{display:flex; align-items:center; gap:6px}
+.geq-tgt-note{font-size:12px}
+.rc-seats-box{margin:8px 0 6px; font-size:13px}
+.rc-seats{list-style:none; margin:6px 0 0; padding:0; display:flex; flex-wrap:wrap; gap:6px}
+.rc-seats li{display:flex; align-items:center; gap:6px; padding:4px 6px 4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel2, transparent)}
+.rc-seats li.off{opacity:.55}
+.rc-seats input[type=text]{width:130px; padding:2px 6px}
+.rc-seats .rc-sd{font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums}
+.rc-seats button{border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:15px; padding:0 4px}
+.rc-seats button:hover{color:var(--bad, #e55)}
+.rc-legend .k.seat{background:var(--muted); opacity:.5}
 .geq-mark{font-size:12px; font-weight:650; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted)}
 .geq-mark:empty{display:none}
 .geq-mark.flat{color:var(--ok); border-color:var(--ok)} .geq-mark.edited{color:var(--warn); border-color:var(--warn)}
