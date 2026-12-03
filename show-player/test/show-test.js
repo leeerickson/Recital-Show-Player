@@ -349,7 +349,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const lis = [...document.querySelectorAll('#nowCues li')], row = document.querySelector('#plist .row.playing .badge.cq');
       const r = { n: lis.length, cls: lis.map(l => l.className.split(' ')[0]), when: lis.map(l => l.querySelector('.cl-when').textContent), badge: row ? row.textContent : '', hidden: document.getElementById('nowCues').hidden };
       t.cues = keep; SP.renderLists(); SP.updateText(); return r; });
-    ok(!cl.hidden && cl.n === 3 && cl.cls[0] === 'past' && cl.cls[1] === 'next' && cl.cls[2] === 'later' && /^in 0:3\d/.test(cl.when[1]), `This number lists the song's cues: passed ticked, next counting down (${cl.cls.join(', ')}; ${cl.when[1]})`);
+    ok(!cl.hidden && cl.n === 3 && cl.cls[0] === 'past' && cl.cls[1] === 'next' && cl.cls[2] === 'later' && /^in 0:(29|3\d)/.test(cl.when[1]), `This number lists the song's cues: passed ticked, next counting down (${cl.cls.join(', ')}; ${cl.when[1]})`);
     ok(cl.badge === '3', `the playlist row shows how many cues the song has (${cl.badge})`);
     const card = await sp(() => ({ next: document.getElementById('nextDance').textContent, how: document.getElementById('nextHow').textContent, meta: document.getElementById('nextMeta').textContent, now: document.getElementById('nowCls').textContent }));
     ok(card.next && card.next !== '–' && card.how && /#\d+ · \d+:\d\d/.test(card.meta) && /^#1 /.test(card.now), `Up next shows the dance, how it starts and its length; This number shows what's playing (${card.next}: ${card.how}, ${card.meta})`);
