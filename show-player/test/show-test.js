@@ -449,6 +449,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       sub0: await measure(make(1, 80), fxs({ weight: 0 }), [40, 80]),
       sub1: await measure(make(1, 80), fxs({ weight: 1 }), [40, 80]),
       sub3: await measure(make(1, 80), fxs({ weight: 0.3 }), [40, 80]),
+      dep0: await measure(make(1, 60), fxs({ depth: 0 }), [60, 120, 180, 240, 500]),
+      dep3: await measure(make(1, 60), fxs({ depth: 0.3 }), [60, 120, 180, 240, 500]),
+      dep1: await measure(make(1, 60), fxs({ depth: 1 }), [60, 120, 180, 240, 500]),
+      depQ: await measure(make(1, 60, 0.02), fxs({ depth: 1 }), [60, 120, 180, 240, 500]),
       air3: await measure(make(1, 6000), fxs({ air: 0.3 }), [6000, 12000]),
       air0: await measure(make(1, 6000), fxs({ air: 0 }), [6000, 12000]),
       air1: await measure(make(1, 6000), fxs({ air: 1 }), [6000, 12000]),
@@ -472,6 +476,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(levels.sub1.sp[0] - levels.sub0.sp[0] > 12, `Weight adds an octave below: 40 Hz rises ${db(levels.sub1.sp[0] - levels.sub0.sp[0])} dB for an 80 Hz note`);
   ok(levels.sub3.sp[0] > levels.sub3.sp[1] - 8 && levels.sub1.sp[0] > levels.sub1.sp[1] - 2, `Weight is clearly there: the sub note is ${db(levels.sub3.sp[0] - levels.sub3.sp[1])} dB against the bass at 30%, ${db(levels.sub1.sp[0] - levels.sub1.sp[1])} dB at 100%`);
   ok(levels.air3.sp[1] > levels.air3.sp[0] - 14 && levels.air1.sp[1] > levels.air1.sp[0] - 8, `Air is clearly there: the octave up is ${db(levels.air3.sp[1] - levels.air3.sp[0])} dB against the highs at 30%, ${db(levels.air1.sp[1] - levels.air1.sp[0])} dB at 100%`);
+  ok(await sp(() => SP.E.depthReady), 'the Depth (bass harmonics) worklet loaded');
+  const hm = v => Math.max(v.sp[1], v.sp[2], v.sp[3]);
+  console.log(`INFO depth (60 Hz note): ${['dep0', 'dep3', 'dep1', 'depQ'].map(k => `${k} ${levels[k].sp.map(db).join('/')}`).join(' | ')}`);
+  ok(hm(levels.dep1) - hm(levels.dep0) > 20 && hm(levels.dep1) > levels.dep1.sp[0] - 6, `Depth adds the bass's harmonics: for a 60 Hz note, 120-240 Hz rises ${db(hm(levels.dep1) - hm(levels.dep0))} dB, to ${db(hm(levels.dep1) - levels.dep1.sp[0])} dB against the note`);
+  ok(hm(levels.dep3) > levels.dep3.sp[0] - 12, `at 30% the harmonics are clearly there (${db(hm(levels.dep3) - levels.dep3.sp[0])} dB against the note)`);
+  ok(levels.dep1.sp[4] < hm(levels.dep1) - 15, `Depth stays in the 90-320 Hz range (500 Hz is ${db(hm(levels.dep1) - levels.dep1.sp[4])} dB under the harmonics)`);
+  ok(Math.abs((hm(levels.depQ) - levels.depQ.sp[0]) - (hm(levels.dep1) - levels.dep1.sp[0])) < 3, `a quiet bass gets the same mix of harmonics as a loud one (${db(hm(levels.depQ) - levels.depQ.sp[0])} vs ${db(hm(levels.dep1) - levels.dep1.sp[0])} dB)`);
   ok(levels.air1.sp[1] - levels.air0.sp[1] > 12, `Air adds an octave above: 12 kHz rises ${db(levels.air1.sp[1] - levels.air0.sp[1])} dB for a 6 kHz note`);
   ok(Math.abs((levels.t1.L - levels.t0.L) - 4) < 1, `Tone brighter lifts the highs (${db(levels.t1.L - levels.t0.L)} dB at 10 kHz)`);
   ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);
@@ -522,7 +533,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.click('.set-tab[data-pane=fixer]');
   ok(await win.isVisible('#afx') && (await win.textContent('.afx-title')).includes('StreamingIdiot'), 'Settings has the Audio Fixer panel');
   const kn = await win.$$eval('#afxSimple .afx-k', els => els.map(e => e.dataset.k));
-  ok(kn.join() === 'weight,air,glue,tone,width,volume,clean,smooth,level', `the simple view has Weight, Air, Glue, Tone, Width, Volume and the live tools Clean, Smooth and Level (${kn})`);
+  ok(kn.join() === 'weight,air,glue,tone,width,depth,volume,clean,smooth,level', `the simple view has Weight, Air, Glue, Tone, Width, Depth, Volume and the live tools Clean, Smooth and Level (${kn})`);
   ok(!(await win.$('#sSpatial')) && !(await win.$('#sMb')), 'the old spatial enhancer and multiband compressor are gone');
   await win.focus('.afx-k[data-k=weight] .afx-knob'); await win.keyboard.press('ArrowUp'); await win.keyboard.press('ArrowUp');
   ok(await sp(() => Math.abs(SP.S.settings.fx.weight - 0.02) < 1e-6), 'arrow keys turn a knob');
@@ -564,7 +575,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => { SP.S.settings.verb = { ...SP.E.VERB_DEFAULT }; SP.applySettings(); SP.verbRender(); });
   await win.click('.afx-seg button[data-view=detailed]');
   ok(await win.isVisible('#afxDetail') && !(await win.isVisible('#afxSimple')), 'Detailed shows every band');
-  ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 6, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources and ceiling');
+  ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 7, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources (Weight, Depth, Air) and ceiling');
   ok((await win.textContent('#afxBands')).includes('120 to 1.0k Hz'), 'each band shows its range');
   ok((await win.$$('#afxLiveMore .afx-knob')).length === 5 && await win.isVisible('#fxHum'), 'Detailed has the live tools: low cut, hum, gate opens and closes, S sounds and level speed');
   await win.selectOption('#fxHum', '50');

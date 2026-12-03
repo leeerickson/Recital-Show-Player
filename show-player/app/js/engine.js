@@ -114,10 +114,15 @@ const Engine = (() => {
   // Weight: an octave below the bass (AudioWorklet), smoothed to a round tone and kept above 28 Hz
   const subSrc = lr4('lowpass', 120), subSmooth = lr4('lowpass', 90), subHp = biq('highpass', 28), subGain = gain(0);
   toneHi.connect(subSrc.in); subSmooth.out.connect(subHp); subHp.connect(subGain); subGain.connect(fxSum);
-  let subNode = null, subReady = false;
+  // Depth: harmonics of the bass (worklet), kept between 90 and 320 Hz
+  const depthSrc = lr4('lowpass', 120), depthHp = lr4('highpass', 90), depthLp = lr4('lowpass', 320), depthGain = gain(0);
+  toneHi.connect(depthSrc.in); depthHp.out.connect(depthLp.in); depthLp.out.connect(depthGain); depthGain.connect(fxSum);
+  let subNode = null, subReady = false, depthNode = null;
   ctx.audioWorklet.addModule('js/octave-worklet.js').then(() => {
     subNode = new AudioWorkletNode(ctx, 'sub-octave', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
     subSrc.out.connect(subNode); subNode.connect(subSmooth.in); subReady = true;
+    depthNode = new AudioWorkletNode(ctx, 'bass-harmonics', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    depthSrc.out.connect(depthNode); depthNode.connect(depthHp.in);
   }).catch(err => { try { console.warn('Weight (sub octave) unavailable', err); } catch (_) {} });
   // Live picture of the four bands: level, stereo width (side against mid) and how much each is compressing.
   function fxBands() {
@@ -418,7 +423,7 @@ const Engine = (() => {
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
   const FX_DEFAULT = { on: false, glue: 0.5, tone: 0, width: 1, weight: 0, air: 0, xover: [120, 1000, 6000], weightSrc: 120, airSrc: 5000, bassCentre: true,
-    clean: 0, smooth: 0, level: 0, lufs: -16, lowCut: 80, hum: 60, gateThr: -50, gateRel: 150, deFreq: 6500, levelSpeed: 3,
+    depth: 0, depthSrc: 120, clean: 0, smooth: 0, level: 0, lufs: -16, lowCut: 80, hum: 60, gateThr: -50, gateRel: 150, deFreq: 6500, levelSpeed: 3,
     bands: [{ thr: -24, ratio: 2.5, att: 30, rel: 300, gain: 0, width: 1 }, { thr: -22, ratio: 2.5, att: 15, rel: 200, gain: 0, width: 1 },
       { thr: -22, ratio: 2.5, att: 8, rel: 150, gain: 0, width: 1.15 }, { thr: -24, ratio: 2.5, att: 4, rel: 120, gain: 0, width: 1.3 }] };
   const cl = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
@@ -440,6 +445,7 @@ const Engine = (() => {
       ramp(b.ws.w.gain, w, 0.1);
     });
     subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, Math.pow(cl(f.weight, 0, 1, 0), 0.6) * 1.8, 0.1); // strong early on the knob: 30% is clearly there
+    depthSrc.set(cl(f.depthSrc, 60, 200, 120)); ramp(depthGain.gain, Math.pow(cl(f.depth, 0, 1, 0), 0.6) * 1.6, 0.1);
     const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
     ramp(airGain.gain, Math.pow(cl(f.air, 0, 1, 0), 0.6) * 4.5, 0.1);
     // Live tools. Clean scales the low cut (up to its frequency) and how deep the hum notches go.
@@ -522,5 +528,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; } };
 })();

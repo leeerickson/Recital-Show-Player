@@ -831,3 +831,6 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .set-pane[data-pane="fixer"]{overflow-x:hidden}
 .afx-sub{flex-wrap:wrap; justify-content:center}
 .afx-lufs{flex-basis:100%; text-align:center}
+
+#afxRow{--cols:5}
+.afx-more{--cols:7}

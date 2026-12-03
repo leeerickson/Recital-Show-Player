@@ -3724,6 +3724,7 @@
       K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
       K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
       K('width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
+      K('depth', { label: 'Depth', desc: 'Deeper bass on small speakers', min: 0, max: 1, step: 0.01, def: 0, get: fv('depth'), set: fs('depth'), fmt: fxPct }).el,
       K('volume', { label: 'Volume', desc: 'Peaks are held under the ceiling', cls: 'vol', min: -30, max: 12, step: 0.5, def: 0, zeroAt: 0, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
     // Live tools (simple): Clean, Smooth, Level with its loudness target and a live readout
     const lufsSel = h('select', { id: 'fxLufs', 'aria-label': 'Loudness target' }, ...[-14, -16, -18, -23].map(v => h('option', { value: v, selected: v === +f.lufs }, `${v} LUFS`)));
@@ -3751,6 +3752,7 @@
     $('afxBands').replaceChildren(...cols);
     $('afxMore').replaceChildren(xo(0, 40, 400), xo(1, 400, 4000), xo(2, 2000, 16000),
       fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
+      fxKnob({ label: 'Depth from', desc: 'Bass below this makes the harmonics', min: 60, max: 200, step: 1, def: 120, get: () => S.settings.fx.depthSrc, set: fs('depthSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Air from', desc: 'Highs above this make the air octave', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Ceiling', desc: 'The safety limiter', min: -9, max: 0, step: 0.5, def: -1.5, get: () => S.settings.ceiling, set: v => { S.settings.ceiling = v; applySettings(); saveSettings(); }, fmt: v => `${v} dBFS` }).el);
     const humSel = h('select', { id: 'fxHum', 'aria-label': 'Hum' }, ...[['0', 'Off'], ['50', '50 Hz'], ['60', '60 Hz']].map(([v, t]) => h('option', { value: v, selected: String(f.hum || 0) === v }, t)));
