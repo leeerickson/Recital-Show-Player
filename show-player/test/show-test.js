@@ -285,7 +285,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await app.evaluate(({ dialog, shell }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }); shell.openPath = async () => ''; }, rsPath);
   const rsHtml = await sp(() => { const t = SP.S.show.tracks.filter(t => t.enabled)[0]; t._keepCues = t.cues; t.cues = [{ id: 'rs1', t: (t.startAt || 0) + 12, type: 'light', text: 'LX 40 sunrise' }]; t._keepProps = t.props; t.props = [{ id: 'rp', text: 'Two chairs DSL' }]; SP.addBreak(t, 15); return SP.runSheetHTML(); });
   await win.click('#bRunSheet');
-  for (let i = 0; i < 50 && !fs.existsSync(rsPath); i++) await sleep(200);
+  for (let i = 0; i < 75 && !(fs.existsSync(rsPath) && fs.statSync(rsPath).size > 0); i++) await sleep(200);
   const rsHead = fs.existsSync(rsPath) ? fs.readFileSync(rsPath).slice(0, 5).toString() : '';
   ok(rsHead === '%PDF-' && fs.statSync(rsPath).size > 5000 && /LX 40 sunrise/.test(rsHtml) && /Two chairs DSL/.test(rsHtml) && /Intermission<\/b> · 15 min/.test(rsHtml) && /running time \d+:\d\d/.test(rsHtml), `the Run sheet button saves a PDF of the running order with cues, props and the intermission (${fs.existsSync(rsPath) ? Math.round(fs.statSync(rsPath).size / 1024) + ' KB' : 'no file'})`);
   await sp(() => { const t = SP.S.show.tracks.filter(t => t.enabled)[0]; t.cues = t._keepCues; t.props = t._keepProps; delete t._keepCues; delete t._keepProps; SP.removeBreak(SP.S.show.breaks[0]); });

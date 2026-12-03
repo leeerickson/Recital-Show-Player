@@ -673,7 +673,10 @@ ipcMain.handle('runsheet:pdf', async (_e, html, name) => {
     const pdf = await pw.webContents.printToPDF({ pageSize: letter ? 'Letter' : 'A4', printBackground: true, margins: { top: 0.45, bottom: 0.55, left: 0.45, right: 0.45 },
       displayHeaderFooter: true, headerTemplate: '<span></span>',
       footerTemplate: `<div style="font:8px Arial,sans-serif;color:#666;width:100%;padding:0 0.45in;display:flex;justify-content:space-between"><span>${safeName.replace(/[<>&]/g, '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>` });
-    await fs.promises.writeFile(r.filePath, pdf);
+    // written whole under a temporary name, then renamed, so a half-written PDF never sits under the real name
+    const tmpPdf = r.filePath + '.part';
+    await fs.promises.writeFile(tmpPdf, pdf);
+    await fs.promises.rename(tmpPdf, r.filePath);
     log('run sheet saved', r.filePath);
     shell.openPath(r.filePath);
     return { ok: true, path: r.filePath };
