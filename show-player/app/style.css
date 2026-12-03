@@ -1,3 +1,6 @@
+@font-face{font-family:"Bai Jamjuree"; src:url("fonts/bai-jamjuree.ttf") format("truetype"); font-weight:400; font-display:swap}
+@font-face{font-family:"Bai Jamjuree"; src:url("fonts/bai-jamjuree-semibold.ttf") format("truetype"); font-weight:600; font-display:swap}
+@font-face{font-family:"Yellowtail"; src:url("fonts/yellowtail.ttf") format("truetype"); font-weight:400; font-display:swap}
 @font-face{font-family:"Archivo"; src:url("fonts/archivo.woff2") format("woff2"); font-weight:100 900; font-stretch:62% 125%; font-display:swap}
 @font-face{font-family:"Inter"; src:url("fonts/inter.woff2") format("woff2"); font-weight:100 900; font-display:swap}
 @font-face{font-family:"JetBrains Mono"; src:url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight:100 800; font-display:swap}
@@ -722,3 +725,65 @@ body.touch .pill{padding:8px 13px}
 .cuelist li.next .cl-when{color:var(--ink); font-weight:700}
 .cuelist li.next.soon{outline:1.5px solid var(--amber)} .cuelist li.next.soon .cl-when{color:var(--amber)}
 body.touch .cuelist li{padding:8px 10px; font-size:14.5px}
+
+/* ---------- Audio Fixer (looks like the StreamingIdiot plugin, in every theme) ---------- */
+.set-pane[data-pane="fixer"]{display:block}
+.set-pane[data-pane="fixer"][hidden]{display:none}
+.afx{--ax-bg:#e4e7e2; --ax-ink:#1d2433; --ax-mute:#6c7383; --ax-navy:#1e2230; --ax-navy2:#353b4b; --ax-tick:#c9cdc6;
+  background:var(--ax-bg); color:var(--ax-ink); border-radius:14px; padding:16px 20px 12px; font-family:"Bai Jamjuree",system-ui,sans-serif;
+  box-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 8px 24px rgba(0,0,0,.25)}
+.afx *{font-family:inherit}
+.afx-head{display:flex; align-items:center; gap:14px; margin-bottom:10px}
+.afx-title{display:flex; align-items:baseline; gap:12px}
+.afx-title b{font-weight:600; font-size:26px; letter-spacing:.2px}
+.afx-by{font-family:"Yellowtail",cursive; font-size:20px; color:var(--ax-navy2)}
+.afx .grow{flex:1}
+.afx-on{display:flex; align-items:center; gap:6px; font-weight:600; font-size:14px; cursor:pointer}
+.afx-on input{width:18px; height:18px; accent-color:var(--ax-navy)}
+.afx-seg{display:flex; background:#d3d7cf; border-radius:999px; padding:3px}
+.afx-seg button{border:0; background:transparent; color:var(--ax-ink); font-weight:600; font-size:13px; padding:6px 16px; border-radius:999px; cursor:pointer}
+.afx-seg button[aria-pressed="true"]{background:var(--ax-navy); color:#fff}
+.afx-top{display:grid; grid-template-columns:190px 1fr 190px; gap:16px; align-items:center}
+.afx-vis{background:#d4d7d1; border-radius:16px; height:220px; display:flex; flex-direction:column; padding:10px 14px 6px; box-shadow:inset 0 1px 3px rgba(0,0,0,.12)}
+.afx-cap{display:flex; justify-content:space-between; gap:10px; font-size:11.5px; color:#7a808c}
+#fxSilent{color:#4a505c; font-weight:600; white-space:nowrap}
+#fxVis{flex:1; width:100%; min-height:0; display:block}
+.afx-row{display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:14px; padding-top:12px; border-top:1px solid #cfd3cb}
+.afx-k{display:flex; flex-direction:column; align-items:center; text-align:center; position:relative; user-select:none}
+.afx-knob{position:relative; width:96px; height:96px; cursor:ns-resize; border-radius:50%; outline:none; touch-action:none}
+.afx-k.big .afx-knob{width:150px; height:150px}
+.afx-knob:focus-visible{box-shadow:0 0 0 3px rgba(61,127,224,.55)}
+.afx-dial{width:100%; height:100%; display:block}
+.afx-dial .tk{stroke:var(--ax-tick); stroke-width:2.6; stroke-linecap:round}
+.afx-dial .tk.on{stroke:var(--ax-navy)}
+.afx-k.gold .afx-dial .tk.on{stroke:#d99a1e}
+.afx-dial .tk.zero{stroke:#d64545}
+.afx-dial .bd{fill:var(--ax-navy); filter:drop-shadow(0 4px 5px rgba(0,0,0,.3))}
+.afx-dial .dk{fill:var(--ax-navy2)}
+.afx-dial .pt{stroke:#fff; stroke-width:3.4; stroke-linecap:round}
+.afx-cen{position:absolute; left:0; right:0; top:52%; text-align:center; color:#fff; font-weight:600; font-size:15px; pointer-events:none}
+.afx-name{margin-top:4px; font-size:14px}
+.afx-name b{font-weight:600; font-size:16px}
+.afx-k.big .afx-name b{font-size:20px}
+.afx-val{color:var(--ax-mute); font-variant-numeric:tabular-nums}
+.afx-desc{font-size:12px; color:var(--ax-mute); max-width:180px; line-height:1.3}
+.afx-ends{display:flex; justify-content:space-between; width:150px; font-size:11px; color:var(--ax-mute); margin-bottom:-12px}
+.afx.off .afx-knob{opacity:.55}
+.afx.off .afx-k.vol .afx-knob{opacity:1}
+.afx-bands{display:grid; grid-template-columns:repeat(4,1fr); gap:10px}
+.afx-band{background:#eef0ec; border-radius:10px; padding:8px 8px 4px; border-top:4px solid var(--bc)}
+.afx-band h4{margin:0 0 4px; font-size:15px; font-weight:600; display:flex; justify-content:space-between; align-items:baseline}
+.afx-band h4 small{font-size:11px; color:var(--ax-mute); font-weight:400}
+.afx-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:2px 4px}
+.afx-grid .afx-knob,.afx-more .afx-knob{width:58px; height:58px}
+.afx-grid .afx-name,.afx-more .afx-name{font-size:11px; margin-top:0; line-height:1.25}
+.afx-grid .afx-name b,.afx-more .afx-name b{font-size:12px; display:block}
+.afx-gr{position:relative; display:flex; align-items:center; height:14px; background:#d6d9d2; border-radius:4px; overflow:hidden; margin-bottom:4px}
+.afx-gr i{position:absolute; right:0; top:0; bottom:0; width:0; background:var(--bc); opacity:.8}
+.afx-gr span{position:relative; line-height:1; font-size:10.5px; padding-left:6px; color:var(--ax-ink); font-variant-numeric:tabular-nums}
+.afx-more{display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid #cfd3cb}
+.afx-more .afx-desc{font-size:10.5px}
+.afx-foot{display:flex; align-items:center; gap:10px; margin-top:8px; font-size:13px}
+.afx-foot .btn{color:var(--ax-ink); background:#d3d7cf; border-color:#c3c7bf}
+.afx-note{margin:10px 0 0; font-size:12px; color:var(--ax-mute)}
+body.touch .afx-row .afx-knob{width:110px; height:110px}

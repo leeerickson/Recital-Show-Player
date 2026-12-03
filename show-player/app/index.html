@@ -262,7 +262,8 @@
       <nav class="set-nav" role="tablist" aria-label="Settings sections">
         <button type="button" class="set-tab" role="tab" data-pane="output" aria-selected="true">Output & level</button>
         <button type="button" class="set-tab" role="tab" data-pane="volume" aria-selected="false">Volume</button>
-        <button type="button" class="set-tab" role="tab" data-pane="tone" aria-selected="false">Tone & width</button>
+        <button type="button" class="set-tab" role="tab" data-pane="tone" aria-selected="false">EQ</button>
+        <button type="button" class="set-tab" role="tab" data-pane="fixer" aria-selected="false">Audio Fixer</button>
         <button type="button" class="set-tab" role="tab" data-pane="playback" aria-selected="false">Playback</button>
         <button type="button" class="set-tab" role="tab" data-pane="phones" aria-selected="false">Phones</button>
         <button type="button" class="set-tab" role="tab" data-pane="stream" aria-selected="false">Streaming</button>
@@ -294,10 +295,6 @@
         <label class="chk"><input type="checkbox" id="sLimiter"> Safety limiter (stops it ever getting too loud)</label>
         <label>Limiter ceiling <span class="mono" id="sCeilTxt"></span><input type="range" id="sCeil" min="-9" max="0" step="0.5"></label>
       </fieldset>
-      <fieldset><legend>Multiband compressor</legend>
-        <label class="chk"><input type="checkbox" id="sMb"> On (evens out bass, middle and treble separately)</label>
-        <label>Amount <span class="mono" id="sMbTxt"></span><input type="range" id="sMbAmt" min="0" max="3" step="0.5"></label>
-      </fieldset>
       </section>
       <section class="set-pane dlg-grid" data-pane="tone" role="tabpanel" hidden>
       <fieldset class="span2"><legend>EQ</legend>
@@ -311,12 +308,30 @@
         <div class="geq" id="sGeq"></div>
         <p class="muted">Evens out the speakers and the room, 20 Hz to 20 kHz. Set it automatically with <b>Room calibration</b> in Test &amp; calibrate (a microphone listens to pink noise). The 5-band EQ above is for taste, on top of this.</p>
       </fieldset>
-      <fieldset><legend>Spatial enhancer</legend>
-        <label class="chk"><input type="checkbox" id="sSpatial"> On (widens the stereo picture)</label>
-        <label>Width <span class="mono" id="sWidthTxt"></span><input type="range" id="sWidth" min="0" max="2" step="0.05"></label>
-        <label class="chk"><input type="checkbox" id="sBassC"> Keep bass centred</label>
-        <p class="muted">100% leaves the sound as it is. Above 100% sounds wider; 130–160% suits most rooms. 0% is mono, for a PA with one speaker or speakers far apart.</p>
-      </fieldset>
+      </section>
+      <section class="set-pane" data-pane="fixer" role="tabpanel" hidden>
+      <div class="afx" id="afx">
+        <div class="afx-head">
+          <div class="afx-title"><b>Audio Fixer</b><span class="afx-by">By StreamingIdiot.com</span></div>
+          <span class="grow"></span>
+          <label class="afx-on" title="Off sends the sound straight through, untouched"><input type="checkbox" id="fxOn"> On</label>
+          <div class="afx-seg" role="group" aria-label="View"><button type="button" data-view="simple">Simple</button><button type="button" data-view="detailed">Detailed</button></div>
+        </div>
+        <div id="afxSimple">
+          <div class="afx-top">
+            <div id="afxWeight"></div>
+            <div class="afx-vis"><div class="afx-cap"><span>Shape width is stereo width. A lid means it's compressing.</span><span id="fxSilent"></span></div><canvas id="fxVis" aria-label="Live picture of the four bands"></canvas></div>
+            <div id="afxAir"></div>
+          </div>
+          <div class="afx-row" id="afxRow"></div>
+        </div>
+        <div id="afxDetail" hidden>
+          <div class="afx-bands" id="afxBands"></div>
+          <div class="afx-more" id="afxMore"></div>
+          <div class="afx-foot"><label class="chk"><input type="checkbox" id="fxBassC"> Keep the lows centred (mono bass)</label><span class="grow"></span><button class="btn small" type="button" id="fxReset">Reset to defaults</button></div>
+        </div>
+        <p class="afx-note">Glue, Tone and Width in the simple view scale the detailed settings. Volume is the master level. Off passes the sound through untouched.</p>
+      </div>
       </section>
       <section class="set-pane dlg-grid" data-pane="playback" role="tabpanel" hidden>
       <fieldset><legend>Playback</legend>

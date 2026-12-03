@@ -1,5 +1,5 @@
 // Audio engine: two show decks (so one song can crossfade into the next), a filler deck,
-// hot sounds with ducking, EQ, a 3-band compressor, a safety limiter, L/R balance,
+// hot sounds with ducking, EQ, the Audio Fixer (4-band compressor, width, sub and air octaves), a safety limiter, L/R balance,
 // meters, test signals and microphone calibration. Uses the Web Audio API only.
 //
 //  deck A ─┐
@@ -53,44 +53,73 @@ const Engine = (() => {
     return Array.from(out);
   }
 
-  // 3-band compressor (crossovers at 200 Hz and 3 kHz, 4th-order Linkwitz-Riley), in parallel with a dry path.
-  const dry = gain(1), wet = gain(0), limiterIn = gain();
-  eqOut.connect(dry); dry.connect(limiterIn);
-  const lr = (type, f) => { const a = ctx.createBiquadFilter(), b = ctx.createBiquadFilter(); a.type = b.type = type; a.frequency.value = b.frequency.value = f; a.Q.value = b.Q.value = Math.SQRT1_2; a.connect(b); return [a, b]; };
-  const comp = () => { const c = ctx.createDynamicsCompressor(); c.threshold.value = -24; c.knee.value = 6; c.ratio.value = 3; c.attack.value = 0.01; c.release.value = 0.25; return c; };
-  const mb = { low: comp(), mid: comp(), high: comp() };
-  const mbMake = { low: gain(), mid: gain(), high: gain() };
-  {
-    const [l1, l2] = lr('lowpass', 200); eqOut.connect(l1); l2.connect(mb.low);
-    const [h1, h2] = lr('highpass', 200), [m1, m2] = lr('lowpass', 3000); eqOut.connect(h1); h2.connect(m1); m2.connect(mb.mid);
-    const [t1, t2] = lr('highpass', 3000); eqOut.connect(t1); t2.connect(mb.high);
-    for (const k of ['low', 'mid', 'high']) { mb[k].connect(mbMake[k]); mbMake[k].connect(wet); }
-    wet.connect(limiterIn);
+  /* Audio Fixer (the StreamingIdiot plugin's processing): tone tilt, then four bands split by Linkwitz-Riley
+     crossovers (allpass-compensated, so the bands add back up flat), each with its own compressor and stereo
+     width, plus Weight (an octave below the bass) and Air (an octave above the highs). Off = a straight dry path.
+       tone ─┬─ LR4 low/high at X2 ─┬─ allpass X3 ─ split X1 ─ lows, low mids  ─┐
+             │                      └─ allpass X1 ─ split X3 ─ high mids, highs ─┼─ each: compressor ─ gain ─ width ─┐
+             ├─ low-pass (Weight source) ─ sub octave ─ smooth ─ Weight ─────────────────────────────────────────────┤
+             └─ high-pass (Air source) ─ rectify (octave up) ─ high-pass ─ Air ──────────────────────────────────────┴─ sum */
+  const fxDry = gain(1), fxWet = gain(0), fxOut = gain(), limiterIn = fxOut;
+  eqOut.connect(fxDry); fxDry.connect(fxOut);
+  // Butterworth sections. Low/high-pass Q is in dB in Web Audio (−3.01 dB = Q 0.707); all-pass Q is plain.
+  const BW_DB = 20 * Math.log10(Math.SQRT1_2);
+  const biq = (type, f) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = type === 'allpass' ? Math.SQRT1_2 : BW_DB; return n; };
+  const lr4 = (type, f) => { const a = biq(type, f), b = biq(type, f); a.connect(b); return { in: a, out: b, set: v => { a.frequency.value = b.frequency.value = v; } }; };
+  const fxIn = stereo(); eqOut.connect(fxIn);
+  const toneLo = biq('lowshelf', 250), toneHi = biq('highshelf', 4000); toneLo.gain.value = 0; toneHi.gain.value = 0;
+  fxIn.connect(toneLo); toneLo.connect(toneHi);
+  const fxSum = gain(); fxSum.connect(fxWet); fxWet.connect(fxOut);
+  // per-band stereo width: mid = (L+R)/2, side = (L-R)/2, L' = mid + side·w, R' = mid - side·w
+  const widthStage = () => {
+    const inp = stereo(), split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2);
+    const lm = gain(0.5), rm = gain(0.5), ls = gain(0.5), rs = gain(-0.5), mid = gain(), side = gain(), w = gain(1), inv = gain(-1);
+    inp.connect(split); split.connect(lm, 0); split.connect(rm, 1); split.connect(ls, 0); split.connect(rs, 1);
+    lm.connect(mid); rm.connect(mid); ls.connect(side); rs.connect(side); side.connect(w);
+    mid.connect(out, 0, 0); mid.connect(out, 0, 1); w.connect(out, 0, 0); w.connect(inv); inv.connect(out, 0, 1);
+    return { in: inp, out, w };
+  };
+  const X = { lowHigh: [lr4('lowpass', 1000), lr4('highpass', 1000)], ap3: biq('allpass', 6000), ap1: biq('allpass', 120),
+    s1: [lr4('lowpass', 120), lr4('highpass', 120)], s3: [lr4('lowpass', 6000), lr4('highpass', 6000)] };
+  toneHi.connect(X.lowHigh[0].in); toneHi.connect(X.lowHigh[1].in);
+  X.lowHigh[0].out.connect(X.ap3); X.ap3.connect(X.s1[0].in); X.ap3.connect(X.s1[1].in);
+  X.lowHigh[1].out.connect(X.ap1); X.ap1.connect(X.s3[0].in); X.ap1.connect(X.s3[1].in);
+  const bandSrc = [X.s1[0].out, X.s1[1].out, X.s3[0].out, X.s3[1].out];
+  const fxBand = bandSrc.map(src => {
+    const c = ctx.createDynamicsCompressor(); c.threshold.value = -24; c.knee.value = 6; c.ratio.value = 1; c.attack.value = 0.01; c.release.value = 0.25;
+    const g = gain(), ws = widthStage();
+    src.connect(c); c.connect(g); g.connect(ws.in); ws.out.connect(fxSum);
+    // for the picture: left and right of this band after everything
+    const sp = ctx.createChannelSplitter(2), aL = ctx.createAnalyser(), aR = ctx.createAnalyser(); aL.fftSize = aR.fftSize = 1024;
+    ws.out.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1);
+    return { c, g, ws, aL, aR, bL: new Float32Array(1024), bR: new Float32Array(1024), lvl: -90, wid: 0 };
+  });
+  // Air: an octave above the highs (full-wave rectifying the highs doubles their frequency)
+  const airSrc = lr4('highpass', 5000), airShape = ctx.createWaveShaper(), airHp1 = biq('highpass', 8000), airHp2 = biq('highpass', 8000), airGain = gain(0);
+  { const n = 2049, cv = new Float32Array(n); for (let i = 0; i < n; i++) cv[i] = Math.abs(i / (n - 1) * 2 - 1); airShape.curve = cv; airShape.oversample = '4x'; }
+  toneHi.connect(airSrc.in); airSrc.out.connect(airShape); airShape.connect(airHp1); airHp1.connect(airHp2); airHp2.connect(airGain); airGain.connect(fxSum);
+  // Weight: an octave below the bass (AudioWorklet), smoothed to a round tone and kept above 28 Hz
+  const subSrc = lr4('lowpass', 120), subSmooth = lr4('lowpass', 90), subHp = biq('highpass', 28), subGain = gain(0);
+  toneHi.connect(subSrc.in); subSmooth.out.connect(subHp); subHp.connect(subGain); subGain.connect(fxSum);
+  let subNode = null, subReady = false;
+  ctx.audioWorklet.addModule('js/octave-worklet.js').then(() => {
+    subNode = new AudioWorkletNode(ctx, 'sub-octave', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    subSrc.out.connect(subNode); subNode.connect(subSmooth.in); subReady = true;
+  }).catch(err => { try { console.warn('Weight (sub octave) unavailable', err); } catch (_) {} });
+  // Live picture of the four bands: level, stereo width (side against mid) and how much each is compressing.
+  function fxBands() {
+    return fxBand.map(b => {
+      b.aL.getFloatTimeDomainData(b.bL); b.aR.getFloatTimeDomainData(b.bR);
+      let m = 0, sd = 0; for (let i = 0; i < b.bL.length; i++) { const l = b.bL[i], r = b.bR[i]; m += (l + r) * (l + r); sd += (l - r) * (l - r); }
+      m = Math.sqrt(m / b.bL.length) / 2; sd = Math.sqrt(sd / b.bL.length) / 2;
+      const lvl = g2db(Math.sqrt(m * m + sd * sd)), wid = m + sd > 1e-6 ? sd / (m + sd) : 0;
+      return { level: lvl, width: wid, gr: b.c.reduction || 0 };
+    });
   }
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.15;
   const limiterBypass = gain(0), limiterOn = gain(1);
-  // Spatial enhancer: mid/side widener. Side (the difference between left and right) is turned up to
-  // widen, or down to narrow (0% = mono). Bass in the side signal is never widened, so the low end stays centred.
-  //   mid  = (L + R) / 2      side = (L - R) / 2      L' = mid + side·w      R' = mid - side·w
-  const wideOut = gain(), spDry = gain(1), spWet = gain(0);
-  limiterIn.connect(spDry); spDry.connect(wideOut);
-  {
-    const split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2);
-    const mid = gain(), side = gain();
-    const lToMid = gain(0.5), rToMid = gain(0.5), lToSide = gain(0.5), rToSide = gain(-0.5);
-    const toStereo = stereo(); limiterIn.connect(toStereo); toStereo.connect(split);
-    split.connect(lToMid, 0); split.connect(rToMid, 1); split.connect(lToSide, 0); split.connect(rToSide, 1);
-    lToMid.connect(mid); rToMid.connect(mid); lToSide.connect(side); rToSide.connect(side);
-    // side·all + highpass(side)·extra: exactly the side signal at 100%, with only the part above 150 Hz pushed wider beyond that
-    const sideHigh = ctx.createBiquadFilter(); sideHigh.type = 'highpass'; sideHigh.frequency.value = 150; sideHigh.Q.value = Math.SQRT1_2;
-    const allW = gain(1), extraW = gain(0), sideSum = gain(), sideInv = gain(-1);
-    side.connect(allW); side.connect(sideHigh); sideHigh.connect(extraW); allW.connect(sideSum); extraW.connect(sideSum);
-    mid.connect(out, 0, 0); mid.connect(out, 0, 1);
-    sideSum.connect(out, 0, 0); sideSum.connect(sideInv); sideInv.connect(out, 0, 1);
-    out.connect(spWet); spWet.connect(wideOut);
-    var spatial = { allW, extraW };
-  }
+  const wideOut = fxOut;
   wideOut.connect(limiter); limiter.connect(limiterOn); wideOut.connect(limiterBypass);
   const master = gain();
   limiterOn.connect(master); limiterBypass.connect(master);
@@ -342,19 +371,7 @@ const Engine = (() => {
     (s.geq || []).forEach((v, i) => { if (geq[i]) ramp(geq[i].gain, Math.max(-12, Math.min(12, +v || 0)), 0.1); });
     ramp(geqOn.gain, gOn ? 1 : 0, 0.08); ramp(geqOff.gain, gOn ? 0 : 1, 0.08);
     ramp(hpf.frequency, s.hpf ? 60 : 20, 0.1);
-    const mbOn = !!s.mbOn;
-    ramp(dry.gain, mbOn ? 0 : 1, 0.08); ramp(wet.gain, mbOn ? 1 : 0, 0.08);
-    const amt = Math.max(0, Math.min(3, s.mbAmount == null ? 1 : +s.mbAmount)); // 0 gentle … 3 strong
-    for (const [k, c] of Object.entries(mb)) {
-      c.threshold.value = -12 - 6 * amt - (k === 'mid' ? 0 : 2); c.ratio.value = 1.5 + amt; c.attack.value = k === 'low' ? 0.03 : k === 'mid' ? 0.012 : 0.004; c.release.value = k === 'low' ? 0.35 : 0.2;
-      mbMake[k].gain.value = db2g(1.5 * amt);
-    }
-    // spatial enhancer
-    const spOn = !!s.spatialOn, w = Math.max(0, Math.min(2, s.width == null ? 1.4 : +s.width)), bassC = s.bassCentre !== false;
-    ramp(spDry.gain, spOn ? 0 : 1, 0.08); ramp(spWet.gain, spOn ? 1 : 0, 0.08);
-    // With "keep bass centred", side bass is never widened past 100% (it can still be narrowed). Without it, all of the side signal follows the width.
-    ramp(spatial.allW.gain, bassC ? Math.min(1, w) : w, 0.1);
-    ramp(spatial.extraW.gain, bassC ? Math.max(0, w - 1) : 0, 0.1);
+    applyFx(s.fx || {});
     const limOn = s.limiterOn !== false;
     limiter.threshold.value = Math.max(-12, Math.min(0, s.ceiling == null ? -1.5 : +s.ceiling));
     ramp(limiterOn.gain, limOn ? 1 : 0, 0.05); ramp(limiterBypass.gain, limOn ? 0 : 1, 0.05);
@@ -367,6 +384,31 @@ const Engine = (() => {
     updateDuck();
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
+  const FX_DEFAULT = { on: false, glue: 0.5, tone: 0, width: 1, weight: 0, air: 0, xover: [120, 1000, 6000], weightSrc: 120, airSrc: 5000, bassCentre: true,
+    bands: [{ thr: -24, ratio: 2.5, att: 30, rel: 300, gain: 0, width: 1 }, { thr: -22, ratio: 2.5, att: 15, rel: 200, gain: 0, width: 1 },
+      { thr: -22, ratio: 2.5, att: 8, rel: 150, gain: 0, width: 1.15 }, { thr: -24, ratio: 2.5, att: 4, rel: 120, gain: 0, width: 1.3 }] };
+  const cl = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
+  // Glue, Tone and Width (the simple knobs) scale the detailed settings, as in the plugin.
+  function applyFx(f) {
+    const on = !!f.on;
+    ramp(fxDry.gain, on ? 0 : 1, 0.08); ramp(fxWet.gain, on ? 1 : 0, 0.08);
+    const tone = cl(f.tone, -1, 1, 0); ramp(toneLo.gain, -tone * 4, 0.1); ramp(toneHi.gain, tone * 4, 0.1);
+    const xo = (f.xover || FX_DEFAULT.xover), x1 = cl(xo[0], 40, 400, 120), x2 = cl(xo[1], x1 * 1.5, 4000, 1000), x3 = cl(xo[2], x2 * 1.5, 16000, 6000);
+    X.lowHigh[0].set(x2); X.lowHigh[1].set(x2); X.s1[0].set(x1); X.s1[1].set(x1); X.s3[0].set(x3); X.s3[1].set(x3); X.ap1.frequency.value = x1; X.ap3.frequency.value = x3;
+    const scale = cl(f.glue, 0, 1, 0.5) / 0.5, W = cl(f.width, 0, 2, 1), bassC = f.bassCentre !== false;
+    fxBand.forEach((b, i) => {
+      const p = (f.bands || [])[i] || FX_DEFAULT.bands[i];
+      b.c.threshold.value = cl(p.thr, -60, 0, -24);
+      b.c.ratio.value = Math.max(1, Math.min(20, 1 + (cl(p.ratio, 1, 20, 2.5) - 1) * scale));
+      b.c.attack.value = cl(p.att, 0.5, 500, 10) / 1000; b.c.release.value = cl(p.rel, 10, 2000, 200) / 1000;
+      ramp(b.g.gain, db2g(cl(p.gain, -12, 12, 0)), 0.1);
+      let w = Math.min(3, cl(p.width, 0, 2, 1) * W); if (i === 0 && bassC) w = Math.min(1, w); // lows stay centred
+      ramp(b.ws.w.gain, w, 0.1);
+    });
+    subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, cl(f.weight, 0, 1, 0) * 1.1, 0.1);
+    const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
+    ramp(airGain.gain, cl(f.air, 0, 1, 0) * 1.6, 0.1);
+  }
 
   /* ---------- output device ---------- */
   async function outputs() {
@@ -423,5 +465,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, get subReady() { return subReady; } };
 })();

@@ -246,12 +246,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Settings: recommended marks and "Use recommended"
   await win.click('#bSettings');
   const marks = await win.$$eval('#dlgSettings .recmark', els => els.length);
-  ok(marks >= 9, `sound sliders have recommended marks (${marks})`);
+  ok(marks >= 7, `sound sliders have recommended marks (${marks})`);
   ok((await win.textContent('#dlgSettings')).includes('✓ recommended'), 'settings at the recommended value say so');
   await win.evaluate(() => { const el = document.getElementById('sTarget'); el.value = -12; el.dispatchEvent(new Event('input', { bubbles: true })); window.confirm = () => true; });
   ok((await win.textContent('#sTarget >> xpath=ancestor::label')).includes('recommended -16 LUFS'), 'a changed setting shows the recommended value');
   await win.click('#sRec'); await sleep(200);
-  ok(await sp(() => SP.S.settings.targetLufs === -16 && SP.S.settings.masterDb === 0), '"Use recommended sound" puts it back');
+  ok(await sp(() => SP.S.settings.targetLufs === -16 && SP.S.settings.masterDb === 0 && SP.S.settings.fx.on === false && SP.S.settings.fx.glue === 0.5), '"Use recommended sound" puts it back');
   ok((await win.textContent('#streamBox legend')).includes('by StreamingIdiot'), 'Settings has Streaming by StreamingIdiot');
   // YouTube: only the stream key is needed
   await win.click('.set-tab[data-pane=stream]');
@@ -422,41 +422,92 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   fs.renameSync(files[2] + '.moved', files[2]);
   await win.keyboard.press('Escape');
 
-  // Spatial enhancer: a left-only 1 kHz tone, measured at the output meters
+  // Audio Fixer: width (a left-only 1 kHz tone at the output meters), Weight, Air, Glue, Tone, and the panel
+  ok(await sp(() => SP.E.subReady), 'the Weight (sub octave) worklet loaded');
   const levels = await sp(async () => {
     const E = SP.E, ctx = E.ctx, n = ctx.sampleRate * 2;
-    const make = chans => { const b = ctx.createBuffer(chans, n, ctx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = 0.2 * Math.sin(2 * Math.PI * 1000 * i / ctx.sampleRate); return b; };
+    const make = (chans, hz = 1000, amp = 0.2) => { const b = ctx.createBuffer(chans, n, ctx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = amp * Math.sin(2 * Math.PI * hz * i / ctx.sampleRate); return b; };
     const stereoLeft = make(2), mono = make(1);
-    const measure = async (buf, settings) => {
+    const base = SP.fxClone(E.FX_DEFAULT); base.bands.forEach(b => { b.width = 1; });
+    const fxs = o => ({ fx: { ...base, on: true, glue: 0, ...o } });
+    const measure = async (buf, settings, freqs) => {
       Object.assign(SP.S.settings, settings); SP.applySettings();
-      await new Promise(r => setTimeout(r, 250));
+      await new Promise(r => setTimeout(r, 300));
       E.playHot('probe', buf, -6, null, false);
-      await new Promise(r => setTimeout(r, 500));
-      const m = E.meters(); E.stopHot('probe', 0.01);
+      await new Promise(r => setTimeout(r, 600));
+      const m = E.meters(), spec = freqs ? E.spectrum(freqs) : null, bands = E.fxBands(); E.stopHot('probe', 0.01);
       await new Promise(r => setTimeout(r, 150));
-      return { L: m.rmsL, R: m.rmsR };
+      return { L: m.rmsL, R: m.rmsR, sp: spec, gr: Math.min(...bands.map(b => b.gr)) };
     };
     const out = {
-      off: await measure(stereoLeft, { spatialOn: false }),
-      w100: await measure(stereoLeft, { spatialOn: true, width: 1 }),
-      w200: await measure(stereoLeft, { spatialOn: true, width: 2 }),
-      w0: await measure(stereoLeft, { spatialOn: true, width: 0 }),
-      mono: await measure(mono, { spatialOn: false }),
-      monoWide: await measure(mono, { spatialOn: true, width: 2 })
+      off: await measure(stereoLeft, { fx: { ...base, on: false } }),
+      w100: await measure(stereoLeft, fxs({ width: 1 })),
+      w200: await measure(stereoLeft, fxs({ width: 2 })),
+      w0: await measure(stereoLeft, fxs({ width: 0 })),
+      mono: await measure(mono, { fx: { ...base, on: false } }),
+      monoWide: await measure(mono, fxs({ width: 2 })),
+      sub0: await measure(make(1, 80), fxs({ weight: 0 }), [40, 80]),
+      sub1: await measure(make(1, 80), fxs({ weight: 1 }), [40, 80]),
+      air0: await measure(make(1, 6000), fxs({ air: 0 }), [6000, 12000]),
+      air1: await measure(make(1, 6000), fxs({ air: 1 }), [6000, 12000]),
+      t0: await measure(make(1, 10000), fxs({ tone: 0 })),
+      t1: await measure(make(1, 10000), fxs({ tone: 1 })),
+      glue0: await measure(make(1, 300, 0.9), fxs({ glue: 0 })),
+      glue1: await measure(make(1, 300, 0.9), fxs({ glue: 1 }))
     };
-    Object.assign(SP.S.settings, { spatialOn: false, width: 1.4 }); SP.applySettings();
+    SP.S.settings.fx = SP.fxClone(E.FX_DEFAULT); SP.applySettings();
     return out;
   });
   const db = v => v.toFixed(1);
-  console.log('INFO spatial (L/R dBFS): ' + Object.entries(levels).map(([k, v]) => `${k} ${db(v.L)}/${db(v.R)}`).join(' | '));
-  ok(levels.off.R < levels.off.L - 40 && levels.w100.R < levels.w100.L - 40, 'spatial at 100% leaves a left-only sound on the left');
-  ok(Math.abs((levels.w200.L - levels.w200.R) - 9.54) < 1, `spatial at 200% spreads it: right is ${db(levels.w200.L - levels.w200.R)} dB below left (9.5 expected)`);
-  ok(Math.abs(levels.w0.L - levels.w0.R) < 0.5, 'spatial at 0% makes it mono');
+  console.log('INFO fixer (L/R dBFS): ' + Object.entries(levels).map(([k, v]) => `${k} ${db(v.L)}/${db(v.R)}`).join(' | '));
+  console.log(`INFO fixer: 40 Hz ${db(levels.sub0.sp[0])} -> ${db(levels.sub1.sp[0])}, 12 kHz ${db(levels.air0.sp[1])} -> ${db(levels.air1.sp[1])}, glue GR ${db(levels.glue0.gr)} -> ${db(levels.glue1.gr)}`);
+  ok(levels.off.R < levels.off.L - 40 && levels.w100.R < levels.w100.L - 40, 'Audio Fixer off, or Width 100%, leaves a left-only sound on the left');
+  ok(Math.abs(levels.w100.L - levels.off.L) < 0.5, `with Glue at 0 the Fixer's bands add back up flat (${db(levels.w100.L - levels.off.L)} dB)`);
+  ok(Math.abs((levels.w200.L - levels.w200.R) - 9.54) < 1, `Width 200% spreads it: right is ${db(levels.w200.L - levels.w200.R)} dB below left (9.5 expected)`);
+  ok(Math.abs(levels.w0.L - levels.w0.R) < 0.5, 'Width 0% makes it mono');
   ok(Math.abs(levels.mono.L - levels.mono.R) < 0.5, 'a mono file plays on both speakers');
   ok(Math.abs(levels.monoWide.L - levels.monoWide.R) < 0.5, 'widening leaves a mono file centred');
+  ok(levels.sub1.sp[0] - levels.sub0.sp[0] > 12, `Weight adds an octave below: 40 Hz rises ${db(levels.sub1.sp[0] - levels.sub0.sp[0])} dB for an 80 Hz note`);
+  ok(levels.air1.sp[1] - levels.air0.sp[1] > 12, `Air adds an octave above: 12 kHz rises ${db(levels.air1.sp[1] - levels.air0.sp[1])} dB for a 6 kHz note`);
+  ok(Math.abs((levels.t1.L - levels.t0.L) - 4) < 1, `Tone brighter lifts the highs (${db(levels.t1.L - levels.t0.L)} dB at 10 kHz)`);
+  ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);
+  const mig = await sp(() => [SP.fxMigrate({ mbOn: true, mbAmount: 1, spatialOn: true, width: 1.5, bassCentre: false }), SP.fxMigrate({ mbOn: false, spatialOn: false }), SP.fxMigrate({ fx: { on: true, air: 0.4, bands: [{ thr: -30 }] } })]);
+  ok(mig[0].on && mig[0].glue === 0.5 && mig[0].width === 1.5 && mig[0].bassCentre === false && !mig[1].on && mig[1].width === 1, 'old multiband and spatial settings carry over to the Audio Fixer');
+  ok(mig[2].air === 0.4 && mig[2].bands[0].thr === -30 && mig[2].bands[0].ratio === 2.5 && mig[2].bands.length === 4 && mig[2].xover.length === 3, 'saved Fixer settings fill in anything missing');
+
   await win.click('#bSettings');
-  await win.click('.set-tab[data-pane=tone]');
-  ok(await win.isVisible('#sSpatial') && (await win.textContent('#sWidthTxt')).includes('140%'), 'Settings has the spatial enhancer (140% to start)');
+  await win.click('.set-tab[data-pane=fixer]');
+  ok(await win.isVisible('#afx') && (await win.textContent('.afx-title')).includes('StreamingIdiot'), 'Settings has the Audio Fixer panel');
+  const kn = await win.$$eval('#afxSimple .afx-k', els => els.map(e => e.dataset.k));
+  ok(kn.join() === 'weight,air,glue,tone,width,volume', `the simple view has Weight, Air, Glue, Tone, Width and Volume (${kn})`);
+  ok(!(await win.$('#sSpatial')) && !(await win.$('#sMb')), 'the old spatial enhancer and multiband compressor are gone');
+  await win.focus('.afx-k[data-k=weight] .afx-knob'); await win.keyboard.press('ArrowUp'); await win.keyboard.press('ArrowUp');
+  ok(await sp(() => Math.abs(SP.S.settings.fx.weight - 0.02) < 1e-6), 'arrow keys turn a knob');
+  ok((await win.getAttribute('.afx-k[data-k=weight] .afx-knob', 'aria-valuetext')) === '2%', 'the knob says its value');
+  await win.dblclick('.afx-k[data-k=weight] .afx-knob');
+  ok(await sp(() => SP.S.settings.fx.weight === 0), 'double-click puts a knob back to its default');
+  const kb = await win.$eval('.afx-k[data-k=glue] .afx-knob', e => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await win.mouse.move(kb.x, kb.y); await win.mouse.down(); await win.mouse.move(kb.x, kb.y - 120, { steps: 6 }); await win.mouse.up();
+  ok(await sp(() => SP.S.settings.fx.glue === 1), 'dragging a knob up turns it up');
+  await win.focus('.afx-k[data-k=volume] .afx-knob'); await win.keyboard.press('PageDown');
+  ok(await sp(() => Math.abs(SP.S.settings.masterDb + 4) < 0.01 && Math.abs(+document.getElementById('mMaster').value + 4) < 0.01), 'Volume is the master level (the main slider follows)');
+  await sp(() => { SP.S.settings.masterDb = 0; SP.applySettings(); });
+  ok((await win.getAttribute('.afx-k[data-k=volume] .afx-knob', 'aria-valuenow')) === '0', 'the Volume knob follows the master slider');
+  await win.click('#fxOn');
+  ok(await sp(() => SP.S.settings.fx.on === true), 'the On switch turns the Fixer on');
+  await sleep(400);
+  ok(await sp(() => document.getElementById('fxVis').width > 0 && /Output silent|^$/.test(document.getElementById('fxSilent').textContent)), 'the band picture draws (and says when nothing is playing)');
+  await win.click('.afx-seg button[data-view=detailed]');
+  ok(await win.isVisible('#afxDetail') && !(await win.isVisible('#afxSimple')), 'Detailed shows every band');
+  ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 6, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources and ceiling');
+  ok((await win.textContent('#afxBands')).includes('120 to 1.0k Hz'), 'each band shows its range');
+  await sp(() => { window._fxc = window.confirm; window.confirm = () => true; });
+  await win.click('#fxReset');
+  await waitFor(() => SP.S.settings.fx.glue === 0.5, null, 3000);
+  ok(await sp(() => SP.S.settings.fx.glue === 0.5 && SP.S.settings.fx.on === true), 'Reset puts the Fixer back to its defaults (staying on)');
+  await sp(() => { window.confirm = window._fxc; });
+  await win.click('.afx-seg button[data-view=simple]');
+  await sp(() => { SP.S.settings.fx = SP.fxClone(SP.E.FX_DEFAULT); SP.applySettings(); });
   await win.click('#dlgSettings button[value=close]');
 
   // Video output screen chooser
@@ -491,7 +542,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Phones: connect to the stand-in WordPress site
   await win.click('#bSettings');
   await win.click('.set-tab[data-pane=phones]');
-  ok(await win.isVisible('#sWpCode') && !(await win.isVisible('#sSpatial')), 'Settings is split into sections (Phones shows only the phone settings)');
+  ok(await win.isVisible('#sWpCode') && !(await win.isVisible('#afx')), 'Settings is split into sections (Phones shows only the phone settings)');
   await win.fill('#sWpCode', wpCode); await win.dispatchEvent('#sWpCode', 'change');
   await win.check('#sWpOn');
   await win.click('#sWpTest');

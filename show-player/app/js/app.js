@@ -81,9 +81,9 @@
   /* ---------- state ---------- */
   const DEFAULTS = {
     outputId: '', normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
-    eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, mbOn: false, mbAmount: 1, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
+    eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
-    spatialOn: false, width: 1.4, bassCentre: true, videoDisplay: null, trimNew: true,
+    videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, showMode: false, touch: false, micProfiles: [], micProfile: 'auto', updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
     stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
@@ -93,9 +93,10 @@
   // Recommended values, shown with a ▲ mark in Settings. Master, balance and the trims are marked but
   // "Use recommended" leaves them alone, because they're set for the room.
   const REC = { normalize: true, targetLufs: -16, maxBoost: 9, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
-    eqOn: true, hpf: true, mbOn: false, mbAmount: 1, spatialOn: false, width: 1.3, bassCentre: true, duckDb: -12, hotDb: 0,
+    eqOn: true, hpf: true, duckDb: -12, hotDb: 0,
     xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10, fillerAuto: true, autoResume: true, trimNew: true };
   const ROOM_KEYS = ['masterDb', 'balance', 'trimL', 'trimR'];
+  const fx = { knobs: {}, view: 'simple', raf: 0 };
   const newShow = () => ({ id: uid(), name: 'Recital', tracks: [], breaks: [], filler: [], fillerOpts: { loop: true, shuffle: false, levelDb: -6 }, hotCues: Array(8).fill(null) });
   const S = {
     settings: { ...DEFAULTS, geq: Array(32).fill(0) }, show: newShow(), filePath: null, dirty: false, selectedId: null,
@@ -2467,9 +2468,7 @@
       return h('label', null, val, inp, b.f >= 1000 ? `${b.f / 1000}k` : `${b.f}`);
     }));
     if (!$('sEq').nextElementSibling || !$('sEq').nextElementSibling.classList.contains('eq-rec')) $('sEq').after(h('p', { class: 'eq-rec' }, '▲ Recommended: all at 0 dB (flat). Only change them if the room needs it, for example −2 dB at 250 Hz for a boomy hall.'));
-    ck('sSpatial', 'spatialOn'); ck('sBassC', 'bassCentre');
-    sl('sWidth', 'width', 'sWidthTxt', v => `${Math.round(v * 100)}%${v === 0 ? ' · mono' : v < 1 ? ' · narrower' : v === 1 ? ' · unchanged' : ' · wider'}`);
-    ck('sMb', 'mbOn'); sl('sMbAmt', 'mbAmount', 'sMbTxt', v => ['gentle', 'light', 'medium', '', 'firm', '', 'strong'][v * 2] || String(v));
+    fxRender();
     $('sDefTrans').value = S.settings.defTrans; $('sDefTrans').onchange = safe(() => { S.settings.defTrans = $('sDefTrans').value; saveSettings(); });
     nm('sXfade', 'xfade', 0.5, 30, ' s'); nm('sFade', 'fadeSec', 0.5, 20, ' s'); nm('sFadeOut', 'fadeOutSec', 0.5, 20, ' s'); nm('sCueWarn', 'cueWarn', 0, 60, ' s');
     ck('sFillAuto', 'fillerAuto'); ck('sResume', 'autoResume'); ck('sTrimNew', 'trimNew');
@@ -3230,8 +3229,8 @@
     const r = rcAnalyse(), F = E.GEQ_FREQS;
     S.settings.geq = r.gains; S.settings.geqOn = true; applySettings();
     rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcApply').disabled = true; $('rcGo').disabled = true;
-    // the multiband compressor would change the noise's balance while checking, so it is bypassed for the check
-    const mbWas = S.settings.mbOn; if (mbWas) E.apply({ ...S.settings, mbOn: false });
+    // the Audio Fixer would change the noise's balance while checking, so it is bypassed for the check
+    const mbWas = S.settings.fx && S.settings.fx.on; if (mbWas) E.apply({ ...S.settings, fx: { ...S.settings.fx, on: false } });
     try {
       await sleepAbort(400);
       const m = await rcMeasureOnce({ viaGeq: true });
@@ -3497,6 +3496,181 @@
     runPreflight();
   });
 
+  /* ---------- Audio Fixer (Settings ▸ Audio Fixer) ----------
+     The StreamingIdiot Audio Fixer plugin's simple view: Weight and Air, Glue, Tone, Width and Volume, with a live
+     picture of the four bands. Detailed shows every band's own settings. Glue, Tone and Width scale those settings. */
+  function fxClone(f) { return JSON.parse(JSON.stringify(f)); }
+  // Old settings (multiband compressor + spatial enhancer) carry over: either one on turns the Fixer on.
+  function fxMigrate(s) {
+    const d = fxClone(E.FX_DEFAULT);
+    if (s && s.fx && typeof s.fx === 'object') {
+      const f = { ...d, ...s.fx };
+      f.xover = Array.isArray(s.fx.xover) && s.fx.xover.length === 3 ? s.fx.xover.map(Number) : d.xover;
+      f.bands = d.bands.map((b, i) => ({ ...b, ...((Array.isArray(s.fx.bands) && s.fx.bands[i]) || {}) }));
+      return f;
+    }
+    if (!s) return d;
+    if (s.mbOn || s.spatialOn) {
+      d.on = true;
+      d.glue = s.mbOn ? clamp((+s.mbAmount || 1) / 2, 0, 1) : 0;
+      d.width = s.spatialOn ? clamp(+s.width || 1, 0, 2) : 1;
+    }
+    if (s.bassCentre === false) d.bassCentre = false;
+    return d;
+  }
+  const fxSet = (k, v) => { S.settings.fx[k] = v; applySettings(); saveSettings(); };
+  const fxBandSet = (i, k, v) => { S.settings.fx.bands[i][k] = v; applySettings(); saveSettings(); };
+  const fxPct = v => `${Math.round(v * 100)}%`;
+  const fxHz = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`;
+  // A knob like the plugin's: a ring of ticks (dark up to the value), a navy body and a white pointer.
+  // Drag up/down (Shift for fine), wheel, arrow keys, Home/End, double-click for the default.
+  function fxKnob(o) {
+    const NS = 'http://www.w3.org/2000/svg', N = o.big ? 41 : 31, R = 50;
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('class', 'afx-dial');
+    const ticks = [];
+    for (let i = 0; i < N; i++) {
+      const a = (-135 + 270 * i / (N - 1)) * Math.PI / 180, l = document.createElementNS(NS, 'line');
+      const r1 = R - 2, r2 = R - (o.big ? 9 : 10);
+      l.setAttribute('x1', 50 + Math.sin(a) * r1); l.setAttribute('y1', 50 - Math.cos(a) * r1);
+      l.setAttribute('x2', 50 + Math.sin(a) * r2); l.setAttribute('y2', 50 - Math.cos(a) * r2);
+      l.setAttribute('class', 'tk'); svg.append(l); ticks.push(l);
+    }
+    const body = document.createElementNS(NS, 'circle'); body.setAttribute('cx', 50); body.setAttribute('cy', 50); body.setAttribute('r', 34); body.setAttribute('class', 'bd');
+    const disk = document.createElementNS(NS, 'circle'); disk.setAttribute('cx', 47.5); disk.setAttribute('cy', 46.5); disk.setAttribute('r', 27); disk.setAttribute('class', 'dk');
+    const ptr = document.createElementNS(NS, 'line'); ptr.setAttribute('x1', 50); ptr.setAttribute('y1', o.big ? 29 : 37); ptr.setAttribute('x2', 50); ptr.setAttribute('y2', 21); ptr.setAttribute('class', 'pt');
+    svg.append(body, disk, ptr);
+    const val = h('span', { class: 'afx-val' }), cen = o.big ? h('span', { class: 'afx-cen' }) : null;
+    const dial = h('div', { class: 'afx-knob', tabindex: '0', role: 'slider', 'aria-label': o.label, 'aria-valuemin': String(o.min), 'aria-valuemax': String(o.max), title: o.desc ? `${o.desc}. Drag, scroll or use the arrow keys; double-click for the default.` : 'Drag, scroll or use the arrow keys; double-click for the default.' }, svg);
+    if (cen) dial.append(cen);
+    const el = h('div', { class: `afx-k${o.big ? ' big' : ''}${o.cls ? ' ' + o.cls : ''}`, 'data-k': o.key || '' },
+      o.ends ? h('div', { class: 'afx-ends' }, h('span', null, o.ends[0]), h('span', null, o.ends[1])) : null,
+      dial, h('div', { class: 'afx-name' }, h('b', null, o.label), ' ', val), o.desc ? h('div', { class: 'afx-desc' }, o.desc) : null);
+    const step = o.step || (o.max - o.min) / 100, snap = v => clamp(Math.round(v / step) * step, o.min, o.max);
+    const pos = v => (v - o.min) / (o.max - o.min);
+    function refresh() {
+      const v = o.get(), p = pos(v), on = Math.round(p * (N - 1)), mid = o.bipolar ? Math.round((N - 1) / 2) : -1;
+      ticks.forEach((t, i) => {
+        const lit = o.bipolar ? (on >= mid ? i >= mid && i <= on : i <= mid && i >= on) : i <= on;
+        t.classList.toggle('on', lit); t.classList.toggle('zero', o.zeroAt != null && i === Math.round(pos(o.zeroAt) * (N - 1)));
+      });
+      ptr.setAttribute('transform', `rotate(${-135 + 270 * p} 50 50)`);
+      const txt = o.fmt(v); val.textContent = txt; if (cen) cen.textContent = txt;
+      dial.setAttribute('aria-valuenow', String(+v.toFixed(4))); dial.setAttribute('aria-valuetext', txt);
+    }
+    const setv = v => { v = snap(v); if (Math.abs(v - o.get()) < 1e-9) return; o.set(+v.toFixed(6)); refresh(); };
+    let drag = null;
+    dial.addEventListener('pointerdown', e => { if (e.button) return; dial.focus(); drag = { y: e.clientY, v: o.get() }; dial.setPointerCapture(e.pointerId); el.classList.add('drag'); e.preventDefault(); });
+    dial.addEventListener('pointermove', e => { if (!drag) return; const span = o.max - o.min; setv(drag.v + (drag.y - e.clientY) / (e.shiftKey ? 800 : 180) * span); });
+    const end = () => { drag = null; el.classList.remove('drag'); };
+    dial.addEventListener('pointerup', end); dial.addEventListener('pointercancel', end);
+    dial.addEventListener('wheel', e => { e.preventDefault(); setv(o.get() + (e.deltaY < 0 ? step : -step) * (e.shiftKey ? 1 : 2)); }, { passive: false });
+    dial.addEventListener('dblclick', () => { o.set(o.def); refresh(); });
+    dial.addEventListener('keydown', e => {
+      const k = e.key, big = (o.max - o.min) / 10;
+      const nv = k === 'ArrowUp' || k === 'ArrowRight' ? o.get() + step : k === 'ArrowDown' || k === 'ArrowLeft' ? o.get() - step
+        : k === 'PageUp' ? o.get() + big : k === 'PageDown' ? o.get() - big : k === 'Home' ? o.min : k === 'End' ? o.max : null;
+      if (nv == null) return; e.preventDefault(); e.stopPropagation(); setv(nv);
+    });
+    refresh();
+    return { el, refresh, dial };
+  }
+  const FX_BANDS = [{ name: 'Lows', c: '#7b5cd6' }, { name: 'Low mids', c: '#3d7fe0' }, { name: 'High mids', c: '#1fae9a' }, { name: 'Highs', c: '#e0a526' }];
+  function fxRanges() { const x = S.settings.fx.xover; return [[20, x[0]], [x[0], x[1]], [x[1], x[2]], [x[2], 20000]]; }
+  function fxRender() {
+    const box = $('afx'); if (!box) return;
+    const f = S.settings.fx; fx.knobs = {};
+    const K = (key, o) => (fx.knobs[key] = fxKnob({ key, ...o }));
+    $('fxOn').checked = !!f.on; box.classList.toggle('off', !f.on);
+    $('fxOn').onchange = safe(() => { fxSet('on', $('fxOn').checked); box.classList.toggle('off', !f.on); });
+    // simple view
+    const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
+    $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Adds an octave below your bass', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
+    $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'Adds an octave above your highs', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
+    $('afxRow').replaceChildren(
+      K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
+      K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
+      K('width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
+      K('volume', { label: 'Volume', desc: 'Peaks are held under the ceiling', cls: 'vol', min: -30, max: 12, step: 0.5, def: 0, zeroAt: 0, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
+    // detailed view
+    const cols = S.settings.fx.bands.map((b, i) => {
+      const g = k => () => S.settings.fx.bands[i][k], st = k => v => fxBandSet(i, k, v), d = E.FX_DEFAULT.bands[i];
+      const gr = h('div', { class: 'afx-gr', title: 'How much this band is being turned down right now' }, h('i'), h('span', null, '0.0 dB'));
+      return h('div', { class: 'afx-band', style: `--bc:${FX_BANDS[i].c}` }, h('h4', null, FX_BANDS[i].name, h('small', { 'data-range': i })), gr,
+        h('div', { class: 'afx-grid' },
+          fxKnob({ label: 'Threshold', min: -60, max: 0, step: 0.5, def: d.thr, get: g('thr'), set: st('thr'), fmt: v => `${v} dB` }).el,
+          fxKnob({ label: 'Ratio', min: 1, max: 20, step: 0.1, def: d.ratio, get: g('ratio'), set: st('ratio'), fmt: v => `${v.toFixed(1)}:1` }).el,
+          fxKnob({ label: 'Attack', min: 0.5, max: 200, step: 0.5, def: d.att, get: g('att'), set: st('att'), fmt: v => `${v} ms` }).el,
+          fxKnob({ label: 'Release', min: 10, max: 1000, step: 5, def: d.rel, get: g('rel'), set: st('rel'), fmt: v => `${v} ms` }).el,
+          fxKnob({ label: 'Gain', min: -12, max: 12, step: 0.5, def: d.gain, bipolar: true, get: g('gain'), set: st('gain'), fmt: dbTxt }).el,
+          fxKnob({ label: 'Width', min: 0, max: 2, step: 0.01, def: d.width, zeroAt: 1, get: g('width'), set: st('width'), fmt: fxPct }).el));
+    });
+    const xo = (i, lo, hi) => fxKnob({ label: `Crossover ${i + 1}`, min: lo, max: hi, step: lo < 200 ? 1 : 10, def: E.FX_DEFAULT.xover[i], get: () => S.settings.fx.xover[i], set: v => { S.settings.fx.xover[i] = v; applySettings(); saveSettings(); fxRanges(); fxRangeText(); }, fmt: fxHz }).el;
+    $('afxBands').replaceChildren(...cols);
+    $('afxMore').replaceChildren(xo(0, 40, 400), xo(1, 400, 4000), xo(2, 2000, 16000),
+      fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
+      fxKnob({ label: 'Air from', desc: 'Highs above this make the air octave', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
+      fxKnob({ label: 'Ceiling', desc: 'The safety limiter', min: -9, max: 0, step: 0.5, def: -1.5, get: () => S.settings.ceiling, set: v => { S.settings.ceiling = v; applySettings(); saveSettings(); }, fmt: v => `${v} dBFS` }).el);
+    $('fxBassC').checked = f.bassCentre !== false; $('fxBassC').onchange = safe(() => fxSet('bassCentre', $('fxBassC').checked));
+    $('fxReset').onclick = safe(async () => {
+      if (!(await ask('Put every Audio Fixer setting back to its default?\n\nIt stays on or off as it is now; the volume and ceiling are left alone.', 'Reset'))) return;
+      const was = !!S.settings.fx.on; S.settings.fx = { ...fxClone(E.FX_DEFAULT), on: was }; applySettings(); saveSettings(); fxRender(); toast('Audio Fixer reset.');
+    });
+    document.querySelectorAll('#afx .afx-seg button').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.view === fx.view));
+      b.onclick = () => { fx.view = b.dataset.view; fxRender(); };
+    });
+    $('afxSimple').hidden = fx.view !== 'simple'; $('afxDetail').hidden = fx.view !== 'detailed';
+    fxRangeText(); fxLoop();
+  }
+  function fxRangeText() {
+    const r = fxRanges(), t = ([a, b]) => `${a >= 1000 ? (a / 1000).toFixed(1) + 'k' : Math.round(a)} to ${b >= 1000 ? (b / 1000).toFixed(1) + 'k' : Math.round(b)} Hz`;
+    document.querySelectorAll('#afx [data-range]').forEach(el => { el.textContent = t(r[+el.dataset.range]); });
+    fx.rangeTxt = r.map(t);
+  }
+  // The picture: one pill per band. Its height is the band's level, its width the stereo width, and a lid
+  // comes down on top while that band is compressing. Runs only while the panel is on screen.
+  function fxLoop() {
+    if (fx.raf) return;
+    const tick = () => {
+      fx.raf = 0;
+      const cv = $('fxVis');
+      if (!cv || !$('dlgSettings').open || cv.closest('[hidden]')) return;
+      fx.raf = requestAnimationFrame(tick);
+      const now = performance.now(); if (now - (fx.last || 0) < 33) return; fx.last = now;
+      fxDraw(cv);
+    };
+    fx.raf = requestAnimationFrame(tick);
+  }
+  function fxDraw(cv) {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const on = S.settings.fx.on, bands = E.fxBands(); fx.lastBands = bands;
+    const smooth = fx.sm || (fx.sm = bands.map(() => ({ l: 0, w: 0, g: 0 })));
+    const base = H - 30, cw = W / 4; let loud = false;
+    c.strokeStyle = 'rgba(40,46,58,.25)'; c.lineWidth = 1; c.beginPath(); c.moveTo(10, base + 0.5); c.lineTo(W - 10, base + 0.5); c.stroke();
+    bands.forEach((b, i) => {
+      const s = smooth[i], lv = on ? clamp((b.level + 60) / 60, 0, 1) : 0; if (lv > 0.02) loud = true;
+      s.l += (lv - s.l) * 0.35; s.w += ((on ? b.width : 0) - s.w) * 0.2; s.g += ((on ? b.gr : 0) - s.g) * 0.3;
+      const x = cw * i + cw / 2, hgt = 16 + s.l * (base - 40), wd = Math.min(cw - 14, 40 + s.w * (cw - 50) * 1.6);
+      const col = FX_BANDS[i].c;
+      c.fillStyle = col; c.globalAlpha = on ? 0.9 : 0.35;
+      const r = Math.min(wd / 2, 8), top = base - hgt - 2;
+      c.beginPath(); c.roundRect(x - wd / 2, top, wd, hgt, r); c.fill(); c.globalAlpha = 1;
+      if (s.g < -0.3) { // the lid
+        const drop = clamp(-s.g / 12, 0, 1) * 10;
+        c.fillStyle = '#2a2f3c'; c.beginPath(); c.roundRect(x - wd / 2 - 4, top - 7 + drop, wd + 8, 4, 2); c.fill();
+      }
+      c.fillStyle = '#2a2f3c'; c.font = '600 12px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
+      c.fillText(FX_BANDS[i].name, x, base + 15);
+      c.fillStyle = '#7a808c'; c.font = '10px "Bai Jamjuree", system-ui'; c.fillText((fx.rangeTxt || [])[i] || '', x, base + 26);
+    });
+    $('fxSilent').textContent = !on ? 'Off' : loud ? '' : 'Output silent';
+    document.querySelectorAll('#afx .afx-gr').forEach((g, i) => {
+      const v = on && bands[i] ? bands[i].gr : 0; g.querySelector('i').style.width = `${clamp(-v / 12, 0, 1) * 100}%`; g.querySelector('span').textContent = `${v.toFixed(1)} dB`;
+    });
+  }
+
   /* ---------- master volume on the main page ---------- */
   const dbTxt = v => `${v > 0 ? '+' : ''}${v} dB`;
   function syncMaster() {
@@ -3504,6 +3678,7 @@
     if (document.activeElement !== el) el.value = S.settings.masterDb;
     $('mMasterTxt').textContent = dbTxt(S.settings.masterDb);
     if ($('dlgSettings').open && $('sMaster')) { $('sMaster').value = S.settings.masterDb; $('sMasterTxt').textContent = dbTxt(S.settings.masterDb); }
+    if (fx.knobs.volume) fx.knobs.volume.refresh();
   }
   {
     const el = $('mMaster');
@@ -3518,7 +3693,7 @@
   on('sRec', 'click', async () => {
     if (!(await ask('Set the sound settings to the recommended values?\n\nMaster level, balance and left/right trims are left as they are, because they are set for your room.', 'Use recommended'))) return;
     for (const [k, v] of Object.entries(REC)) if (!ROOM_KEYS.includes(k)) S.settings[k] = v;
-    S.settings.eq = [0, 0, 0, 0, 0];
+    S.settings.eq = [0, 0, 0, 0, 0]; S.settings.fx = fxClone(E.FX_DEFAULT);
     applySettings(); saveSettings(); openSettings(); renderListsSoon();
     toast('Sound settings set to the recommended values.');
   });
@@ -4130,7 +4305,7 @@
 
   /* ---------- start up ---------- */
   async function boot() {
-    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0) }; } catch (_) {}
+    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0), fx: fxMigrate(s) }; } catch (_) {}
     if (S.settings.outputId) { try { await E.setOutput(S.settings.outputId); } catch (err) { log('output not available at start', err.message); banner('output', "The sound output chosen last time isn't connected. Using the system default."); checkOutput.lost = true; } }
     let opened = false;
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
@@ -4151,7 +4326,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, fx, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
