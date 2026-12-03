@@ -3719,7 +3719,7 @@
     // simple view
     const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
     $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Adds an octave below your bass', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
-    $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'Adds an octave above your highs', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
+    $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
     $('afxRow').replaceChildren(
       K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
       K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
@@ -3753,7 +3753,7 @@
     $('afxMore').replaceChildren(xo(0, 40, 400), xo(1, 400, 4000), xo(2, 2000, 16000),
       fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Depth from', desc: 'Bass below this makes the harmonics', min: 60, max: 200, step: 1, def: 120, get: () => S.settings.fx.depthSrc, set: fs('depthSrc'), fmt: fxHz }).el,
-      fxKnob({ label: 'Air from', desc: 'Highs above this make the air octave', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
+      fxKnob({ label: 'Air from', desc: 'Highs above this make the octave up (the exciter starts a little lower)', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Ceiling', desc: 'The safety limiter', min: -9, max: 0, step: 0.5, def: -1.5, get: () => S.settings.ceiling, set: v => { S.settings.ceiling = v; applySettings(); saveSettings(); }, fmt: v => `${v} dBFS` }).el);
     const humSel = h('select', { id: 'fxHum', 'aria-label': 'Hum' }, ...[['0', 'Off'], ['50', '50 Hz'], ['60', '60 Hz']].map(([v, t]) => h('option', { value: v, selected: String(f.hum || 0) === v }, t)));
     humSel.onchange = safe(() => fxSet('hum', +humSel.value));

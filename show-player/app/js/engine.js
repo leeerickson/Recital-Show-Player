@@ -82,7 +82,10 @@ const Engine = (() => {
     if (livePending) liveNode.port.postMessage(livePending);
     humOut.disconnect(); humOut.connect(liveNode); liveNode.connect(toneLo);
   }).catch(err => { try { console.warn('Live tools unavailable', err); } catch (_) {} });
-  const fxSum = gain(); fxSum.connect(fxWet); fxWet.connect(fxOut);
+  // Weight, Air and Depth are added to the bands after their compressors (fxSum), before the limiter.
+  // Air's gentle lift (a high shelf, rising from about 6 kHz) is on that sum too.
+  const fxSum = gain(), airShelf = ctx.createBiquadFilter(); airShelf.type = 'highshelf'; airShelf.frequency.value = 9000; airShelf.gain.value = 0;
+  fxSum.connect(airShelf); airShelf.connect(fxWet); fxWet.connect(fxOut);
   // per-band stereo width: mid = (L+R)/2, side = (L-R)/2, L' = mid + side·w, R' = mid - side·w
   const widthStage = () => {
     const inp = stereo(), split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2);
@@ -111,18 +114,23 @@ const Engine = (() => {
   const airSrc = lr4('highpass', 5000), airShape = ctx.createWaveShaper(), airHp1 = biq('highpass', 8000), airHp2 = biq('highpass', 8000), airGain = gain(0);
   { const n = 2049, cv = new Float32Array(n); for (let i = 0; i < n; i++) cv[i] = Math.abs(i / (n - 1) * 2 - 1); airShape.curve = cv; airShape.oversample = '4x'; }
   toneHi.connect(airSrc.in); airSrc.out.connect(airShape); airShape.connect(airHp1); airHp1.connect(airHp2); airHp2.connect(airGain); airGain.connect(fxSum);
+  // Air's exciter: harmonics of the highs above ~3 kHz (worklet, stereo), keeping only what lands above ~5 kHz
+  const excSrc = lr4('highpass', 3000), excHp = lr4('highpass', 5000), excGain = gain(0);
+  toneHi.connect(excSrc.in); excHp.out.connect(excGain); excGain.connect(fxSum);
   // Weight: an octave below the bass (AudioWorklet), smoothed to a round tone and kept above 28 Hz
   const subSrc = lr4('lowpass', 120), subSmooth = lr4('lowpass', 90), subHp = biq('highpass', 28), subGain = gain(0);
   toneHi.connect(subSrc.in); subSmooth.out.connect(subHp); subHp.connect(subGain); subGain.connect(fxSum);
   // Depth: harmonics of the bass (worklet), kept between 90 and 320 Hz
   const depthSrc = lr4('lowpass', 120), depthHp = lr4('highpass', 90), depthLp = lr4('lowpass', 320), depthGain = gain(0);
   toneHi.connect(depthSrc.in); depthHp.out.connect(depthLp.in); depthLp.out.connect(depthGain); depthGain.connect(fxSum);
-  let subNode = null, subReady = false, depthNode = null;
+  let subNode = null, subReady = false, depthNode = null, excNode = null;
   ctx.audioWorklet.addModule('js/octave-worklet.js').then(() => {
     subNode = new AudioWorkletNode(ctx, 'sub-octave', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
     subSrc.out.connect(subNode); subNode.connect(subSmooth.in); subReady = true;
     depthNode = new AudioWorkletNode(ctx, 'bass-harmonics', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
     depthSrc.out.connect(depthNode); depthNode.connect(depthHp.in);
+    excNode = new AudioWorkletNode(ctx, 'high-exciter', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    excSrc.out.connect(excNode); excNode.connect(excHp.in);
   }).catch(err => { try { console.warn('Weight (sub octave) unavailable', err); } catch (_) {} });
   // Live picture of the four bands: level, stereo width (side against mid) and how much each is compressing.
   function fxBands() {
@@ -447,7 +455,10 @@ const Engine = (() => {
     subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, Math.pow(cl(f.weight, 0, 1, 0), 0.6) * 1.8, 0.1); // strong early on the knob: 30% is clearly there
     depthSrc.set(cl(f.depthSrc, 60, 200, 120)); ramp(depthGain.gain, Math.pow(cl(f.depth, 0, 1, 0), 0.6) * 1.6, 0.1);
     const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
-    ramp(airGain.gain, Math.pow(cl(f.air, 0, 1, 0), 0.6) * 4.5, 0.1);
+    const air = cl(f.air, 0, 1, 0);
+    ramp(airGain.gain, Math.pow(air, 0.6) * 4.5, 0.1);
+    excSrc.set(Math.max(1500, as * 0.6)); excHp.set(Math.min(16000, as)); ramp(excGain.gain, Math.pow(air, 0.6) * 0.9, 0.1);
+    ramp(airShelf.gain, air * 4.5, 0.1); // the gentle lift: up to +4.5 dB in the top end, starting around 6 kHz
     // Live tools. Clean scales the low cut (up to its frequency) and how deep the hum notches go.
     const clean = cl(f.clean, 0, 1, 0), humHz = f.hum === 50 || f.hum === '50' ? 50 : f.hum === 60 || f.hum === '60' ? 60 : 0;
     const lc = clean > 0 ? Math.max(10, cl(f.lowCut, 20, 200, 80) * Math.sqrt(clean)) : 10;
@@ -528,5 +539,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
 })();

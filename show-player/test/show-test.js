@@ -454,6 +454,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       dep1: await measure(make(1, 60), fxs({ depth: 1 }), [60, 120, 180, 240, 500]),
       depQ: await measure(make(1, 60, 0.02), fxs({ depth: 1 }), [60, 120, 180, 240, 500]),
       air3: await measure(make(1, 6000), fxs({ air: 0.3 }), [6000, 12000]),
+      ex0: await measure(make(1, 3500, 0.3), fxs({ air: 0 }), [3500, 7000, 10500]),
+      ex1: await measure(make(1, 3500, 0.3), fxs({ air: 1 }), [3500, 7000, 10500]),
+      lift0: await measure(make(1, 12000), fxs({ air: 0 }), [12000]), lift1: await measure(make(1, 12000), fxs({ air: 1 }), [12000]),
+      mid0: await measure(make(1, 1000), fxs({ air: 0 })), mid1: await measure(make(1, 1000), fxs({ air: 1 })),
       air0: await measure(make(1, 6000), fxs({ air: 0 }), [6000, 12000]),
       air1: await measure(make(1, 6000), fxs({ air: 1 }), [6000, 12000]),
       t0: await measure(make(1, 10000), fxs({ tone: 0 })),
@@ -483,6 +487,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(hm(levels.dep3) > levels.dep3.sp[0] - 12, `at 30% the harmonics are clearly there (${db(hm(levels.dep3) - levels.dep3.sp[0])} dB against the note)`);
   ok(levels.dep1.sp[4] < hm(levels.dep1) - 15, `Depth stays in the 90-320 Hz range (500 Hz is ${db(hm(levels.dep1) - levels.dep1.sp[4])} dB under the harmonics)`);
   ok(Math.abs((hm(levels.depQ) - levels.depQ.sp[0]) - (hm(levels.dep1) - levels.dep1.sp[0])) < 3, `a quiet bass gets the same mix of harmonics as a loud one (${db(hm(levels.depQ) - levels.depQ.sp[0])} vs ${db(hm(levels.dep1) - levels.dep1.sp[0])} dB)`);
+  ok(await sp(() => SP.E.excReady), 'the Air exciter worklet loaded');
+  console.log(`INFO air exciter (3.5 kHz note): ${['ex0', 'ex1'].map(k => `${k} ${levels[k].sp.map(db).join('/')}`).join(' | ')}; 12 kHz ${db(levels.lift0.sp[0])} -> ${db(levels.lift1.sp[0])}`);
+  ok(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]) > 15, `Air's exciter adds harmonics in the high end: for a 3.5 kHz note, 7-10.5 kHz rises ${db(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]))} dB`);
+  ok(levels.lift1.sp[0] - levels.lift0.sp[0] > 2.5 && levels.lift1.sp[0] - levels.lift0.sp[0] < 6.5, `Air's gentle lift raises 12 kHz by ${db(levels.lift1.sp[0] - levels.lift0.sp[0])} dB`);
+  ok(Math.abs(levels.mid1.L - levels.mid0.L) < 0.5, `Air leaves the middle alone (1 kHz ${db(levels.mid1.L - levels.mid0.L)} dB)`);
   ok(levels.air1.sp[1] - levels.air0.sp[1] > 12, `Air adds an octave above: 12 kHz rises ${db(levels.air1.sp[1] - levels.air0.sp[1])} dB for a 6 kHz note`);
   ok(Math.abs((levels.t1.L - levels.t0.L) - 4) < 1, `Tone brighter lifts the highs (${db(levels.t1.L - levels.t0.L)} dB at 10 kHz)`);
   ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);
