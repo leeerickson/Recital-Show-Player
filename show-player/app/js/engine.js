@@ -68,7 +68,20 @@ const Engine = (() => {
   const lr4 = (type, f) => { const a = biq(type, f), b = biq(type, f); a.connect(b); return { in: a, out: b, set: v => { a.frequency.value = b.frequency.value = v; } }; };
   const fxIn = stereo(); eqOut.connect(fxIn);
   const toneLo = biq('lowshelf', 250), toneHi = biq('highshelf', 4000); toneLo.gain.value = 0; toneHi.gain.value = 0;
-  fxIn.connect(toneLo); toneLo.connect(toneHi);
+  // Live tools, first in line: Clean's low cut and hum notches here, then the gate, de-esser and level rider (worklet)
+  const cleanHp = [biq('highpass', 10), biq('highpass', 10)];
+  const hum = [1, 2, 3, 4, 5].map(() => { const n = ctx.createBiquadFilter(); n.type = 'peaking'; n.frequency.value = 60; n.Q.value = 18; n.gain.value = 0; return n; });
+  fxIn.connect(cleanHp[0]); cleanHp[0].connect(cleanHp[1]);
+  [cleanHp[1], ...hum].reduce((a, b) => { a.connect(b); return b; });
+  const humOut = hum[hum.length - 1];
+  humOut.connect(toneLo); toneLo.connect(toneHi);
+  let liveNode = null, liveStats = { lufs: -70, inLufs: -70, rider: 0, gateGr: 0, deGr: 0 }, livePending = null;
+  ctx.audioWorklet.addModule('js/live-worklet.js').then(() => {
+    liveNode = new AudioWorkletNode(ctx, 'live-tools', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    liveNode.port.onmessage = e => { liveStats = e.data; };
+    if (livePending) liveNode.port.postMessage(livePending);
+    humOut.disconnect(); humOut.connect(liveNode); liveNode.connect(toneLo);
+  }).catch(err => { try { console.warn('Live tools unavailable', err); } catch (_) {} });
   const fxSum = gain(); fxSum.connect(fxWet); fxWet.connect(fxOut);
   // per-band stereo width: mid = (L+R)/2, side = (L-R)/2, L' = mid + side·w, R' = mid - side·w
   const widthStage = () => {
@@ -119,7 +132,27 @@ const Engine = (() => {
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.15;
   const limiterBypass = gain(0), limiterOn = gain(1);
-  const wideOut = fxOut;
+  /* Mid Verb: a reverb that stays out of the lows and highs. Pre-delay, a band filter (12 dB/octave each side),
+     a generated room tail, the band filter again (24 dB/octave overall), stereo width, then an equal-power mix. */
+  const verbDry = gain(1), verbWetG = gain(0), verbOut = gain(), verbPre = ctx.createDelay(0.25);
+  const vHp1 = biq('highpass', 300), vLp1 = biq('lowpass', 5000), vHp2 = biq('highpass', 300), vLp2 = biq('lowpass', 5000);
+  const verbConv = ctx.createConvolver(); verbConv.normalize = false;
+  const verbW = widthStage(), verbAn = ctx.createAnalyser(); verbAn.fftSize = 2048; const verbBuf = new Float32Array(2048);
+  fxOut.connect(verbDry); verbDry.connect(verbOut);
+  fxOut.connect(verbPre); verbPre.connect(vHp1); vHp1.connect(vLp1); vLp1.connect(verbConv); verbConv.connect(vHp2); vHp2.connect(vLp2);
+  vLp2.connect(verbW.in); verbW.out.connect(verbWetG); verbWetG.connect(verbOut); verbWetG.connect(verbAn);
+  let verbLen = 0, verbTimer = 0;
+  function verbTail(len) { // decorrelated noise per side, falling 60 dB over the length, scaled to unit energy
+    const sr = ctx.sampleRate, n = Math.max(256, Math.round(sr * len)), b = ctx.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c); let e = 0;
+      for (let i = 0; i < n; i++) { const t = i / sr, v = (Math.random() * 2 - 1) * Math.exp(-6.91 * t / len) * Math.min(1, t / 0.004); d[i] = v; e += v * v; }
+      const k = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= k;
+    }
+    return b;
+  }
+  function verbLevel() { verbAn.getFloatTimeDomainData(verbBuf); let s = 0; for (const v of verbBuf) s += v * v; return g2db(Math.sqrt(s / verbBuf.length)); }
+  const wideOut = verbOut;
   wideOut.connect(limiter); limiter.connect(limiterOn); wideOut.connect(limiterBypass);
   const master = gain();
   limiterOn.connect(master); limiterBypass.connect(master);
@@ -371,7 +404,7 @@ const Engine = (() => {
     (s.geq || []).forEach((v, i) => { if (geq[i]) ramp(geq[i].gain, Math.max(-12, Math.min(12, +v || 0)), 0.1); });
     ramp(geqOn.gain, gOn ? 1 : 0, 0.08); ramp(geqOff.gain, gOn ? 0 : 1, 0.08);
     ramp(hpf.frequency, s.hpf ? 60 : 20, 0.1);
-    applyFx(s.fx || {});
+    applyFx(s.fx || {}); applyVerb(s.verb);
     const limOn = s.limiterOn !== false;
     limiter.threshold.value = Math.max(-12, Math.min(0, s.ceiling == null ? -1.5 : +s.ceiling));
     ramp(limiterOn.gain, limOn ? 1 : 0, 0.05); ramp(limiterBypass.gain, limOn ? 0 : 1, 0.05);
@@ -385,6 +418,7 @@ const Engine = (() => {
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
   const FX_DEFAULT = { on: false, glue: 0.5, tone: 0, width: 1, weight: 0, air: 0, xover: [120, 1000, 6000], weightSrc: 120, airSrc: 5000, bassCentre: true,
+    clean: 0, smooth: 0, level: 0, lufs: -16, lowCut: 80, hum: 60, gateThr: -50, gateRel: 150, deFreq: 6500, levelSpeed: 3,
     bands: [{ thr: -24, ratio: 2.5, att: 30, rel: 300, gain: 0, width: 1 }, { thr: -22, ratio: 2.5, att: 15, rel: 200, gain: 0, width: 1 },
       { thr: -22, ratio: 2.5, att: 8, rel: 150, gain: 0, width: 1.15 }, { thr: -24, ratio: 2.5, att: 4, rel: 120, gain: 0, width: 1.3 }] };
   const cl = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
@@ -408,6 +442,29 @@ const Engine = (() => {
     subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, cl(f.weight, 0, 1, 0) * 1.1, 0.1);
     const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
     ramp(airGain.gain, cl(f.air, 0, 1, 0) * 1.6, 0.1);
+    // Live tools. Clean scales the low cut (up to its frequency) and how deep the hum notches go.
+    const clean = cl(f.clean, 0, 1, 0), humHz = f.hum === 50 || f.hum === '50' ? 50 : f.hum === 60 || f.hum === '60' ? 60 : 0;
+    const lc = clean > 0 ? Math.max(10, cl(f.lowCut, 20, 200, 80) * Math.sqrt(clean)) : 10;
+    cleanHp.forEach(n => { n.frequency.value = lc; });
+    hum.forEach((n, i) => { if (humHz) n.frequency.value = humHz * (i + 1); ramp(n.gain, humHz ? -30 * clean / (1 + i * 0.35) : 0, 0.1); });
+    const msg = { clean, gateThr: cl(f.gateThr, -80, -20, -50), gateRel: cl(f.gateRel, 20, 1000, 150), smooth: cl(f.smooth, 0, 1, 0),
+      deFreq: cl(f.deFreq, 3000, 12000, 6500), level: on ? cl(f.level, 0, 1, 0) : 0, target: cl(f.lufs, -30, -8, -16), speed: cl(f.levelSpeed, 0.5, 20, 3) };
+    if (liveNode) liveNode.port.postMessage(msg); else livePending = msg;
+  }
+  const VERB_DEFAULT = { on: false, mix: 0.2, length: 1.8, predelay: 20, width: 1, lo: 300, hi: 5000 };
+  function applyVerb(v) {
+    v = { ...VERB_DEFAULT, ...(v || {}) };
+    const on = !!v.on, mix = cl(v.mix, 0, 1, 0.2);
+    ramp(verbDry.gain, on ? Math.cos(mix * Math.PI / 2) : 1, 0.08); ramp(verbWetG.gain, on ? Math.sin(mix * Math.PI / 2) : 0, 0.08);
+    verbPre.delayTime.setTargetAtTime(cl(v.predelay, 0, 200, 20) / 1000, now(), 0.02);
+    const lo = cl(v.lo, 40, 2000, 300), hi = Math.max(lo * 1.5, cl(v.hi, 1000, 16000, 5000));
+    [vHp1, vHp2].forEach(n => { n.frequency.value = lo; }); [vLp1, vLp2].forEach(n => { n.frequency.value = hi; });
+    ramp(verbW.w.gain, cl(v.width, 0, 2, 1), 0.1);
+    const len = Math.round(cl(v.length, 0.3, 10, 1.8) * 10) / 10;
+    if (on && len !== verbLen) { // a new tail only when the length changes (and not on every step of a drag)
+      clearTimeout(verbTimer);
+      verbTimer = setTimeout(() => { verbLen = len; verbConv.buffer = verbTail(len); }, verbConv.buffer ? 150 : 0);
+    }
   }
 
   /* ---------- output device ---------- */
@@ -465,5 +522,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, get subReady() { return subReady; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; } };
 })();

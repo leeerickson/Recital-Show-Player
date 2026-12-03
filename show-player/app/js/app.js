@@ -81,7 +81,7 @@
   /* ---------- state ---------- */
   const DEFAULTS = {
     outputId: '', normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
-    eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
+    eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), verb: { ...E.VERB_DEFAULT }, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
@@ -3230,7 +3230,7 @@
     S.settings.geq = r.gains; S.settings.geqOn = true; applySettings();
     rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcApply').disabled = true; $('rcGo').disabled = true;
     // the Audio Fixer would change the noise's balance while checking, so it is bypassed for the check
-    const mbWas = S.settings.fx && S.settings.fx.on; if (mbWas) E.apply({ ...S.settings, fx: { ...S.settings.fx, on: false } });
+    const mbWas = (S.settings.fx && S.settings.fx.on) || (S.settings.verb && S.settings.verb.on); if (mbWas) E.apply({ ...S.settings, fx: { ...S.settings.fx, on: false }, verb: { ...S.settings.verb, on: false } });
     try {
       await sleepAbort(400);
       const m = await rcMeasureOnce({ viaGeq: true });
@@ -3591,6 +3591,15 @@
       K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
       K('width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
       K('volume', { label: 'Volume', desc: 'Peaks are held under the ceiling', cls: 'vol', min: -30, max: 12, step: 0.5, def: 0, zeroAt: 0, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
+    // Live tools (simple): Clean, Smooth, Level with its loudness target and a live readout
+    const lufsSel = h('select', { id: 'fxLufs', 'aria-label': 'Loudness target' }, ...[-14, -16, -18, -23].map(v => h('option', { value: v, selected: v === +f.lufs }, `${v} LUFS`)));
+    lufsSel.onchange = safe(() => fxSet('lufs', +lufsSel.value));
+    const lvl = K('level', { label: 'Level', desc: 'Keeps your loudness on target', min: 0, max: 1, step: 0.01, def: 0, get: fv('level'), set: fs('level'), fmt: fxPct });
+    lvl.el.append(h('div', { class: 'afx-sub' }, 'Target', lufsSel, h('span', { class: 'afx-lufs', id: 'fxLufsNow', title: 'Loudness right now (after the rider)' }, '')));
+    $('afxLive').replaceChildren(
+      K('clean', { label: 'Clean', desc: 'Removes rumble, hum and room noise', min: 0, max: 1, step: 0.01, def: 0, get: fv('clean'), set: fs('clean'), fmt: fxPct }).el,
+      K('smooth', { label: 'Smooth', desc: 'Softens harsh S sounds', min: 0, max: 1, step: 0.01, def: 0, get: fv('smooth'), set: fs('smooth'), fmt: fxPct }).el,
+      lvl.el);
     // detailed view
     const cols = S.settings.fx.bands.map((b, i) => {
       const g = k => () => S.settings.fx.bands[i][k], st = k => v => fxBandSet(i, k, v), d = E.FX_DEFAULT.bands[i];
@@ -3610,6 +3619,19 @@
       fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Air from', desc: 'Highs above this make the air octave', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Ceiling', desc: 'The safety limiter', min: -9, max: 0, step: 0.5, def: -1.5, get: () => S.settings.ceiling, set: v => { S.settings.ceiling = v; applySettings(); saveSettings(); }, fmt: v => `${v} dBFS` }).el);
+    const humSel = h('select', { id: 'fxHum', 'aria-label': 'Hum' }, ...[['0', 'Off'], ['50', '50 Hz'], ['60', '60 Hz']].map(([v, t]) => h('option', { value: v, selected: String(f.hum || 0) === v }, t)));
+    humSel.onchange = safe(() => fxSet('hum', +humSel.value));
+    $('afxLiveMore').replaceChildren(
+      fxKnob({ label: 'Low cut', desc: 'Rumble below this goes (Clean)', min: 20, max: 200, step: 1, def: 80, get: () => S.settings.fx.lowCut, set: fs('lowCut'), fmt: fxHz }).el,
+      h('div', { class: 'afx-pick' }, h('b', null, 'Hum'), humSel, h('span', null, 'Mains hum and its harmonics (Clean)')),
+      fxKnob({ label: 'Gate opens', desc: 'Quieter than this is room noise', min: -80, max: -20, step: 1, def: -50, get: () => S.settings.fx.gateThr, set: fs('gateThr'), fmt: v => `${v} dB` }).el,
+      fxKnob({ label: 'Gate closes', desc: 'How fast the noise fades out', min: 20, max: 1000, step: 5, def: 150, get: () => S.settings.fx.gateRel, set: fs('gateRel'), fmt: v => `${v} ms` }).el,
+      fxKnob({ label: 'S sounds', desc: 'Where the S sounds sit (Smooth)', min: 3000, max: 12000, step: 100, def: 6500, get: () => S.settings.fx.deFreq, set: fs('deFreq'), fmt: fxHz }).el,
+      fxKnob({ label: 'Level speed', desc: 'How quickly Level rides', min: 0.5, max: 20, step: 0.5, def: 3, get: () => S.settings.fx.levelSpeed, set: fs('levelSpeed'), fmt: v => `${v} s` }).el);
+    verbRender();
+    $('afxRoomCal').onclick = () => $('sGeqCal').click();
+    $('afxRoomEq').onclick = () => showPane('tone');
+    $('vbRoomState').textContent = S.settings.geqOn ? `The 32-band EQ is on${S.settings.geqCal ? ' and was set by room calibration' : ''}.` : 'The 32-band EQ is off right now.';
     $('fxBassC').checked = f.bassCentre !== false; $('fxBassC').onchange = safe(() => fxSet('bassCentre', $('fxBassC').checked));
     $('fxReset').onclick = safe(async () => {
       if (!(await ask('Put every Audio Fixer setting back to its default?\n\nIt stays on or off as it is now; the volume and ceiling are left alone.', 'Reset'))) return;
@@ -3634,7 +3656,7 @@
     const tick = () => {
       fx.raf = 0;
       const cv = $('fxVis');
-      if (!cv || !$('dlgSettings').open || cv.closest('[hidden]')) return;
+      if (!cv || !$('dlgSettings').open || $('afx').closest('[hidden]')) return;
       fx.raf = requestAnimationFrame(tick);
       const now = performance.now(); if (now - (fx.last || 0) < 33) return; fx.last = now;
       fxDraw(cv);
@@ -3642,9 +3664,9 @@
     fx.raf = requestAnimationFrame(tick);
   }
   function fxDraw(cv) {
-    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
-    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = cv.clientHeight || 200, vis = !!cv.clientWidth;
+    if (vis && cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = vis ? cv.getContext('2d') : document.createElement('canvas').getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
     const on = S.settings.fx.on, bands = E.fxBands(); fx.lastBands = bands;
     const smooth = fx.sm || (fx.sm = bands.map(() => ({ l: 0, w: 0, g: 0 })));
     const base = H - 30, cw = W / 4; let loud = false;
@@ -3666,9 +3688,74 @@
       c.fillStyle = '#7a808c'; c.font = '10px "Bai Jamjuree", system-ui'; c.fillText((fx.rangeTxt || [])[i] || '', x, base + 26);
     });
     $('fxSilent').textContent = !on ? 'Off' : loud ? '' : 'Output silent';
+    const ls = E.liveStats, ln = $('fxLufsNow');
+    if (ln) ln.textContent = ls.inLufs > -60 ? `now ${ls.lufs.toFixed(1)} LUFS${on && S.settings.fx.level > 0 ? ` (${ls.rider >= 0 ? '+' : ''}${ls.rider.toFixed(1)} dB)` : ''}` : 'now silent';
+    verbDraw();
     document.querySelectorAll('#afx .afx-gr').forEach((g, i) => {
       const v = on && bands[i] ? bands[i].gr : 0; g.querySelector('i').style.width = `${clamp(-v / 12, 0, 1) * 100}%`; g.querySelector('span').textContent = `${v.toFixed(1)} dB`;
     });
+  }
+
+  /* ---------- Mid Verb (on the Audio Fixer page) ---------- */
+  const VB_MIN = 20, VB_MAX = 20000, vbX = (f, W) => 12 + (W - 24) * Math.log(f / VB_MIN) / Math.log(VB_MAX / VB_MIN), vbF = (x, W) => VB_MIN * Math.pow(VB_MAX / VB_MIN, clamp((x - 12) / (W - 24), 0, 1));
+  const vbSet = (k, v) => { S.settings.verb[k] = v; applySettings(); saveSettings(); };
+  function verbRender() {
+    const box = $('averb'); if (!box) return;
+    const v = S.settings.verb; box.classList.toggle('off', !v.on);
+    $('vbOn').checked = !!v.on; $('vbOn').onchange = safe(() => { vbSet('on', $('vbOn').checked); box.classList.toggle('off', !S.settings.verb.on); });
+    const g = k => () => S.settings.verb[k], st = k => val => vbSet(k, val);
+    fx.vknobs = {};
+    const VK = (key, o) => (fx.vknobs[key] = fxKnob({ key, ...o })).el;
+    $('averbKnobs').replaceChildren(
+      VK('mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
+      VK('length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
+      VK('predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
+      VK('width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 2, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }));
+    const cv = $('vbBand');
+    if (!cv._wired) {
+      cv._wired = true; cv.tabIndex = 0;
+      let drag = null;
+      const which = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, W = r.width, v2 = S.settings.verb; return Math.abs(x - vbX(v2.lo, W)) <= Math.abs(x - vbX(v2.hi, W)) ? 'lo' : 'hi'; };
+      const setF = (k, f) => { const v2 = S.settings.verb; f = k === 'lo' ? clamp(f, 40, Math.min(2000, v2.hi / 1.5)) : clamp(f, Math.max(1000, v2.lo * 1.5), 16000); vbSet(k, Math.round(f)); };
+      cv.addEventListener('pointerdown', e => { drag = which(e); fx.vbFocus = drag; cv.setPointerCapture(e.pointerId); cv.focus(); e.preventDefault(); });
+      cv.addEventListener('pointermove', e => { if (!drag) return; const r = cv.getBoundingClientRect(); setF(drag, vbF(e.clientX - r.left, r.width)); });
+      const end = () => { drag = null; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+      cv.addEventListener('dblclick', e => { const k = which(e); vbSet(k, E.VERB_DEFAULT[k]); });
+      cv.addEventListener('wheel', e => { e.preventDefault(); const k = which(e); setF(k, S.settings.verb[k] * Math.pow(2, (e.deltaY < 0 ? 1 : -1) / 12)); }, { passive: false });
+      cv.addEventListener('keydown', e => { // Tab moves between the handles; arrows nudge a semitone (an octave with Shift)
+        const k = fx.vbFocus || 'lo', st2 = e.shiftKey ? 12 : 1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') setF(k, S.settings.verb[k] * Math.pow(2, st2 / 12));
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') setF(k, S.settings.verb[k] * Math.pow(2, -st2 / 12));
+        else if (e.key === 'Home') fx.vbFocus = 'lo'; else if (e.key === 'End') fx.vbFocus = 'hi'; else return;
+        e.preventDefault(); e.stopPropagation();
+      });
+    }
+    verbDraw();
+  }
+  const vbHz = f => f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${Math.round(f)}`;
+  function verbDraw() {
+    const cv = $('vbBand'); if (!cv) return;
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const v = S.settings.verb, x1 = vbX(v.lo, W), x2 = vbX(v.hi, W), base = H - 18, top = 8;
+    // the band: flat between the handles, rolling off 24 dB/octave outside (drawn to −24 dB)
+    const yOf = f => { const o = f < v.lo ? Math.log2(v.lo / f) : f > v.hi ? Math.log2(f / v.hi) : 0; return top + clamp(o, 0, 1) * (base - top); };
+    c.beginPath(); c.moveTo(12, base);
+    for (let x = 12; x <= W - 12; x += 2) c.lineTo(x, yOf(vbF(x, W)));
+    c.lineTo(W - 12, base); c.closePath();
+    c.fillStyle = v.on ? 'rgba(61,127,224,.35)' : 'rgba(80,86,98,.18)'; c.fill();
+    c.strokeStyle = v.on ? '#3d7fe0' : '#8a909b'; c.lineWidth = 2; c.beginPath();
+    for (let x = 12; x <= W - 12; x += 2) { const y = yOf(vbF(x, W)); x === 12 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke();
+    c.fillStyle = '#7a808c'; c.font = '10px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
+    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) c.fillText(vbHz(f), vbX(f, W), H - 4);
+    for (const [k, x] of [['lo', x1], ['hi', x2]]) {
+      c.fillStyle = '#1e2230'; c.fillRect(x - 1, top - 2, 2, base - top + 2);
+      c.beginPath(); c.arc(x, top + (base - top) / 2, 9, 0, Math.PI * 2); c.fill();
+      if (document.activeElement === cv && (fx.vbFocus || 'lo') === k) { c.strokeStyle = '#3d7fe0'; c.lineWidth = 3; c.stroke(); }
+      c.fillStyle = '#fff'; c.font = '600 11px "Bai Jamjuree", system-ui'; c.fillText(vbHz(v[k]), x, top + (base - top) / 2 - 14 < top + 10 ? top + 10 : top + (base - top) / 2 - 14);
+    }
+    const lv = E.verbLevel(), out = $('vbLvl'); if (out) out.textContent = !v.on ? 'Off' : lv > -70 ? `Reverb ${lv.toFixed(1)} dB` : 'Reverb silent';
   }
 
   /* ---------- master volume on the main page ---------- */
@@ -3693,7 +3780,7 @@
   on('sRec', 'click', async () => {
     if (!(await ask('Set the sound settings to the recommended values?\n\nMaster level, balance and left/right trims are left as they are, because they are set for your room.', 'Use recommended'))) return;
     for (const [k, v] of Object.entries(REC)) if (!ROOM_KEYS.includes(k)) S.settings[k] = v;
-    S.settings.eq = [0, 0, 0, 0, 0]; S.settings.fx = fxClone(E.FX_DEFAULT);
+    S.settings.eq = [0, 0, 0, 0, 0]; S.settings.fx = fxClone(E.FX_DEFAULT); S.settings.verb = { ...E.VERB_DEFAULT };
     applySettings(); saveSettings(); openSettings(); renderListsSoon();
     toast('Sound settings set to the recommended values.');
   });
@@ -4305,7 +4392,7 @@
 
   /* ---------- start up ---------- */
   async function boot() {
-    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0), fx: fxMigrate(s) }; } catch (_) {}
+    try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0), fx: fxMigrate(s), verb: { ...E.VERB_DEFAULT, ...(s.verb && typeof s.verb === 'object' ? s.verb : {}) } }; } catch (_) {}
     if (S.settings.outputId) { try { await E.setOutput(S.settings.outputId); } catch (err) { log('output not available at start', err.message); banner('output', "The sound output chosen last time isn't connected. Using the system default."); checkOutput.lost = true; } }
     let opened = false;
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
@@ -4326,7 +4413,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, fx, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, fx, verbRender, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
