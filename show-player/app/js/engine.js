@@ -439,9 +439,9 @@ const Engine = (() => {
       let w = Math.min(3, cl(p.width, 0, 2, 1) * W); if (i === 0 && bassC) w = Math.min(1, w); // lows stay centred
       ramp(b.ws.w.gain, w, 0.1);
     });
-    subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, cl(f.weight, 0, 1, 0) * 1.1, 0.1);
+    subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, Math.pow(cl(f.weight, 0, 1, 0), 0.6) * 1.8, 0.1); // strong early on the knob: 30% is clearly there
     const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
-    ramp(airGain.gain, cl(f.air, 0, 1, 0) * 1.6, 0.1);
+    ramp(airGain.gain, Math.pow(cl(f.air, 0, 1, 0), 0.6) * 4.5, 0.1);
     // Live tools. Clean scales the low cut (up to its frequency) and how deep the hum notches go.
     const clean = cl(f.clean, 0, 1, 0), humHz = f.hum === 50 || f.hum === '50' ? 50 : f.hum === 60 || f.hum === '60' ? 60 : 0;
     const lc = clean > 0 ? Math.max(10, cl(f.lowCut, 20, 200, 80) * Math.sqrt(clean)) : 10;

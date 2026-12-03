@@ -448,6 +448,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       monoWide: await measure(mono, fxs({ width: 2 })),
       sub0: await measure(make(1, 80), fxs({ weight: 0 }), [40, 80]),
       sub1: await measure(make(1, 80), fxs({ weight: 1 }), [40, 80]),
+      sub3: await measure(make(1, 80), fxs({ weight: 0.3 }), [40, 80]),
+      air3: await measure(make(1, 6000), fxs({ air: 0.3 }), [6000, 12000]),
       air0: await measure(make(1, 6000), fxs({ air: 0 }), [6000, 12000]),
       air1: await measure(make(1, 6000), fxs({ air: 1 }), [6000, 12000]),
       t0: await measure(make(1, 10000), fxs({ tone: 0 })),
@@ -468,6 +470,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(Math.abs(levels.mono.L - levels.mono.R) < 0.5, 'a mono file plays on both speakers');
   ok(Math.abs(levels.monoWide.L - levels.monoWide.R) < 0.5, 'widening leaves a mono file centred');
   ok(levels.sub1.sp[0] - levels.sub0.sp[0] > 12, `Weight adds an octave below: 40 Hz rises ${db(levels.sub1.sp[0] - levels.sub0.sp[0])} dB for an 80 Hz note`);
+  ok(levels.sub3.sp[0] > levels.sub3.sp[1] - 8 && levels.sub1.sp[0] > levels.sub1.sp[1] - 2, `Weight is clearly there: the sub note is ${db(levels.sub3.sp[0] - levels.sub3.sp[1])} dB against the bass at 30%, ${db(levels.sub1.sp[0] - levels.sub1.sp[1])} dB at 100%`);
+  ok(levels.air3.sp[1] > levels.air3.sp[0] - 14 && levels.air1.sp[1] > levels.air1.sp[0] - 8, `Air is clearly there: the octave up is ${db(levels.air3.sp[1] - levels.air3.sp[0])} dB against the highs at 30%, ${db(levels.air1.sp[1] - levels.air1.sp[0])} dB at 100%`);
   ok(levels.air1.sp[1] - levels.air0.sp[1] > 12, `Air adds an octave above: 12 kHz rises ${db(levels.air1.sp[1] - levels.air0.sp[1])} dB for a 6 kHz note`);
   ok(Math.abs((levels.t1.L - levels.t0.L) - 4) < 1, `Tone brighter lifts the highs (${db(levels.t1.L - levels.t0.L)} dB at 10 kHz)`);
   ok(levels.glue0.gr > -0.5 && levels.glue1.gr < -2, `Glue compresses (gain reduction ${db(levels.glue1.gr)} dB at full, ${db(levels.glue0.gr)} at 0)`);
@@ -522,6 +526,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(!(await win.$('#sSpatial')) && !(await win.$('#sMb')), 'the old spatial enhancer and multiband compressor are gone');
   await win.focus('.afx-k[data-k=weight] .afx-knob'); await win.keyboard.press('ArrowUp'); await win.keyboard.press('ArrowUp');
   ok(await sp(() => Math.abs(SP.S.settings.fx.weight - 0.02) < 1e-6), 'arrow keys turn a knob');
+  ok(await sp(() => SP.S.settings.fx.on === true && document.getElementById('fxOn').checked), 'turning a knob while the Fixer is off switches it on (so you can hear it)');
+  await win.click('#fxOn');
+  ok(await sp(() => SP.S.settings.fx.on === false), 'the On switch turns it off again');
   ok((await win.getAttribute('.afx-k[data-k=weight] .afx-knob', 'aria-valuetext')) === '2%', 'the knob says its value');
   await win.dblclick('.afx-k[data-k=weight] .afx-knob');
   ok(await sp(() => SP.S.settings.fx.weight === 0), 'double-click puts a knob back to its default');
@@ -532,6 +539,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => Math.abs(SP.S.settings.masterDb + 4) < 0.01 && Math.abs(+document.getElementById('mMaster').value + 4) < 0.01), 'Volume is the master level (the main slider follows)');
   await sp(() => { SP.S.settings.masterDb = 0; SP.applySettings(); });
   ok((await win.getAttribute('.afx-k[data-k=volume] .afx-knob', 'aria-valuenow')) === '0', 'the Volume knob follows the master slider');
+  await sp(() => { SP.S.settings.fx.on = false; document.getElementById('fxOn').checked = false; SP.applySettings(); });
   await win.click('#fxOn');
   ok(await sp(() => SP.S.settings.fx.on === true), 'the On switch turns the Fixer on');
   await sleep(400);

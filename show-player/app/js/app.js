@@ -3646,8 +3646,14 @@
     if (s.bassCentre === false) d.bassCentre = false;
     return d;
   }
-  const fxSet = (k, v) => { S.settings.fx[k] = v; applySettings(); saveSettings(); };
-  const fxBandSet = (i, k, v) => { S.settings.fx.bands[i][k] = v; applySettings(); saveSettings(); };
+  // Turning a Fixer knob while it's off would change nothing you can hear, so it switches the Fixer on (and says so).
+  function fxWake(k) {
+    if (S.settings.fx.on || k === 'on' || k === 'lufs') return;
+    S.settings.fx.on = true; const cb = $('fxOn'); if (cb) cb.checked = true; const box = $('afx'); if (box) box.classList.remove('off');
+    toast('Audio Fixer turned on, so you can hear the change. Untick On to turn it off.', 5000);
+  }
+  const fxSet = (k, v) => { fxWake(k); S.settings.fx[k] = v; applySettings(); saveSettings(); };
+  const fxBandSet = (i, k, v) => { fxWake(k); S.settings.fx.bands[i][k] = v; applySettings(); saveSettings(); };
   const fxPct = v => `${Math.round(v * 100)}%`;
   const fxHz = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k Hz` : `${Math.round(v)} Hz`;
   // A knob like the plugin's: a ring of ticks (dark up to the value), a navy body and a white pointer.
