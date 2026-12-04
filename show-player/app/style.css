@@ -227,7 +227,7 @@ input[type="range"]{accent-color:var(--accent)}
 .dlg-foot{display:flex; align-items:center; gap:8px; margin-top:6px}
 .dlg-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px}
 fieldset{border:1px solid var(--line); border-radius:10px; padding:10px 12px 12px; margin:0; display:grid; gap:8px; align-content:start; min-width:0; background:var(--surface)}
-fieldset.span2,.afx.span2{grid-column:1 / -1}
+fieldset.span2,.afx.span2,.rq-host.span2{grid-column:1 / -1}
 legend{font-family:var(--f-display); font-stretch:110%; font-weight:750; font-size:12px; letter-spacing:.06em; text-transform:uppercase; padding:0 6px}
 fieldset > label:not(.chk){display:grid; gap:3px; font-size:12px; color:var(--muted)}
 fieldset > label:not(.chk) select,fieldset > label:not(.chk) input[type=text]{color:var(--ink); width:100%}
