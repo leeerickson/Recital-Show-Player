@@ -1236,6 +1236,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sp(() => { window.confirm = window._rmc; });
     ok(await sp(() => SP.S.settings.geqRooms.length === 0), 'a saved room can be deleted');
     // the 32-band EQ for your own adjustments
+    await win.click('#geqMore > summary'); await sleep(200);
+    ok(await win.isVisible('#sGeqZero'), 'the 32-band EQ is folded away under the Room EQ and opens with a click');
     await sp(() => { const r = document.querySelectorAll('#sGeq input[type=range]')[16]; r.value = '3'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); }); await sleep(600);
     ok(await sp(() => SP.S.settings.geqOn && SP.E.geqResponse([SP.E.GEQ_FREQS[16]])[0] > 2) && /Set by hand/.test(await win.textContent('#gqMark')), 'a 32-band EQ band can be set by hand, on top of the correction');
     await win.click('#sGeqZero');
