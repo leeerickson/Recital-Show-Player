@@ -865,3 +865,37 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 #afx .afx-preset select{max-width:200px}
 #afx .afx-preset{order:10}
 #afx .afx-preset select{max-width:none; min-width:260px}
+
+/* Room EQ 2.0 panel (Settings → EQ and Test & calibrate) */
+.rq-host{display:block}
+.rq-host .afx-rq{margin:0}
+.afx-rq .rq-screen{position:relative; background:#e4e7e1; border-radius:12px; padding:8px 8px 4px}
+.afx-rq .rq-top{display:flex; align-items:center; gap:10px; margin:0 2px 6px}
+.afx-rq .rq-view button{padding:4px 12px; font-size:12px}
+.afx-rq .rq-acc{font-size:12px; font-weight:600; color:var(--ax-ink); font-variant-numeric:tabular-nums; text-align:right}
+.afx-rq .rq-canvas{display:block; width:100%; height:230px}
+.afx-rq .rq-empty{position:absolute; inset:40px 0 0; display:flex; align-items:center; justify-content:center; margin:0; color:var(--ax-mute); font-size:14px; pointer-events:none}
+.afx-rq .rq-empty[hidden]{display:none}
+.afx-rq .rq-legend{font-size:11.5px; color:var(--ax-mute); display:flex; gap:4px 6px; align-items:center; flex-wrap:wrap; margin:6px 2px 8px}
+.afx-rq .rq-legend .k{display:inline-block; width:16px; height:10px; border-radius:3px; margin-left:8px}
+.afx-rq .rq-legend .k.loud{background:rgba(232,128,40,.45)} .afx-rq .rq-legend .k.quiet{background:rgba(130,90,220,.4)}
+.afx-rq .rq-legend .k.corr{height:3px; background:#2f6fde} .afx-rq .rq-legend .k.pred{height:3px; background:#1fae6a} .afx-rq .rq-legend .k.chk{height:3px; background:#d9a21e}
+.afx-rq .rq-legend .k.skip{background:repeating-linear-gradient(45deg, rgba(122,128,140,.6) 0 1.5px, transparent 1.5px 4px)}
+.afx-rq .rq-legend .k.tgt{height:0; border-top:2px dashed #5d6577; border-radius:0}
+.afx-rq .rq-ctl{display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; font-size:13px; color:var(--ax-ink); margin:2px 2px 8px}
+.afx-rq .rq-ctl label{display:flex; align-items:center; gap:8px; font-weight:600}
+.afx-rq .rq-ctl select{min-width:140px}
+.afx-rq .rq-sl input{width:130px; accent-color:var(--ax-navy)}
+.afx-rq .rq-sl b{min-width:44px; font-variant-numeric:tabular-nums; font-weight:600; color:var(--ax-mute)}
+.afx-rq .rq-cb input{width:16px; height:16px; accent-color:var(--ax-navy)}
+.afx-rq .rq-notes{list-style:none; margin:0 2px 6px; padding:0; font-size:12.5px; color:var(--ax-ink); display:grid; gap:3px}
+.afx-rq .rq-notes li::before{content:"•"; margin-right:7px; color:var(--ax-mute)}
+.afx-rq .rq-notes li.bad{color:#b4321f; font-weight:600} .afx-rq .rq-notes li.info{color:#4b5263} .afx-rq .rq-notes li.muted{color:var(--ax-mute)}
+.afx-rq .afx-foot .muted{font-size:12px; color:var(--ax-mute)}
+.afx-rq.off .rq-canvas{opacity:.75}
+.rc-msg{margin:6px 0; font-size:13.5px; min-height:1.2em}
+.rc-msg.ok{color:var(--ok)} .rc-msg.bad{color:var(--bad, #e55)}
+.rc-spots{display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0 10px; font-size:13px}
+.rc-spot{display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 10px; border:1px solid var(--line); border-radius:999px}
+.rc-spot button{border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:15px; padding:0 4px}
+.rc-spot button:hover{color:var(--bad, #e55)}

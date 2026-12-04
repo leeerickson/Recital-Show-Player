@@ -2718,8 +2718,10 @@
     add(E.ctx.state === 'running' ? 'ok' : 'bad', E.ctx.state === 'running' ? 'Audio engine is running' : `Audio engine is ${E.ctx.state}`, `${E.ctx.sampleRate} Hz, about ${Math.round((E.ctx.baseLatency + (E.ctx.outputLatency || 0)) * 1000)} ms output delay`);
     add(S.settings.limiterOn ? 'ok' : 'warn', S.settings.limiterOn ? `Safety limiter on (ceiling ${S.settings.ceiling} dBFS)` : 'Safety limiter is off', S.settings.limiterOn ? '' : 'Turn it on in Settings so a loud file can\'t blast the room.');
     add(S.settings.normalize ? 'ok' : 'warn', S.settings.normalize ? `Song volumes evened out to ${S.settings.targetLufs} LUFS` : 'Volume evening-out is off');
-    if (S.settings.geqOn) { const m = geqMarkText(); add('ok', `32-band room EQ is on${m.text ? `: ${m.text}` : ''}`, S.settings.geqCal ? `${S.settings.geqCal.seats} seat${S.settings.geqCal.seats === 1 ? '' : 's'} measured with ${S.settings.geqCal.mic || 'the microphone'}.` : ''); }
-    else add('ok', 'The 32-band room EQ is off', 'Optional: Room calibration in Test & calibrate flattens the speakers in this room.', { label: 'Room calibration', fn: () => { $('dlgPreflight').close(); openTest(); } });
+    { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
+      else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
+      else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } }); }
+    if (S.settings.geqOn) { const m = geqMarkText(); add('ok', `32-band EQ is on${m.text ? `: ${m.text}` : ''}`); }
     // Files
     group('Show playlist');
     const all = S.show.tracks;
@@ -2999,10 +3001,8 @@
   const hzLabel = f => f < 100 ? String(Math.round(f)) : f < 1000 ? String(Math.round(f / 10) * 10) : f < 10000 ? (Math.round(f / 100) / 10) + 'k' : Math.round(f / 1000) + 'k';
   function geqMarkText() {
     const c = S.settings.geqCal;
-    const tn = geqTargetOf(c && c.target || S.settings.geqTarget).name;
-    if (!c) return { text: S.settings.geqOn && S.settings.geqCurveOnly ? `${tn} curve (no room measurement yet)` : S.settings.geqOn && geqGains().some(v => v) ? 'Set by hand' : '', cls: '' };
-    const when = new Date(c.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-    return S.settings.geqFlat ? { text: `${tn.toUpperCase()} ✓ Room-calibrated ${when} · within ±${c.afterDev} dB${(c.target || 'flat') === 'flat' ? '' : ' of the target'}`, cls: 'flat' } : { text: `Room-calibrated ${when}, then changed by hand`, cls: 'edited' };
+    if (c && S.settings.geqFlat) return { text: `Set by an older room calibration (${new Date(c.at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}). The Room EQ above now does this per speaker: measure again, then reset this EQ to flat.`, cls: 'edited' };
+    return { text: S.settings.geqOn && geqGains().some(v => v) ? 'Set by hand' : '', cls: '' };
   }
   function renderGeqMark() { const m = geqMarkText(), el = $('gqMark'); if (!el) return; el.textContent = m.text; el.className = 'geq-mark ' + m.cls; }
   function renderGeqSettings() {
@@ -3024,7 +3024,7 @@
       return h('label', null, val, r, hzLabel(f));
     }));
     renderGeqMark(); drawGeqCurve($('sGeqCurve'));
-    fillTargetSelect($('sGeqTarget')); renderRooms();
+    renderRooms(); rqRender();
   }
   on('sRoomSel', 'change', () => {
     const id = $('sRoomSel').value; if (!id) return;
@@ -3038,7 +3038,6 @@
     S.settings.geqRooms = S.settings.geqRooms.filter(x => x !== r); S.settings.geqRoom = ''; S.settings.geqRoomEdited = false; $('sRoomName').value = ''; $('sRoomMsg').textContent = `Deleted "${r.name}".`; saveSettings(); renderRooms();
   });
   on('sGeqZero', 'click', () => { S.settings.geq = Array(GEQ_N).fill(0); S.settings.geqCal = null; S.settings.geqFlat = false; S.settings.geqCurveOnly = false; roomChanged(); applySettings(); saveSettings(); renderGeqSettings(); toast('32-band EQ reset to flat (0 dB).'); });
-  on('sGeqCal', 'click', () => { $('dlgSettings').close(); openTest(); setTimeout(() => $('rcBox').scrollIntoView({ block: 'center' }), 50); });
   // Draws curves on a log-frequency grid, 20 Hz to 20 kHz, ±15 dB.
   const CURVE_F = Array.from({ length: 240 }, (_, i) => 20 * Math.pow(1000, i / 239));
   function drawCurves(c, series) {
@@ -3067,17 +3066,6 @@
       S.settings.geqTarget && S.settings.geqTarget !== 'flat' ? { f: CURVE_F, db: targetCurve(S.settings.geqTarget, CURVE_F), color: '--muted', width: 1.5, dash: [2, 3] } : null
     ]);
   }
-
-  /* ---------- room calibration ----------
-     Plays a sine sweep (low to high) and records the microphone together with what was sent, sample for sample.
-     The engine works out the impulse response of the speakers and the room from the two, and reads each of the 32
-     bands through a time window that suits it (long for the bass, short for the treble, so the reverb isn't chased),
-     with its own signal-to-noise check. The microphone's calibration file is taken off.
-     One or more seats are averaged. Then it works out the 32-band EQ that evens it out: cuts up to 12 dB, boosts
-     only up to 6 dB, no boosting where the speakers simply can't go (below their bass or above their treble),
-     and narrow dips are smoothed over rather than chased. The answer is checked against a model of the EQ and
-     then measured again through the EQ, and the EQ is marked FLAT with how even the room now is. */
-  const rc = { seats: [], running: false, abort: false, measureSec: 8, noiseSec: 1.5 };
 
   /* Microphone calibration profiles. A measurement mic's calibration file lists how far its response is off at
      each frequency; the room measurement takes that off, so the EQ corrects the room and not the mic.
@@ -3119,14 +3107,15 @@
     return m.filter(p => !p.builtin).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || m[0] || null;
   }
   // dB the mic is off at each frequency, averaged over a third of an octave around it (log-interpolated between points)
-  function micCorrAt(prof, freqs) {
+  // (sharp: the file's own points, log-interpolated, for Room EQ's 1/24-octave grid)
+  function micCorrAt(prof, freqs, sharp = false) {
     const P = prof && prof.points && prof.points.length ? prof.points : null;
     if (!P) return freqs.map(() => 0);
     const at = f => { if (f <= P[0][0]) return P[0][1]; if (f >= P[P.length - 1][0]) return P[P.length - 1][1];
       let i = 1; while (P[i][0] < f) i++; const [f0, d0] = P[i - 1], [f1, d1] = P[i]; const k = Math.log(f / f0) / Math.log(f1 / f0); return d0 + (d1 - d0) * k; };
+    if (sharp) return freqs.map(at);
     return freqs.map(f => { let t = 0; for (let j = -2; j <= 2; j++) t += at(f * Math.pow(2, j / 15)); return t / 5; });
   }
-  function rcMicCorr() { return micCorrAt(micProfileFor(E.micLabel() || selLabel('rcMic')), E.GEQ_FREQS); }
   const selLabel = id => { const o = $(id).selectedOptions[0]; return o ? o.textContent : ''; };
   function renderMicProfiles() {
     const sel = $('rcProf'), all = micProfiles(), pick = S.settings.micProfile || 'auto';
@@ -3139,11 +3128,6 @@
     else if (!prof.points.length) msg = `Using the built-in UMM-6 profile (treated as flat). For the most accurate result, load your UMM-6's own calibration file: download it from Dayton Audio with the serial number on the mic.`;
     else { const c = micCorrAt(prof, E.GEQ_FREQS), mx = Math.max(...c.map(Math.abs)); msg = `Using ${prof.name}: ${prof.points.length} points, ${Math.round(prof.points[0][0])} Hz – ${(prof.points[prof.points.length - 1][0] / 1000).toFixed(1)} kHz, corrects up to ${mx.toFixed(1)} dB${prof.sens != null ? `, sensitivity factor ${prof.sens} dB` : ''}.${prof.deg90 ? ' This is the 90° file: point the mic straight up at the ceiling.' : prof.match ? ' Point the mic at the stage (or load the 90° file and point it at the ceiling).' : ''}`; }
     $('rcProfMsg').textContent = msg;
-    // with nothing measured yet, the graph shows the mic's own curve from its file
-    const showMic = prof && prof.points.length && !rc.seats.length && !S.settings.geqCal;
-    $('rcMicKey').hidden = !showMic;
-    if (showMic) drawCurves($('rcCurve'), [{ f: CURVE_F, db: micCorrAt(prof, CURVE_F), color: '--amber', width: 2, dash: [5, 3] }]);
-    else if (!rc.seats.length && !S.settings.geqCal) drawCurves($('rcCurve'), []);
   }
   on('rcProf', 'change', () => { S.settings.micProfile = $('rcProf').value; saveSettings(); renderMicProfiles(); });
   on('rcMic', 'change', renderMicProfiles);
@@ -3165,7 +3149,7 @@
     if (!(await ask(`Remove the calibration profile "${p.name}"?`, 'Remove'))) return;
     S.settings.micProfiles = S.settings.micProfiles.filter(x => x.id !== id); S.settings.micProfile = 'auto'; saveSettings(); renderMicProfiles();
   });
-  const sleepAbort = ms => new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (Date.now() - t0 >= ms || rc.abort) { clearInterval(iv); res(); } }, 50); });
+  const sleepAbort = ms => new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (Date.now() - t0 >= ms || rqs.abort) { clearInterval(iv); res(); } }, 50); });
   const toDb = p => 10 * Math.log10(p + 1e-20), toP = db => Math.pow(10, db / 10);
   async function rcOpenMic() {
     try { await E.micStart($('rcMic').value); return true; }
@@ -3173,94 +3157,9 @@
   }
   function rcBusy() {
     if (S.live.state === 'playing' || S.live.state === 'paused' || fillerState.playing || songTest) { $('rcMsg').textContent = 'Stop the music first: the room has to be quiet except for the test noise.'; return true; }
-    return rc.running;
+    return rqs.running;
   }
-  // One measurement: a sweep, recorded with what was sent, worked out into 32 bands (dB) with a noise check for each.
-  async function rcMeasureOnce({ viaGeq = false } = {}) {
-    $('rcMsg').textContent = viaGeq ? 'Checking the result through the EQ: a sweep from low to high…' : 'Playing a sweep from low to high and listening…';
-    $('rcBar').style.width = '0%';
-    await sleepAbort(300); if (rc.abort) return null;
-    let rec;
-    try { rec = await E.sweepMeasure({ sec: rc.measureSec, levelDb: S.settings.targetLufs, viaGeq, onProgress: p => { $('rcBar').style.width = `${Math.round(p * 94)}%`; } }); }
-    catch (err) { rc.err = `Couldn't record the microphone: ${err.message}`; return null; }
-    if (rc.abort || !rec) return null;
-    $('rcMsg').textContent = 'Working out the room\'s response…';
-    await new Promise(r => setTimeout(r, 30));
-    const a = E.sweepAnalyse(rec.mic, rec.ref, rec.sr, E.GEQ_FREQS, { sweepSec: rc.measureSec });
-    $('rcBar').style.width = '100%';
-    if (!a) { rc.err = 'The test sweep wasn\'t sent. Try again.'; return null; }
-    return { ...a, micPeak: rec.peak };
-  }
-  async function rcMeasureSeat() {
-    if (rcBusy()) return;
-    if (!(await rcOpenMic())) return;
-    rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcGo').disabled = true;
-    try {
-      rc.err = '';
-      const m = await rcMeasureOnce();
-      if (!m) { $('rcMsg').textContent = rc.err || 'Stopped.'; return; }
-      if (m.micPeak >= 0.98) { $('rcMsg').textContent = 'The microphone was overloaded (the sweep clipped at the mic). Turn the microphone\'s input gain or the amplifier down a little and measure again.'; return; }
-      // response per band, less the microphone's own error (from its calibration file); a band counts if it was 10 dB above the room's noise
-      const corr = rcMicCorr(), prof = micProfileFor(E.micLabel());
-      const resp = m.db.map((v, i) => v - corr[i]);
-      const ok = m.snr.map(v => v >= 10);
-      const okN = ok.filter(Boolean).length;
-      if (okN < 12) { $('rcMsg').textContent = `The microphone barely heard the sweep (only ${okN} of 32 bands were clearly above the room's background noise). Check that the right microphone is chosen and the speakers are on, turn the amplifier up a little, and try again.`; return; }
-      rc.seats.push({ resp, ok, okN, on: true, name: `Seat ${rc.seats.length + 1}` });
-      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel(), profile: prof ? prof.name : 'none', delayMs: Math.round(m.delayMs), micPeakDb: Math.round(20 * Math.log10(m.micPeak + 1e-9)) });
-      $('rcGo').textContent = 'Measure another seat'; $('rcApply').hidden = false; $('rcReset').hidden = false;
-      rcShowSeats(`Seat ${rc.seats.length} measured.`);
-    } finally { rc.running = false; $('rcProg').hidden = true; $('rcGo').disabled = false; E.testStop(); }
-  }
-  // Averages the seats and works out the EQ.
-  function rcAnalyse() {
-    const F = E.GEQ_FREQS, seats = rcUsed(), n = seats.length;
-    // each seat is levelled to its own middle first, so a seat nearer the speakers doesn't count for more
-    const lev = seats.map(s => { const m = s.resp.filter((v, i) => s.ok[i] && F[i] >= 200 && F[i] <= 5000).sort((a, b) => a - b); return m.length ? m[Math.floor(m.length / 2)] : 0; });
-    const ok = F.map((_, i) => seats.filter(s => s.ok[i]).length >= Math.ceil(n / 2));
-    const avg = F.map((_, i) => { const v = seats.map((s, k) => s.ok[i] ? s.resp[i] - lev[k] : null).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
-    rc.seatDev = seats.map((s, k) => s.resp.map((v, i) => s.ok[i] ? v - lev[k] : null));
-    // light smoothing across neighbouring bands, so a narrow dip at one seat isn't chased
-    const sm = avg.map((v, i) => { if (v == null) return null; let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (avg[j] != null) { t += avg[j] * 0.25; w += 0.25; } return t / w; });
-    const mid = sm.filter((v, i) => v != null && ok[i] && F[i] >= 200 && F[i] <= 5000).sort((a, b) => a - b);
-    const ref = mid.length ? mid[Math.floor(mid.length / 2)] : 0;
-    const dev = sm.map(v => v == null ? null : v - ref);
-    // the speakers' range: below their lowest bass or above their highest treble, don't boost
-    let lo = 0, hi = GEQ_N - 1;
-    while (lo < GEQ_N - 1 && (dev[lo] == null || !ok[lo] || dev[lo] < -9)) lo++;
-    while (hi > 0 && (dev[hi] == null || !ok[hi] || dev[hi] < -9)) hi--;
-    rc.seatDev = rc.seatDev.map(d => d.map(v => v == null ? null : v - ref));
-    return { dev, ok, lo, hi, ref, ...geqFit(dev, ok, lo, hi, S.settings.geqTarget) };
-  }
-  const rcUsed = () => rc.seats.filter(s => s.on !== false);
-  // The list of seats: name each, untick one to leave it out of the average, or remove it.
-  function rcShowSeats(lead = '') {
-    const box = $('rcSeatsBox'), list = $('rcSeats'); if (!box) return;
-    box.hidden = !rc.seats.length;
-    const used = rcUsed();
-    $('rcApply').disabled = !used.length;
-    const t = geqTargetOf(S.settings.geqTarget);
-    $('rcApply').textContent = t.id === 'flat' ? 'Flatten the EQ' : `Set the EQ (${t.name})`;
-    if (!rc.seats.length) { list.replaceChildren(); return; }
-    const r = used.length ? rcAnalyse() : null;
-    list.replaceChildren(...rc.seats.map((s, k) => {
-      const ui = used.indexOf(s), sd = r && ui >= 0 ? r.spread(rc.seatDev[ui]) : null;
-      const cb = h('input', { type: 'checkbox', checked: s.on !== false, 'aria-label': `Use ${s.name} in the average` });
-      cb.onchange = safe(() => { s.on = cb.checked; rcShowSeats(); });
-      const nm = h('input', { type: 'text', value: s.name, maxlength: 30, 'aria-label': 'Seat name' });
-      nm.onchange = safe(() => { s.name = nm.value.trim() || `Seat ${k + 1}`; });
-      const rm = h('button', { type: 'button', title: `Remove ${s.name}`, 'aria-label': `Remove ${s.name}` }, '×');
-      rm.onclick = safe(() => { rc.seats.splice(k, 1); if (!rc.seats.length) { $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true; drawCurves($('rcCurve'), []); $('rcMsg').textContent = 'Measurements cleared.'; } rcShowSeats(); });
-      return h('li', { class: s.on === false ? 'off' : '' }, cb, nm, h('span', { class: 'rc-sd', title: `${s.okN} of 32 bands heard clearly` }, sd != null ? `±${sd} dB` : 'not used'), rm);
-    }));
-    if (!r) { drawCurves($('rcCurve'), []); $('rcMsg').textContent = 'Tick at least one seat to work out the EQ.'; return; }
-    drawCurves($('rcCurve'), [
-      ...rc.seatDev.map(d => ({ f: E.GEQ_FREQS, db: d, color: '--muted', width: 1, dash: [1, 2] })),
-      t.id !== 'flat' ? { f: CURVE_F, db: targetCurve(t.id, CURVE_F), color: '--muted', width: 1.5, dash: [6, 3] } : null,
-      { f: E.GEQ_FREQS, db: r.dev, color: '--warn', width: 2.5 }, { f: CURVE_F, db: E.geqResponse(CURVE_F, r.gains), color: '--accent', width: 2 }].filter(Boolean));
-    const n = used.length;
-    $('rcMsg').textContent = `${lead ? lead + ' ' : ''}${n === 1 ? 'One seat' : `The average of ${n} seats`}: the room is ±${r.beforeDev} dB from the ${t.name.toLowerCase()} target (${hzLabel(E.GEQ_FREQS[r.lo])} Hz – ${hzLabel(E.GEQ_FREQS[r.hi])} Hz, the speakers' range). ${n < 3 ? 'Move the mic to another seat (left, right, front, back) and measure again for a better average, or ' : 'Measure more seats, or '}click ${$('rcApply').textContent}. Leave the mic at the last seat for the check afterwards.`;
-  }
+  /* The 32-band EQ's old targets, only to describe a calibration made before Room EQ 2.0 */
   /* Target curves: the sound room calibration aims for (dB against the middle, by frequency). Flat is neutral. */
   const sOct = (f, fc) => 1 / (1 + Math.pow(f / fc, 2)), hOct = (f, fc) => 1 / (1 + Math.pow(fc / f, 2)), bump = (f, fc, w) => Math.exp(-Math.pow(Math.log2(f / fc) / w, 2));
   const GEQ_TARGETS = [
@@ -3273,54 +3172,16 @@
   ];
   const geqTargetOf = id => GEQ_TARGETS.find(t => t.id === id) || GEQ_TARGETS[0];
   const targetCurve = (id, freqs) => freqs.map(f => geqTargetOf(id).db(f));
-  // The EQ that turns a measured room (dev, dB against the middle) into the target. Cuts up to 12 dB, boosts up to
-  // 6 dB, never boosts outside the speakers' range (lo..hi), fitted with the EQ's own model (neighbouring bands add up).
-  function geqFit(dev, ok, lo, hi, targetId) {
-    const F = E.GEQ_FREQS, tc = targetCurve(targetId, F);
-    const target = dev.map((d, i) => d == null || !ok[i] ? 0 : i < lo || i > hi ? clamp(tc[i] - d, -12, 0) : clamp(tc[i] - d, -12, 6));
-    let gains = target.slice();
-    for (let it = 0; it < 14; it++) { const m = E.geqResponse(F, gains); gains = gains.map((g, i) => clamp(g + 0.6 * (target[i] - m[i]), -12, 6)); }
-    gains = gains.map(g => Math.round(g * 2) / 2);
-    // how far from the target, in the speakers' range
-    const spread = d => { const v = d.map((x, i) => x == null ? null : x - tc[i]).filter((x, i) => x != null && ok[i] && i >= lo && i <= hi).map(Math.abs); return v.length ? Math.round(Math.max(...v) * 10) / 10 : 0; };
-    return { target, gains, tc, beforeDev: spread(dev), spread };
-  }
-  // Change the target. With a room measurement, the EQ is worked out again from it (no new test); without one,
-  // the target curve itself goes on the EQ.
-  function geqSetTarget(id) {
-    S.settings.geqTarget = geqTargetOf(id).id;
-    const c = S.settings.geqCal, F = E.GEQ_FREQS;
-    if (c && Array.isArray(c.before) && c.before.length === GEQ_N) {
-      const ok = Array.isArray(c.ok) ? c.ok : c.before.map((v, i) => v != null && (!c.after || c.after[i] != null));
-      const r = geqFit(c.before, ok, c.lo || 0, c.hi == null ? GEQ_N - 1 : c.hi, S.settings.geqTarget);
-      const resp = E.geqResponse(F, r.gains);
-      S.settings.geq = r.gains; S.settings.geqOn = true; S.settings.geqFlat = true; S.settings.geqCurveOnly = false;
-      c.after = c.before.map((v, i) => v == null || !ok[i] ? null : Math.round((v + resp[i]) * 10) / 10);
-      c.afterDev = r.spread(c.after); c.target = S.settings.geqTarget; c.predicted = true;
-    } else if (S.settings.geqTarget === 'flat') {
-      if (S.settings.geqCurveOnly) { S.settings.geq = Array(GEQ_N).fill(0); S.settings.geqCurveOnly = false; }
-    } else {
-      const r = geqFit(Array(GEQ_N).fill(0), Array(GEQ_N).fill(true), 0, GEQ_N - 1, S.settings.geqTarget);
-      S.settings.geq = r.gains; S.settings.geqOn = true; S.settings.geqFlat = false; S.settings.geqCurveOnly = true;
-    }
-    roomChanged(); applySettings(); saveSettings();
-  }
-  function fillTargetSelect(sel) {
-    if (!sel) return;
-    sel.replaceChildren(...GEQ_TARGETS.map(t => h('option', { value: t.id, title: t.desc, selected: t.id === S.settings.geqTarget }, t.name)));
-    sel.title = geqTargetOf(S.settings.geqTarget).desc;
-    sel.onchange = safe(() => { geqSetTarget(sel.value); renderGeqSettings(); renderRoomCal(); if (rc.seats.length) rcShowSeats(); const t = geqTargetOf(S.settings.geqTarget); toast(S.settings.geqCal ? `EQ re-worked for "${t.name}" from the last room measurement.` : t.id === 'flat' ? 'Target: Flat.' : `"${t.name}" curve put on the 32-band EQ. Run room calibration to fit it to the room.`, 5000); });
-  }
-  /* Saved rooms: everything set for a venue (32-band EQ, its target and measurement, master, balance, trims),
+  /* Saved rooms: everything set for a venue (the Room EQ correction and its measurement, the 32-band EQ, master, balance, trims),
      so the next show there needs no new test. */
-  const ROOM_SAVE_KEYS = ['geq', 'geqOn', 'geqCal', 'geqFlat', 'geqTarget', 'geqCurveOnly', 'masterDb', 'balance', 'trimL', 'trimR'];
+  const ROOM_SAVE_KEYS = ['room', 'geq', 'geqOn', 'geqCal', 'geqFlat', 'geqTarget', 'geqCurveOnly', 'masterDb', 'balance', 'trimL', 'trimR'];
   function roomChanged() { if (S.settings.geqRoom) S.settings.geqRoomEdited = true; }
   function renderRooms() {
     const sel = $('sRoomSel'); if (!sel) return;
     const rooms = S.settings.geqRooms || [], cur = rooms.find(r => r.id === S.settings.geqRoom);
     const when = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
     sel.replaceChildren(h('option', { value: '' }, rooms.length ? '— choose a saved room —' : 'No saved rooms yet'),
-      ...rooms.map(r => h('option', { value: r.id, selected: r.id === S.settings.geqRoom }, `${r.name}${r.id === S.settings.geqRoom && S.settings.geqRoomEdited ? ' (changed)' : ''} · ${geqTargetOf(r.s.geqTarget).name}${r.s.geqCal ? ', calibrated' : ''} · ${when(r.at)}`)));
+      ...rooms.map(r => h('option', { value: r.id, selected: r.id === S.settings.geqRoom }, `${r.name}${r.id === S.settings.geqRoom && S.settings.geqRoomEdited ? ' (changed)' : ''} · ${r.s.room && r.s.room.fit ? `Room EQ ${rqTargetOf(r.s.room.target).name}` : r.s.geqCal ? 'older calibration' : 'not measured'} · ${when(r.at)}`)));
     $('sRoomDel').hidden = !cur;
     if (cur && !$('sRoomName').value) $('sRoomName').value = cur.name;
     $('sRoomSave').textContent = cur && $('sRoomName').value.trim() === cur.name ? 'Update room' : 'Save room';
@@ -3346,54 +3207,332 @@
     S.settings.geqRoom = room.id; S.settings.geqRoomEdited = false; saveSettings();
     return room;
   }
-  async function rcApply() {
-    if (!rc.seats.length || rcBusy()) return;
+  /* ---------- Room EQ 2.0 ----------
+     The StreamingIdiot Room EQ plugin's measurement and correction (roomeq-worker.js runs the plugin's own code).
+     Each speaker plays a log sine sweep in turn after a short silence; the recording is divided by the sweep to give
+     each speaker's impulse response, which is read through a frequency-dependent window (long in the bass, short in
+     the treble) onto a 1/24-octave grid. Up to 9 spots are averaged (the first, the main listening position, counts
+     double). Then up to 20 parametric filters per speaker are fitted to the target: sharp cuts allowed in the bass,
+     boosts kept broad, only gentle changes above 300 Hz, and dips EQ can't fix (cancellations) left alone. A level
+     trim evens the speakers out and an optional delay lines them up. "Check result" measures again through the
+     correction. The engine runs the filters (engine.js, roomApply). */
+  const RQ_TARGETS = [
+    { id: 'flat', name: 'Flat', code: 0, desc: 'A perfectly even response' },
+    { id: 'natural', name: 'Natural', code: 1, desc: 'A little extra bass and a gentle slope down in the treble: how most people like speakers to sound in a real room (a good default)' },
+    { id: 'warm', name: 'Warm', code: 2, desc: 'More bass and a softer top: easy on the ears for a long show' },
+    { id: 'bright', name: 'Bright', code: 0, custom: f => -1 / (1 + Math.pow(f / 150, 2)) + 1.5 * Math.exp(-Math.pow(Math.log2(f / 3000), 2)) + 3 / (1 + Math.pow(7000 / f, 2)), desc: 'Crisper, more presence and sparkle; helps a muffled room' },
+    { id: 'vocal', name: 'Speech & vocals', code: 0, custom: f => -3 / (1 + Math.pow(f / 160, 2)) + 3 * Math.exp(-Math.pow(Math.log2(f / 2500) / 0.8, 2)), desc: 'Less boom and more clarity for voices, announcements and lyrics' }
+  ];
+  const rqTargetOf = id => RQ_TARGETS.find(t => t.id === id) || RQ_TARGETS[1];
+  // Presets for the kind of speakers (the plugin's limits, boost and cut, for a venue's PA)
+  const RQ_PRESETS = [
+    { id: 'pa', name: 'PA speakers', about: 'natural, the usual choice', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0 } },
+    { id: 'small', name: 'Small portable PA', about: 'no bass chasing', v: { target: 'natural', lowLimit: 70, highLimit: 15000, maxBoost: 4, maxCut: 12, amount: 100, bassShelf: 0 } },
+    { id: 'subs', name: 'Full range with subwoofers', about: 'flat, full range', v: { target: 'flat', lowLimit: 30, highLimit: 18000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0 } },
+    { id: 'boomy', name: 'Boomy hall or gym', about: 'tames bass build-up', v: { target: 'natural', lowLimit: 30, highLimit: 16000, maxBoost: 2, maxCut: 18, amount: 100, bassShelf: 0 } },
+    { id: 'cuts', name: 'Cuts only', about: 'never boosts, safest', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 0, maxCut: 12, amount: 100, bassShelf: 0 } },
+    { id: 'gentle', name: 'Gentle touch', about: 'light correction', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 3, maxCut: 8, amount: 60, bassShelf: 0 } }
+  ];
+  const RQ_DEFAULT = { on: false, preset: 'pa', ...RQ_PRESETS[0].v, align: true, spots: [], checks: [], fit: null, at: 0, mic: '', notes: null };
+  const RQ_PRESET_KEYS = ['target', 'lowLimit', 'highLimit', 'maxBoost', 'maxCut', 'amount', 'bassShelf'];
+  function rq() {
+    const r = S.settings.room && typeof S.settings.room === 'object' ? S.settings.room : (S.settings.room = {});
+    for (const [k, v] of Object.entries(RQ_DEFAULT)) if (r[k] === undefined) r[k] = Array.isArray(v) ? [] : v;
+    return r;
+  }
+  const rqs = { running: false, abort: false, res: null, resKey: '', view: 'both', grid: null, sec: 5, fitting: null };
+  // the worker (made when first needed)
+  let rqW = null, rqSeq = 0; const rqWait = new Map();
+  function rqCall(op, data = {}, transfer = []) {
+    if (!rqW) {
+      rqW = new Worker('js/roomeq-worker.js');
+      rqW.onmessage = e => { const p = rqWait.get(e.data.id); if (!p) return; rqWait.delete(e.data.id); if (e.data.ok) p.res(e.data.result); else p.rej(new Error(e.data.error)); };
+      rqW.onerror = e => { const err = new Error(e.message || 'the Room EQ worker stopped'); for (const p of rqWait.values()) p.rej(err); rqWait.clear(); try { rqW.terminate(); } catch (_) {} rqW = null; };
+    }
+    return new Promise((res, rej) => { const id = ++rqSeq; rqWait.set(id, { res, rej }); rqW.postMessage({ id, op, ...data }, transfer); });
+  }
+  async function rqGrid() { if (!rqs.grid) rqs.grid = await rqCall('grid'); return rqs.grid; }
+  const r2 = v => Math.round(v * 100) / 100;
+  const rqSettings = r => ({ lowLimit: r.lowLimit, highLimit: r.highLimit, maxBoost: r.maxBoost, maxCut: r.maxCut, target: rqTargetOf(r.target).code, bassShelfDb: r.bassShelf || 0, align: r.align !== false, amount: (r.amount == null ? 100 : r.amount) / 100 });
+  // Works the correction out again from the spots (no new measurement). Puts it on unless apply is false.
+  async function rqRefit({ apply = true, keepChecks = false } = {}) {
+    const r = rq();
+    if (!r.spots.length) { rqs.res = null; rqs.resKey = ''; rqRender(); return null; }
+    const t = rqTargetOf(r.target), grid = await rqGrid();
+    const key = JSON.stringify([rqSettings(r), t.id, r.spots.length, r.spots.map(s => s.at), r.checks.map(s => s.at)]);
+    const job = rqCall('fit', { settings: rqSettings(r), spots: r.spots, verify: r.checks, custom: t.custom ? grid.map(t.custom) : null });
+    rqs.fitting = job;
+    let res;
+    try { res = await job; } finally { if (rqs.fitting === job) rqs.fitting = null; }
+    if (!res) return null;
+    if (apply) {
+      const changed = JSON.stringify(res.fit) !== JSON.stringify(r.fit);
+      r.fit = res.fit;
+      if (changed && !keepChecks && r.checks.length) { r.checks = []; res.check = null; res.dev.check = null; }
+      roomChanged(); applySettings(); saveSettings();
+    }
+    rqs.res = res; rqs.resKey = key;
+    rqRender();
+    return res;
+  }
+  let rqRefitT = 0;
+  const rqRefitSoon = () => { clearTimeout(rqRefitT); rqRefitT = setTimeout(() => rqRefit().catch(err => rqMsg(`Couldn't work out the correction: ${err.message}`)), 120); };
+  const rqMsg = (t, cls = '') => { const m = $('rcMsg'); if (m) { m.textContent = t; m.className = 'rc-msg ' + cls; } };
+  const rqCal = async () => { const grid = await rqGrid(), prof = micProfileFor(E.micLabel() || selLabel('rcMic')); return prof && prof.points.length ? Float32Array.from(micCorrAt(prof, grid, true)) : null; };
+
+  // One measurement: kind 'spot' (the room as it is) or 'check' (through the correction)
+  async function rqMeasure(kind = 'spot') {
+    const r = rq();
+    if (rcBusy()) return;
+    if (kind === 'spot' && r.spots.length >= 9) { rqMsg('That\'s plenty: 9 spots is the most. Start over to measure again.'); return; }
+    if (kind === 'check' && !r.fit) { rqMsg('Measure your room first, then check the result.'); return; }
+    if (kind === 'check' && r.checks.length >= 9) { rqMsg('That\'s plenty of checks.'); return; }
     if (!(await rcOpenMic())) return;
-    const r = rcAnalyse(), F = E.GEQ_FREQS;
-    S.settings.geq = r.gains; S.settings.geqOn = true; applySettings();
-    rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcApply').disabled = true; $('rcGo').disabled = true;
-    // the Audio Fixer would change the noise's balance while checking, so it is bypassed for the check
-    const mbWas = (S.settings.fx && S.settings.fx.on) || (S.settings.verb && S.settings.verb.on); if (mbWas) E.apply({ ...S.settings, fx: { ...S.settings.fx, on: false }, verb: { ...S.settings.verb, on: false } });
+    rqs.running = true; rqs.abort = false; $('rcProg').hidden = false; $('rcBar').style.width = '0%';
+    ['rcGo', 'rcCheck', 'rcReset'].forEach(id => { $(id).disabled = true; });
     try {
-      await sleepAbort(400);
-      rc.err = '';
-      const m = await rcMeasureOnce({ viaGeq: true });
-      if (!m) { $('rcMsg').textContent = `${rc.err || 'Stopped.'} The EQ was set but not checked.`; saveSettings(); return; }
-      // measured through the EQ against the plain sweep, so the EQ is part of the result; levelled to the target in
-      // the middle (200 Hz – 5 kHz) the same way the room was, so only the shape is compared
-      const corr = rcMicCorr();
-      const after = m.db.map((v, i) => v - corr[i]);
-      const sm = after.map((v, i) => { let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (after[j] != null && isFinite(after[j])) { t += after[j] * 0.25; w += 0.25; } return t / w; });
-      const amid = sm.map((v, i) => v - r.tc[i]).filter((v, i) => r.ok[i] && F[i] >= 200 && F[i] <= 5000).sort((a, b) => a - b);
-      const aref = amid.length ? amid[Math.floor(amid.length / 2)] : 0;
-      const afterDev = sm.map(v => v - aref);
-      const before = r.dev, aSpread = r.spread(afterDev);
-      S.settings.geqCal = { at: Date.now(), seats: rc.seats.length, mic: E.micLabel(), micProfile: (micProfileFor(E.micLabel()) || {}).name || '', before: before.map(v => v == null ? null : Math.round(v * 10) / 10), after: afterDev.map((v, i) => r.ok[i] ? Math.round(v * 10) / 10 : null),
-        lo: r.lo, hi: r.hi, beforeDev: r.beforeDev, afterDev: aSpread, ok: r.ok.slice(), target: S.settings.geqTarget, seatNames: rcUsed().map(s => s.name) };
-      S.settings.geqCurveOnly = false; roomChanged();
-      S.settings.geqFlat = true; // marks the EQ as the room-flattened ("FLAT") curve until it's changed by hand
-      saveSettings();
-      drawCurves($('rcCurve'), [{ f: F, db: before, color: '--warn', width: 1.5, dash: [4, 3] }, { f: CURVE_F, db: E.geqResponse(CURVE_F, r.gains), color: '--accent', width: 2 }, { f: F, db: S.settings.geqCal.after, color: '--ok', width: 2.5 }]);
-      $('rcMsg').textContent = aSpread < r.beforeDev ? `Done. The room went from ±${r.beforeDev} dB to ±${aSpread} dB (${hzLabel(F[r.lo])} Hz – ${hzLabel(F[r.hi])} Hz). The 32-band EQ is on and marked ${geqTargetOf(S.settings.geqTarget).name.toUpperCase()} in Settings → EQ.`
-        : `The EQ was set, but the check didn't show an improvement (±${r.beforeDev} dB before, ±${aSpread} dB after). Was the mic moved? Measure again with the mic still, or reset the EQ in Settings.`;
-      log('room calibration done', { seats: rc.seats.length, before: r.beforeDev, after: aSpread });
-      rc.seats = []; $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true;
+      const fs = E.ctx.sampleRate, levelDb = clamp(+S.settings.targetLufs || -16, -30, -10);
+      const sp = await rqCall('spec', { fs, sec: rqs.sec, levelDb });
+      const verb = kind === 'check' ? 'Checking' : '';
+      rqMsg(kind === 'check' ? 'Checking. Quiet, please…' : 'Quiet, please…');
+      let rec;
+      try {
+        rec = await E.roomMeasure({ ...sp, through: kind === 'check', onProgress: p => {
+          $('rcBar').style.width = `${Math.round(p * 92)}%`;
+          const at = p * (sp.total + 1.5 * fs);
+          if (at > sp.pre && at < sp.pre + sp.sweepLen + sp.gap) rqMsg(verb ? 'Checking the left speaker…' : 'Left speaker…');
+          else if (at >= sp.pre + sp.sweepLen + sp.gap && at < sp.total) rqMsg(verb ? 'Checking the right speaker…' : 'Right speaker…');
+          else if (at >= sp.total) rqMsg('Working it out…');
+        } });
+      } catch (err) { rqMsg(`Couldn't record the microphone: ${err.message}`, 'bad'); return; }
+      if (!rec || rqs.abort) { rqMsg('Stopped.'); return; }
+      if (!rec.rec) { rqMsg(rec.error || 'Something went wrong. Try again.', 'bad'); return; }
+      rqMsg('Working it out…');
+      const a = await rqCall('analyse', { rec: rec.rec, cal: await rqCal(), spec: { fs, sec: rqs.sec, levelDb } }, [rec.rec.buffer]);
+      $('rcBar').style.width = '100%';
+      if (a.problem === 2 || rec.peak >= 0.98) { rqMsg('Too loud: the mic clipped. Turn the microphone\'s gain or the amplifier down a little and measure again.', 'bad'); return; }
+      if (a.problem === 3) { rqMsg('The speakers\' sound wasn\'t found in the recording. Check that the right microphone is chosen and the speakers are on, then try again.', 'bad'); return; }
+      const spot = a.spot;
+      let mono = '';
+      if (a.problem === 1) {
+        const okL = a.ch[0].ok, okR = a.ch[1].ok;
+        if (okL === okR) { rqMsg('Too quiet. Turn the speakers up a little (or move the mic closer) and measure again.', 'bad'); return; }
+        // one speaker only (a mono PA fed from one side): the same correction goes on both sides
+        const g = okL ? 0 : 1, b = 1 - g; mono = g ? 'R' : 'L';
+        for (const k of ['db', 'arrivalMs', 'polarity', 'thdPct', 'snrDb']) spot[k][b] = Array.isArray(spot[k][g]) ? spot[k][g].slice() : spot[k][g];
+      }
+      const keep = { db: spot.db.map(d => d.map(r2)), arrivalMs: spot.arrivalMs.map(v => Math.round(v * 1000) / 1000), polarity: spot.polarity, thdPct: spot.thdPct.map(r2), snrDb: spot.snrDb.map(v => Math.round(v * 10) / 10), mono, at: Date.now() };
+      if (kind === 'check') {
+        r.checks.push(keep);
+        await rqRefit({ apply: false });
+        const d = rqs.res && rqs.res.dev.check;
+        rqMsg(d ? `Checked. What the mic hears now is within ±${Math.max(d[0], d[1]).toFixed(1)} dB of the target.${r.checks.length < 3 ? ' Check another spot to average it, like the measurement.' : ''}` : 'Checked.');
+      } else {
+        r.spots.push(keep); r.checks = [];
+        if (r.spots.length === 1) { r.on = true; r.mic = E.micLabel(); }
+        r.at = Date.now();
+        await rqRefit();
+        const n = r.spots.length;
+        rqMsg(n === 1 ? 'Done. The correction is on. Move the mic about 30 cm (a foot) and add a spot: 5 or more is best.' : n < 5 ? `${n} spots averaged. 5 or more is best.` : n < 9 ? `${n} spots averaged. Looking good.` : `${n} spots averaged. That's plenty.`, 'ok');
+      }
+      log(kind === 'check' ? 'room EQ check' : 'room EQ spot', { n: kind === 'check' ? r.checks.length : r.spots.length, mic: E.micLabel(), snr: keep.snrDb, thd: keep.thdPct, arrivalMs: keep.arrivalMs, mono, dev: rqs.res && rqs.res.dev });
+    } catch (err) {
+      rqMsg(`Something went wrong: ${err.message}`, 'bad'); log('room EQ failed', String(err && err.message || err));
     } finally {
-      if (mbWas) applySettings();
-      rc.running = false; $('rcProg').hidden = true; $('rcApply').disabled = false; $('rcGo').disabled = false; E.testStop();
+      rqs.running = false; $('rcProg').hidden = true; ['rcGo', 'rcCheck', 'rcReset'].forEach(id => { $(id).disabled = false; }); E.testStop(); rqRender();
     }
   }
-  on('rcGo', 'click', rcMeasureSeat);
-  on('rcApply', 'click', rcApply);
-  on('rcReset', 'click', () => { rc.seats = []; $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true; drawCurves($('rcCurve'), []); rcShowSeats(); $('rcMsg').textContent = 'Measurements cleared.'; });
-  on('rcStop', 'click', () => { if (rc.running) { rc.abort = true; } E.sweepStop(); E.testStop(); });
-  function renderRoomCal() {
-    fillTargetSelect($('rcTarget'));
-    const c = S.settings.geqCal;
-    if (c && !rc.seats.length) { drawGeqCurveInto($('rcCurve')); $('rcMsg').textContent = `Last calibration: ${new Date(c.at).toLocaleString()} (${c.seats} seat${c.seats === 1 ? '' : 's'}${c.seatNames && c.seatNames.length ? `: ${c.seatNames.join(', ')}` : ''}), target ${geqTargetOf(c.target).name}: ±${c.beforeDev} dB before, ±${c.afterDev} dB after${c.predicted ? ' (worked out from the measurement)' : ''}.${S.settings.geqFlat ? '' : ' The EQ has been changed by hand since.'}`; }
-    else if (!rc.seats.length) { drawCurves($('rcCurve'), []); $('rcMsg').textContent = ''; }
+  function rqStartOver() { const r = rq(); r.spots = []; r.checks = []; saveSettings(); rqs.res = null; rqRender(); rqMsg(r.fit ? 'Spots cleared. The correction stays on until you measure again (or clear it in Settings → EQ).' : 'Spots cleared.'); }
+  function rqClear() { const r = rq(); Object.assign(r, { on: false, fit: null, spots: [], checks: [], at: 0 }); rqs.res = null; roomChanged(); applySettings(); saveSettings(); rqRender(); }
+  function rqOpenMeasure() { if ($('dlgSettings').open) $('dlgSettings').close(); openTest(); setTimeout(() => $('rcBox').scrollIntoView({ block: 'start' }), 50); }
+  function rqStateText() {
+    const r = rq();
+    if (!r.fit) return 'No room measured yet.';
+    const d = rqs.res && rqs.res.dev;
+    return `${r.on ? 'The correction is on' : 'The correction is off'}: ${r.spots.length || 'an earlier'} spot${r.spots.length === 1 ? '' : 's'}, ${rqTargetOf(r.target).name}${d ? `, predicted ±${Math.max(...d.predicted).toFixed(1)} dB` : ''}.`;
   }
-  const drawGeqCurveInto = c => drawGeqCurve(c);
+  // The correction's response in dB (the plugin's peaking filters, at 48 kHz), for one speaker
+  function rqCorrDb(fit, ch, freqs, amount = 1) {
+    return freqs.map(f => {
+      let v = (fit.trimDb[ch] || 0) * amount;
+      for (const p of fit.pk[ch] || []) {
+        const g = p.g * amount; if (Math.abs(g) < 1e-3) continue;
+        const fs = 48000, A = Math.pow(10, g / 40), w0 = 2 * Math.PI * Math.min(Math.max(p.f, 5), fs * 0.49) / fs, al = Math.sin(w0) / (2 * p.q), c = Math.cos(w0);
+        const b0 = 1 + al * A, b1 = -2 * c, b2 = 1 - al * A, a0 = 1 + al / A, a1 = -2 * c, a2 = 1 - al / A, w = 2 * Math.PI * f / fs;
+        const nr = b0 + b1 * Math.cos(w) + b2 * Math.cos(2 * w), ni = -b1 * Math.sin(w) - b2 * Math.sin(2 * w), dr = a0 + a1 * Math.cos(w) + a2 * Math.cos(2 * w), di = -a1 * Math.sin(w) - a2 * Math.sin(2 * w);
+        v += 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+      }
+      return v;
+    });
+  }
+  const hz = f => f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`;
+  // What the measurement noticed, in plain words
+  function rqNotes(res, r) {
+    const out = [], fit = r.fit;
+    if (!fit) return out;
+    const side = c => c ? 'right' : 'left';
+    out.push({ t: `Left ${fit.pk[0].length} filter${fit.pk[0].length === 1 ? '' : 's'}, right ${fit.pk[1].length}.` });
+    const mono = r.spots.find(s => s.mono);
+    if (mono) out.push({ t: `Only the ${mono.mono === 'L' ? 'left' : 'right'} speaker was heard (a mono PA?), so both sides get its correction.`, cls: 'info' });
+    if (!res) return out;
+    if (res.polarityMismatch && !mono) out.push({ t: 'One speaker seems wired backwards (+ and − swapped). Check its cable.', cls: 'bad' });
+    const tr = fit.trimDb;
+    if (Math.abs(res.balanceDb) >= 0.3 && !mono) out.push({ t: `The ${res.balanceDb > 0 ? 'left' : 'right'} speaker was ${Math.abs(res.balanceDb).toFixed(1)} dB louder (evened out${Math.abs(res.balanceDb) > 6 ? ' by up to 3 dB; check the amplifier levels' : ''}).` });
+    const d = res.arrivalDiffMs;
+    if (!mono && Math.abs(d) > 0.05) {
+      const cm = Math.abs(d) * 34.3, far = d > 0 ? 'right' : 'left', near = d > 0 ? 'left' : 'right';
+      const delayed = r.align !== false && (fit.delayMs[0] > 0 || fit.delayMs[1] > 0);
+      out.push({ t: `The ${far} speaker is ${cm >= 100 ? `${(cm / 100).toFixed(1)} m` : `${Math.round(cm)} cm`} farther away${delayed ? `, so the ${near} is delayed ${Math.max(...fit.delayMs).toFixed(2)} ms to match` : Math.abs(d) > 10 ? ' (too far apart to line up from here)' : ''}.` });
+    }
+    for (const c of [0, 1]) {
+      const sk = res.skipped.filter(s => s.ch === c).sort((a, b) => a.f - b.f);
+      if (mono && c === 1) break;
+      if (sk.length === 1) out.push({ t: `${mono ? 'Left' : side(c)[0].toUpperCase() + side(c).slice(1)} one dip alone (${hz(sk[0].f)}). Moving the speakers or the listening area fixes it; EQ can't.`, cls: 'info' });
+      else if (sk.length > 1) out.push({ t: `${side(c)[0].toUpperCase() + side(c).slice(1)}: ${sk.length} dips left alone (lowest ${hz(sk[0].f)}). Moving the speakers or the listening area fixes those; EQ can't.`, cls: 'info' });
+    }
+    if (res.worstSnr < 20) out.push({ t: 'The room was noisy. Measure again when it\'s quieter, or turn the speakers up a little.', cls: 'bad' });
+    if (res.worstThd > 5) out.push({ t: 'The speakers distorted during the sweep. Turn the amplifier down a little and measure again.', cls: 'bad' });
+    out.push({ t: `Noise margin ${Math.round(res.worstSnr)} dB, distortion ${res.worstThd.toFixed(1)}%.`, cls: 'muted' });
+    return out;
+  }
+  /* The analyzer screen, as in the plugin: where the room is too loud (orange) or too quiet (purple) against the
+     target (dashed), the correction (blue), the predicted result (green), the measured result after a check (gold)
+     and the dips left alone (hatched). view: both | L | R */
+  function rqDraw(c, res, r, view) {
+    if (!c) return;
+    const dpr = window.devicePixelRatio || 1, cssW = c.clientWidth || 900, cssH = c.clientHeight || 220;
+    if (c.width !== Math.round(cssW * dpr)) { c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr); }
+    const g = c.getContext('2d'), W = cssW, H = cssH;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const L = 34, Rm = 10, T = 8, B = 18, X = f => L + (Math.log10(f / 20) / 3) * (W - L - Rm), Y = db => T + (H - T - B) * (0.5 - clamp(db, -18, 18) / 36);
+    g.font = '10.5px Inter, system-ui, sans-serif'; g.lineWidth = 1;
+    g.fillStyle = '#eef0ea'; g.fillRect(L, T, W - L - Rm, H - T - B);
+    g.strokeStyle = '#d4d8cf'; g.fillStyle = '#7a808c';
+    for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) { g.beginPath(); g.moveTo(X(f), T); g.lineTo(X(f), H - B); g.stroke(); g.fillText(hzLabel(f), X(f) - 8, H - 5); }
+    for (const d of [-12, -6, 0, 6, 12]) { g.strokeStyle = d ? '#d4d8cf' : '#b3b8ad'; g.beginPath(); g.moveTo(L, Y(d)); g.lineTo(W - Rm, Y(d)); g.stroke(); g.fillText((d > 0 ? '+' : '') + d, 6, Y(d) + 4); }
+    // the limits
+    g.fillStyle = 'rgba(30,34,48,0.06)';
+    g.fillRect(L, T, X(Math.max(20, r.lowLimit)) - L, H - T - B); g.fillRect(X(Math.min(20000, r.highLimit)), T, W - Rm - X(Math.min(20000, r.highLimit)), H - T - B);
+    const grid = rqs.grid;
+    if (!grid) return;
+    const chans = view === 'L' ? [0] : view === 'R' ? [1] : [0, 1];
+    const avg = arrs => arrs[0].map((_, i) => chans.reduce((s, c) => s + arrs[c][i], 0) / chans.length);
+    const line = (ys, color, w, dash) => { g.beginPath(); g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash || []); ys.forEach((v, i) => { const x = X(grid[i]), y = Y(v); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.setLineDash([]); };
+    if (res) {
+      const room = avg(res.room), tgt = res.target, skip = grid.map((_, i) => chans.some(c => res.skip[c][i]));
+      // too loud / too quiet against the target
+      for (let i = 0; i < grid.length - 1; i++) {
+        const x0 = X(grid[i]), x1 = X(grid[i + 1]), d = room[i] - tgt[i];
+        if (skip[i]) {
+          g.save(); g.beginPath(); g.rect(x0, Math.min(Y(room[i]), Y(tgt[i])), x1 - x0 + 0.5, Math.abs(Y(room[i]) - Y(tgt[i])) + 1); g.clip();
+          g.strokeStyle = 'rgba(122,128,140,0.55)'; g.lineWidth = 1;
+          for (let k = -40; k < 40; k += 5) { g.beginPath(); g.moveTo(x0 + k, H); g.lineTo(x0 + k + H, 0); g.stroke(); }
+          g.restore(); continue;
+        }
+        g.fillStyle = d > 0 ? 'rgba(232,128,40,0.28)' : 'rgba(130,90,220,0.25)';
+        g.beginPath(); g.moveTo(x0, Y(room[i])); g.lineTo(x1, Y(room[i + 1])); g.lineTo(x1, Y(tgt[i + 1])); g.lineTo(x0, Y(tgt[i])); g.closePath(); g.fill();
+      }
+      line(tgt, '#5d6577', 1.4, [6, 4]);
+      line(room, '#9aa0ab', 1.2);
+    }
+    if (r.fit) {
+      const amt = (r.amount == null ? 100 : r.amount) / 100, corr = chans.map(c => rqCorrDb(r.fit, c, grid, amt)), cv = grid.map((_, i) => corr.reduce((s, a) => s + a[i], 0) / corr.length);
+      line(cv, r.on ? '#2f6fde' : 'rgba(47,111,222,0.4)', 2);
+    }
+    if (res) {
+      line(avg(res.predicted), '#1fae6a', 2.2);
+      if (res.check) line(avg(res.check), '#d9a21e', 2.2);
+    }
+  }
+  const RQ_PANEL = `
+    <div class="afx afx-rq">
+      <div class="afx-head">
+        <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
+        <span class="grow"></span>
+        <label class="afx-preset">Speakers<select data-rq="preset" title="The kind of speakers: sets how low and high the correction reaches, how much it may boost or cut, and the target"></select></label>
+        <label class="afx-on" title="Off sends the sound to the speakers untouched"><input type="checkbox" data-rq="on"> On</label>
+      </div>
+      <div class="rq-screen">
+        <div class="rq-top"><span class="afx-seg rq-view"><button type="button" data-view="both">Both</button><button type="button" data-view="L">Left</button><button type="button" data-view="R">Right</button></span><span class="grow"></span><span class="rq-acc" data-rq="acc"></span></div>
+        <canvas class="rq-canvas" aria-label="The room's response, the correction and the result"></canvas>
+        <p class="rq-empty" data-rq="empty">Your room will show up here. Measure it in Test &amp; calibrate.</p>
+      </div>
+      <p class="rq-legend"><span class="k loud"></span>too loud <span class="k quiet"></span>too quiet <span class="k corr"></span>correction <span class="k pred"></span>predicted <span class="k chk"></span>measured after <span class="k skip"></span>dips left alone <span class="k tgt"></span>target</p>
+      <div class="rq-ctl">
+        <label>Target<select data-rq="target"></select></label>
+        <label class="rq-sl">Extra bass <input type="range" min="0" max="8" step="0.5" data-rq="bassShelf"><b data-rq="bassShelfV"></b></label>
+        <label class="rq-sl">Strength <input type="range" min="0" max="100" step="5" data-rq="amount"><b data-rq="amountV"></b></label>
+        <label class="rq-cb" title="Delays the nearer speaker so both arrive at the same time where you measured"><input type="checkbox" data-rq="align"> Align speakers</label>
+      </div>
+      <ul class="rq-notes" data-rq="notes"></ul>
+      <div class="afx-foot"><span class="muted" data-rq="when"></span><span class="grow"></span><button class="btn small" type="button" data-rq="measure">Measure the room…</button><button class="btn small danger" type="button" data-rq="clear">Clear correction</button></div>
+    </div>`;
+  function rqBuild(host) {
+    if (!host || host.dataset.built) return;
+    host.dataset.built = '1'; host.innerHTML = RQ_PANEL;
+    const q = k => host.querySelector(`[data-rq="${k}"]`);
+    q('preset').replaceChildren(...RQ_PRESETS.map(p => h('option', { value: p.id, title: p.about }, p.name)), h('option', { value: 'custom' }, 'Custom'));
+    q('target').replaceChildren(...RQ_TARGETS.map(t => h('option', { value: t.id, title: t.desc }, t.name)));
+    q('preset').onchange = safe(() => { const p = RQ_PRESETS.find(x => x.id === q('preset').value); if (!p) return; const r = rq(); Object.assign(r, p.v, { preset: p.id }); saveSettings(); rqRender(); rqRefitSoon(); });
+    q('on').onchange = safe(() => { const r = rq(); if (!r.fit) { q('on').checked = false; rqOpenMeasure(); return; } r.on = q('on').checked; roomChanged(); applySettings(); saveSettings(); rqRender(); });
+    q('target').onchange = safe(() => { const r = rq(); r.target = q('target').value; rqPresetSync(); saveSettings(); rqRender(); rqRefitSoon(); });
+    for (const k of ['bassShelf', 'amount']) {
+      q(k).oninput = safe(() => { const r = rq(); r[k] = +q(k).value; rqPresetSync(); rqRender(true); if (k === 'amount') { applySettings(); } rqRefitSoon(); });
+      q(k).onchange = safe(() => saveSettings());
+    }
+    q('align').onchange = safe(() => { const r = rq(); r.align = q('align').checked; applySettings(); saveSettings(); rqRefitSoon(); });
+    q('measure').onclick = safe(() => rqOpenMeasure());
+    q('clear').onclick = safe(async () => { if (!(await ask('Clear the Room EQ correction and its measurement? The speakers then play untouched until you measure again.', 'Clear'))) return; rqClear(); toast('Room EQ correction cleared.'); });
+    host.querySelectorAll('.rq-view button').forEach(b => { b.onclick = safe(() => { rqs.view = b.dataset.view; rqRender(); }); });
+  }
+  function rqPresetSync() { const r = rq(); const p = RQ_PRESETS.find(x => RQ_PRESET_KEYS.every(k => x.v[k] === r[k])); r.preset = p ? p.id : 'custom'; }
+  // Draws every Room EQ panel; light: only the numbers and the graph (while a slider moves)
+  function rqRender(light = false) {
+    const r = rq(), res = rqs.res;
+    if (r.spots.length && !res && !rqs.fitting) rqRefit({ apply: false }).catch(() => {});
+    else if (!rqs.grid) rqGrid().then(() => rqRender()).catch(() => {});
+    for (const host of [$('rqTest'), $('rqSet')]) {
+      if (!host) continue;
+      rqBuild(host);
+      const q = k => host.querySelector(`[data-rq="${k}"]`);
+      q('bassShelfV').textContent = `${r.bassShelf ? '+' : ''}${r.bassShelf} dB`; q('amountV').textContent = `${r.amount}%`;
+      const cnv = host.querySelector('.rq-canvas');
+      if (!light) {
+        q('preset').value = r.preset || 'custom'; q('on').checked = !!(r.on && r.fit); q('target').value = rqTargetOf(r.target).id;
+        q('bassShelf').value = r.bassShelf; q('amount').value = r.amount; q('align').checked = r.align !== false;
+        host.querySelector('.afx').classList.toggle('off', !(r.on && r.fit));
+        host.querySelectorAll('.rq-view button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === rqs.view)));
+        q('empty').hidden = !!(res || r.fit);
+        q('clear').hidden = !r.fit; q('measure').hidden = host.id === 'rqTest';
+        q('notes').replaceChildren(...rqNotes(res, r).map(n => h('li', { class: n.cls || '' }, n.t)));
+        q('when').textContent = r.fit && r.at ? `Measured ${new Date(r.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${r.mic ? ` with ${r.mic}` : ''}` : '';
+      }
+      let acc = '';
+      if (res) {
+        const ch = rqs.view === 'L' ? [0] : rqs.view === 'R' ? [1] : [0, 1], mx = a => Math.max(...ch.map(c => a[c]));
+        const range = `${hz(Math.max(20, r.lowLimit))} to ${hz(Math.min(20000, r.highLimit))}`;
+        acc = `Before ±${mx(res.dev.before).toFixed(1)} dB · Predicted ±${mx(res.dev.predicted).toFixed(1)} dB${res.dev.check ? ` · Measured (${r.checks.length} spot${r.checks.length === 1 ? '' : 's'}) ±${mx(res.dev.check).toFixed(1)} dB` : ''}, ${range}`;
+      } else if (r.fit) acc = 'Measured earlier';
+      q('acc').textContent = acc;
+      rqDraw(cnv, res, r, rqs.view);
+    }
+    // Test & calibrate: the buttons and the spots
+    const go = $('rcGo'); if (!go) return;
+    go.textContent = r.spots.length ? '+ Add a spot' : 'Measure my room';
+    $('rcCheck').hidden = !r.fit; $('rcCheck').textContent = r.checks.length ? 'Check another spot' : 'Check result';
+    $('rcReset').hidden = !r.spots.length;
+    const box = $('rcSpots'); box.hidden = !r.spots.length;
+    box.replaceChildren(...(r.spots.length ? [h('b', null, r.spots.length === 1 ? 'Spot measured' : `Average of ${r.spots.length} spots`)] : []), ...r.spots.map((s, k) => {
+      const rm = h('button', { type: 'button', title: `Remove spot ${k + 1}`, 'aria-label': `Remove spot ${k + 1}` }, '×');
+      rm.onclick = safe(() => { if (rqs.running) return; r.spots.splice(k, 1); r.checks = []; if (!r.spots.length) { rqs.res = null; saveSettings(); rqRender(); return; } rqRefit().catch(err => rqMsg(err.message, 'bad')); });
+      return h('span', { class: 'rc-spot', title: k === 0 && r.spots.length > 1 ? 'The main listening position: counts double' : '' }, `Spot ${k + 1}${k === 0 && r.spots.length > 1 ? ' ×2' : ''}${s.mono ? ` (${s.mono} only)` : ''}`, rm);
+    }));
+  }
+  on('rcGo', 'click', () => rqMeasure('spot'));
+  on('rcCheck', 'click', () => rqMeasure('check'));
+  on('rcReset', 'click', () => rqStartOver());
+  on('rcStop', 'click', () => { if (rqs.running) rqs.abort = true; E.sweepStop(); E.testStop(); });
+  window.addEventListener('resize', () => { if ($('dlgTest').open || $('dlgSettings').open) rqRender(true); });
 
   /* ---------- test & calibrate ---------- */
   let calTimer = 0, autoLevel = null;
@@ -3410,7 +3549,7 @@
       renderMicProfiles();
     });
     renderMicProfiles();
-    renderRoomCal();
+    rqRender();
     $('cMsg').textContent = S.settings.micOffset == null ? 'The mic isn\'t calibrated yet, so readings are relative. Type a sound meter reading once and click Calibrate mic for real dB.' : 'Mic is calibrated.';
     $('dlgTest').showModal();
   }
@@ -3491,7 +3630,7 @@
     }
     if (autoLevel === run) autoLevel = null;
   });
-  on('dlgTest', 'close', () => { for (const id of ['vtAvc', 'vtHevc']) { const v = $(id); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {} } if (rc.running) rc.abort = true; calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
+  on('dlgTest', 'close', () => { for (const id of ['vtAvc', 'vtHevc']) { const v = $(id); try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {} } if (rqs.running) { rqs.abort = true; E.sweepStop(); } calStop(); if (songTest) { songTest.stop(0.3); songTest = null; $('tSong').textContent = 'Play selected song'; } });
 
   /* ---------- LCARS mode (Easter egg) ---------- */
   // Themes: Standard, the Show Player's own LCARS look, and the themes adapted from StreamScope (themes.css).
@@ -3802,9 +3941,9 @@
       fxKnob({ label: 'S sounds', desc: 'Where the S sounds sit (Smooth)', min: 3000, max: 12000, step: 100, def: 6500, get: () => S.settings.fx.deFreq, set: fs('deFreq'), fmt: fxHz }).el,
       fxKnob({ label: 'Level speed', desc: 'How quickly Level rides', min: 0.5, max: 20, step: 0.5, def: 3, get: () => S.settings.fx.levelSpeed, set: fs('levelSpeed'), fmt: v => `${v} s` }).el);
     verbRender();
-    $('afxRoomCal').onclick = () => $('sGeqCal').click();
+    $('afxRoomCal').onclick = () => rqOpenMeasure();
     $('afxRoomEq').onclick = () => showPane('tone');
-    $('vbRoomState').textContent = S.settings.geqOn ? `The 32-band EQ is on${S.settings.geqCal ? ' and was set by room calibration' : ''}.` : 'The 32-band EQ is off right now.';
+    $('vbRoomState').textContent = rqStateText();
     $('fxBassC').checked = f.bassCentre !== false; $('fxBassC').onchange = safe(() => fxSet('bassCentre', $('fxBassC').checked));
     $('fxReset').onclick = safe(async () => {
       if (!(await ask('Put every Audio Fixer setting back to its default?\n\nIt stays on or off as it is now; the volume and ceiling are left alone.', 'Reset'))) return;
@@ -4586,7 +4725,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, fx, verbRender, rcShowSeats, GEQ_TARGETS, FX_PRESETS, targetCurve, geqSetTarget, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, rc, rcAnalyse, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

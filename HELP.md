@@ -149,21 +149,23 @@ Open **Test & calibrate** (Ctrl+T).
 
 Under **Level the PA with a microphone**: put a mic where the audience sits, choose it, set the **Target** (85 dB is a comfortable show level) and click **Start**. If you have a sound level meter, type its reading and click **Calibrate mic** once. **Auto-level** sets the master level to reach the target.
 
-## Tune the speakers to the room (room calibration)
+## Tune the speakers to the room (Room EQ)
 
-This sets the 32-band EQ automatically, so the music sounds even in that hall.
+Room EQ measures each speaker in the hall with a microphone and corrects it with its own precise filters, so the music sounds even across the audience. It is the StreamingIdiot Room EQ plugin's own measurement, built in.
 
-1. Put a **measurement microphone** where the audience sits, in the middle of the room, at head height, pointing at the stage. (A laptop's own mic isn't accurate enough.)
-2. In **Test & calibrate → Room calibration**, choose the **Microphone**.
-3. Choose a **Target**: **Flat** (neutral), **Warm**, **Bright**, **Natural room**, **Speech & vocals** or **Big bass**.
-4. Using a Dayton UMM-6? Click **Load calibration file…** and load your mic's own file (download it from Dayton Audio with the serial number on the mic).
-5. Ask for quiet, then click **Measure this seat**. You'll hear a sweep from low to high for about 10 seconds.
-6. Move the mic to another seat (left, right, back) and click **Measure another seat**. Two or three seats give a better average. Name each seat, untick one that went wrong (a door banged), or remove it.
-7. Click **Flatten the EQ** (or *Set the EQ* for other targets). Leave the mic at the last seat: the app plays the sweep again through the new EQ to check it, and shows how even the room is now.
+1. Put a **measurement microphone** where the audience sits, in the middle of the room, at head height. (A laptop's own mic isn't accurate enough.) With the mic's **90°** calibration file, point it straight up at the ceiling; otherwise point it at the stage.
+2. In **Test & calibrate → Room EQ**, choose the **Microphone**.
+3. Using a Dayton UMM-6? Click **Load calibration file…** and load your mic's own file (download it from Dayton Audio with the serial number on the mic).
+4. Ask for quiet, then click **Measure my room**. You'll hear a short silence, then a tone sweeping from low to high on the **left** speaker, then the **right**: about 15 seconds. The correction goes on straight away.
+5. Move the mic about 30 cm (a foot) left, right, forward or back and click **+ Add a spot**. **5 or more spots** is best (up to 9). The first spot counts double. Remove a spot that went wrong (a door banged) with its **×**.
+6. Pick the **Speakers** preset (PA speakers suits most halls; Boomy hall or gym for a booming room; Cuts only never boosts) and a **Target**: **Natural** is a good default, **Flat**, **Warm**, **Bright** or **Speech & vocals**. **Extra bass** and **Strength** fine-tune it. Every change re-works the correction at once, with no new test.
+7. Click **Check result**. The app measures again, this time through the correction, and draws what the mic actually hears in gold. **Check another spot** averages more checks.
 
-![Room calibration after two seats](docs/help/img/room-calibration-done.png)
+![Room EQ after measuring and checking](docs/help/img/room-calibration-done.png)
 
-The 32-band EQ is now on and marked **FLAT** (or your target) in Settings → EQ.
+How to read the screen: **orange** is where the room is too loud, **purple** too quiet, the **dashed** line is the target, **blue** is the correction, **green** is the predicted result and **gold** is what the check measured. **Hatched** areas are dips EQ can't fix (moving the speakers or the seats does). The top right says how close it is, for example *Before ±7.1 dB · Predicted ±0.8 dB*. Switch between **Both**, **Left** and **Right**. Underneath, plain notes say what it found: how many filters each speaker got, if one speaker was louder or farther away (it delays the nearer one so both arrive together, with **Align speakers** on), or if a speaker seems wired backwards.
+
+The correction only goes to the speakers: the live stream and recordings don't get it.
 
 > **Same venue next year?** In Settings → EQ, type a name under **Saved rooms** and click **Save room**. Next time, pick it from the pulldown: no new test needed.
 
@@ -364,10 +366,11 @@ Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the r
 
 ## EQ
 
-![EQ: the 5-band EQ and the Room EQ](docs/help/img/settings-eq-calibrated.png)
+![EQ: the Room EQ and the 32-band EQ](docs/help/img/settings-eq-calibrated.png)
 
 - **EQ** (5 bands): for taste, on top of everything else. **Cut rumble below 60 Hz** removes stage thumps and wind noise.
-- **Room EQ** (32 bands): set by room calibration (Part 3), or drag the bands by hand. **Target** re-works the EQ from the last measurement without a new test. **Saved rooms** keeps each venue's settings. **Reset to flat (0 dB)** clears it, and **Room calibration…** opens the measurement.
+- **Room EQ:** the room correction from Part 3, with the same screen: **On**, the **Speakers** preset, **Target**, **Extra bass**, **Strength** and **Align speakers**. **Measure the room…** opens the measurement; **Clear correction** takes it off.
+- **32-band EQ** (your adjustments): drag a band up or down, on top of the Room EQ. **Reset to flat (0 dB)** clears it. **Saved rooms** keeps each venue's settings: the Room EQ, this EQ, master, balance and trims.
 
 ## Audio Fixer
 
@@ -434,8 +437,9 @@ Where to stream, quality, encoding, the speed test, **Start streaming**, and the
 | Phones aren't updating | Check the **Phones** pill. In Settings → Phones, click **Test connection**. Check the laptop's internet. The show itself is never affected. |
 | The phone link says "not found" | In WordPress, **Settings → Permalinks → Save Changes**. |
 | The backup laptop can't connect | Both must be on the same network. Check the address and code. On Windows, allow Recital Show Player on the network. |
-| Room calibration says the mic barely heard it | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |
-| Room calibration says the mic was overloaded | Turn the microphone's input gain or the amplifier down a little and measure again. |
+| Room EQ says "Too quiet" | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |
+| Room EQ says "Too loud: the mic clipped" | Turn the microphone's input gain or the amplifier down a little and measure again. |
+| Room EQ says a speaker seems wired backwards | Check that speaker's cable: + and − are swapped somewhere. |
 | The app closed during the show | Open it again: it stands by on the song that was playing. If the page crashes it reloads and carries on by itself. |
 | Something else | **File → Show log folder** has a record of everything. Send the latest log to whoever supports you. |
 

@@ -302,21 +302,21 @@
         <label class="chk"><input type="checkbox" id="sHpf"> Cut rumble below 60 Hz</label>
         <div class="eq" id="sEq"></div>
       </fieldset>
+      <div class="rq-host span2" id="rqSet"></div>
       <div class="afx afx-geq span2" id="geqBox">
         <div class="afx-head">
-          <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
+          <div class="afx-title"><b>32-band EQ</b><span class="afx-by">Your adjustments</span></div>
           <span class="grow"></span>
-          <label class="afx-preset geq-tgt">Target<select id="sGeqTarget" title="The sound room calibration aims for. Changing it re-works the EQ from the last measurement, with no new test."></select></label>
           <label class="afx-on" title="Off sends the sound straight through, untouched"><input type="checkbox" id="sGeqOn"> On</label>
         </div>
-        <div class="inline geq-rooms"><label>Saved rooms<select id="sRoomSel" title="Rooms you have set up before: the 32-band EQ, its target, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
+        <div class="inline geq-rooms"><label>Saved rooms<select id="sRoomSel" title="Rooms you have set up before: the Room EQ correction and its measurement, the 32-band EQ, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
         <div class="geq-win">
-          <div class="afx-cap"><span>The EQ's curve, 20 Hz to 20 kHz. Dashed: the room before, and the target.</span><span class="geq-mark" id="gqMark"></span></div>
+          <div class="afx-cap"><span>The EQ's curve, 20 Hz to 20 kHz.</span><span class="geq-mark" id="gqMark"></span></div>
           <canvas id="sGeqCurve" class="geq-curve" width="960" height="150" aria-label="The 32-band EQ's curve"></canvas>
         </div>
         <div class="geq" id="sGeq"></div>
-        <div class="afx-foot"><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button><button class="btn small" type="button" id="sGeqCal">Room calibration…</button></div>
-        <p class="afx-note">Evens out the speakers and the room, 20 Hz to 20 kHz. Set it automatically with <b>Room calibration</b> (a microphone listens to a test sweep), or drag the bands by hand. The 5-band EQ above is for taste, on top of this.</p>
+        <div class="afx-foot"><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button></div>
+        <p class="afx-note">Your own adjustments, on top of the Room EQ's correction: drag a band up or down. The 5-band EQ above is for quick tone changes.</p>
       </div>
       </section>
       <section class="set-pane" data-pane="fixer" role="tabpanel" hidden>
@@ -366,8 +366,8 @@
       </div>
       <div class="afx afx-room">
         <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
-        <p>Built in already: the <b>32-band EQ</b> (Settings → EQ) and <b>Room calibration</b> do what the Room EQ plugin does, with a test sweep and your measurement mic (the Dayton UMM-6 calibration is preloaded). <span id="vbRoomState" class="afx-val"></span></p>
-        <div class="inline"><button class="btn small" type="button" id="afxRoomCal">Room calibration…</button><button class="btn small" type="button" id="afxRoomEq">Open the 32-band EQ</button></div>
+        <p>Built in: the Room EQ 2.0 plugin's measurement and per-speaker correction, in Settings → EQ. It measures each speaker with a sweep and your measurement mic (the Dayton UMM-6 profile is preloaded) and corrects it with its own filters. <span id="vbRoomState" class="afx-val"></span></p>
+        <div class="inline"><button class="btn small" type="button" id="afxRoomCal">Measure the room…</button><button class="btn small" type="button" id="afxRoomEq">Open the Room EQ</button></div>
       </div>
       </section>
       <section class="set-pane dlg-grid" data-pane="playback" role="tabpanel" hidden>
@@ -509,14 +509,13 @@
         <p class="muted">Plays 20 seconds from the loudest part of the selected song at show level, through the limiter.</p>
         <div class="inline"><button class="btn" type="button" id="tSong">Play selected song</button><span class="muted" id="tSongMsg"></span></div>
       </fieldset>
-      <fieldset class="span2" id="rcBox"><legend>Room calibration (32-band EQ)</legend>
-        <p class="muted">Flattens the sound of the speakers in this room. Put the microphone where the audience sits, in the middle of the room at head height, pointing at the stage. A measurement microphone gives the best result (a laptop's own mic isn't accurate enough). The room should be quiet. Each seat takes about 10 seconds: a test sweep from low to high at show level; measuring two or three seats gives a better average.</p>
+      <fieldset class="span2" id="rcBox"><legend>Room EQ: tune the speakers to the room</legend>
+        <p class="muted">Measures each speaker in this room with a microphone and corrects it with its own precise filters. Put the microphone where the audience sits, in the middle of the room at head height. With the mic's 90° calibration file, point it straight up at the ceiling; otherwise point it at the stage. A measurement microphone gives the best result (a laptop's own mic isn't accurate enough). Keep the room quiet: each spot takes about 15 seconds, a tone sweeping from low to high on the left speaker, then the right, at show level.</p>
         <div class="inline">
           <label>Microphone<select id="rcMic"></select></label>
-          <label>Target<select id="rcTarget" title="The sound to aim for. Flat is neutral; the others lean the room's sound one way."></select></label>
-          <button class="btn primary" type="button" id="rcGo">Measure this seat</button>
-          <button class="btn primary" type="button" id="rcApply" hidden>Flatten the EQ</button>
-          <button class="btn" type="button" id="rcReset" hidden>Start over</button>
+          <button class="btn primary" type="button" id="rcGo">Measure my room</button>
+          <button class="btn" type="button" id="rcCheck" hidden title="Measures again, this time through the correction, and draws what the mic actually hears">Check result</button>
+          <button class="btn" type="button" id="rcReset" hidden title="Throws the measured spots away. The correction stays on until you measure again or clear it in Settings → EQ.">Start over</button>
           <button class="btn danger" type="button" id="rcStop">Stop</button>
         </div>
         <div class="inline rc-prof">
@@ -527,10 +526,9 @@
         </div>
         <p id="rcProfMsg" class="muted rc-profmsg"></p>
         <div class="rc-prog" id="rcProg" hidden><div class="rh-bar"><i id="rcBar"></i></div></div>
-        <div class="rc-seats-box" id="rcSeatsBox" hidden><b>Seats measured</b> <span class="muted">The EQ uses the average of the ticked seats. Untick one that looks wrong (someone talking, a door) or remove it.</span><ol class="rc-seats" id="rcSeats"></ol></div>
-        <canvas id="rcCurve" class="geq-curve" width="960" height="170" aria-label="Room response before and after"></canvas>
-        <p class="rc-legend"><span class="k seat"></span> each seat <span class="k before"></span> the room before (average) <span class="k eq"></span> EQ correction <span class="k after"></span> the room after<span id="rcMicKey" hidden><span class="k mic"></span> the microphone's own error (from its file)</span></p>
-        <p id="rcMsg" class="muted"></p>
+        <p id="rcMsg" class="rc-msg"></p>
+        <div class="rc-spots" id="rcSpots" hidden></div>
+        <div class="rq-host" id="rqTest"></div>
       </fieldset>
       <fieldset class="span2"><legend>Level the PA with a microphone</legend>
         <p class="muted">Put a measurement microphone (or a laptop mic) where the audience sits. The app plays pink noise at show level and listens. If you have a sound level meter, type its reading once to calibrate the mic.</p>
