@@ -173,7 +173,74 @@ const Engine = (() => {
   const splitter = ctx.createChannelSplitter(2), merger = ctx.createChannelMerger(2);
   const balL = gain(), balR = gain();
   const masterStereo = stereo(); master.connect(masterStereo); masterStereo.connect(splitter); splitter.connect(balL, 0); splitter.connect(balR, 1); balL.connect(merger, 0, 0); balR.connect(merger, 0, 1);
-  merger.connect(ctx.destination);
+  /* Room correction (Room EQ 2.0, from the StreamingIdiot Room EQ plugin): per speaker, up to 20 parametric filters,
+     a level trim and an alignment delay, fitted to the room by the measurement (roomeq-worker.js). It sits after
+     the balance, on the way to the speakers only: the live stream and recordings (taken from the merger) don't get
+     the room's correction. A new correction is built beside the old one and crossfaded in over 30 ms. A last
+     safety limiter catches any peak a bass boost could push past full scale.
+       merger ─ roomIn ─┬─ correction A ─┬─ roomSum ─ speaker limiter ─ speakers
+                        ├─ correction B ─┤
+                        └─ straight ─────┘                                              */
+  const roomIn = stereo(), roomSum = gain(), roomStraight = gain(1);
+  merger.connect(roomIn); roomIn.connect(roomStraight); roomStraight.connect(roomSum);
+  const spkLim = ctx.createDynamicsCompressor();
+  spkLim.threshold.value = -0.3; spkLim.knee.value = 0; spkLim.ratio.value = 20; spkLim.attack.value = 0.001; spkLim.release.value = 0.1;
+  // Chromium's compressor adds make-up gain ((1/gain at 0 dBFS)^0.6); this takes it back off, so below the threshold nothing changes
+  const spkMakeup = gain(db2g(-0.6 * (0.3 - 0.3 / 20)));
+  roomSum.connect(spkLim); spkLim.connect(spkMakeup);
+  const spkOut = gain(); spkMakeup.connect(spkOut); spkOut.connect(ctx.destination);
+  let roomCur = null, roomKey = '', roomBypassed = false;
+  // One complete correction: { pk: [[{f,g,q}…], […]], trimDb: [l, r], delayMs: [l, r] }, scaled by amount (0..1)
+  function roomChain(fit, amount, align) {
+    const split = ctx.createChannelSplitter(2), join = ctx.createChannelMerger(2), out = gain(0), nodes = [split, join, out];
+    roomIn.connect(split);
+    for (let c = 0; c < 2; c++) {
+      let last = null; const link = n => { if (last) last.connect(n); else split.connect(n, c); last = n; nodes.push(n); };
+      const d = align ? Math.min(20, Math.max(0, +fit.delayMs[c] || 0)) : 0;
+      if (d > 0) { const dl = ctx.createDelay(0.05); dl.delayTime.value = Math.round(d / 1000 * ctx.sampleRate) / ctx.sampleRate; link(dl); }
+      for (const p of (fit.pk[c] || []).slice(0, 20)) {
+        const b = ctx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = Math.max(5, Math.min(ctx.sampleRate * 0.49, p.f)); b.Q.value = p.q; b.gain.value = p.g * amount; link(b);
+      }
+      link(gain(db2g((+fit.trimDb[c] || 0) * amount)));
+      last.connect(join, 0, c);
+    }
+    join.connect(out); out.connect(roomSum);
+    return { out, nodes, eq: nodes.filter(n => n instanceof BiquadFilterNode), parts: nodes };
+  }
+  // r: { on, fit, amount (0..1), align } or null. Builds and crossfades only when something changed.
+  function roomSet(r) {
+    const on = !!(r && r.on && r.fit && !roomBypassed);
+    const amount = r && r.amount != null ? Math.max(0, Math.min(1, +r.amount)) : 1, align = !r || r.align !== false;
+    const key = on ? JSON.stringify([r.fit, amount, align]) : 'off';
+    if (key === roomKey) return;
+    roomKey = key;
+    const t = now(), F = 0.03, old = roomCur;
+    roomCur = on ? roomChain(r.fit, amount, align) : null;
+    if (roomCur) { roomCur.out.gain.setValueAtTime(0, t); roomCur.out.gain.linearRampToValueAtTime(1, t + F); }
+    roomStraight.gain.cancelScheduledValues(t); roomStraight.gain.setValueAtTime(roomStraight.gain.value, t); roomStraight.gain.linearRampToValueAtTime(on ? 0 : 1, t + F);
+    if (old) {
+      old.out.gain.cancelScheduledValues(t); old.out.gain.setValueAtTime(old.out.gain.value, t); old.out.gain.linearRampToValueAtTime(0, t + F);
+      setTimeout(() => { try { roomIn.disconnect(old.nodes[0]); } catch (_) {} old.nodes.forEach(n => { try { n.disconnect(); } catch (_) {} }); }, 200);
+    }
+  }
+  let roomLast = null;
+  function roomApply(r) { roomLast = r; roomSet(r); }
+  // Takes the correction out (for measuring the room as it is) and puts it back.
+  function roomBypass(b) { roomBypassed = !!b; roomKey = ''; roomSet(roomLast); }
+  // The correction as built, in dB at the given frequencies, for one speaker (0 left, 1 right). For checks and tests.
+  function roomResponse(freqs, ch = 0) {
+    const out = freqs.map(() => 0); if (!roomCur) return out;
+    const fa = new Float32Array(freqs), mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length);
+    // the chain's nodes are in order: split, join, out, then the left speaker's (delay?, filters…, trim), then the right's
+    const parts = roomCur.parts.slice(3); let c = 0;
+    for (const n of parts) {
+      if (c === ch && n instanceof BiquadFilterNode) { n.getFrequencyResponse(fa, mag, ph); mag.forEach((m, i) => { out[i] += 20 * Math.log10(m); }); }
+      if (c === ch && n instanceof GainNode) { const g = 20 * Math.log10(Math.max(1e-9, n.gain.value)); for (let i = 0; i < out.length; i++) out[i] += g; }
+      if (n instanceof GainNode) c++;
+    }
+    return out;
+  }
+  const roomInfo = () => ({ on: !!roomCur, bypassed: roomBypassed, filters: roomCur ? roomCur.eq.length : 0, delays: roomCur ? roomCur.nodes.filter(n => n instanceof DelayNode).map(n => +(n.delayTime.value * 1000).toFixed(3)) : [] });
   // What the audience hears, for live streaming: the exact samples, taken on the audio thread (see stream-tap-worklet.js).
   let tapNode = null, tapCb = null;
   async function pcmTapStart(cb) {
@@ -308,11 +375,10 @@ const Engine = (() => {
   }
   let pinkBuf = null;
   // kind: tone | pink | sweep | voice ; channel: L | R | both | phase ; levelDb: RMS level in dBFS
-  function testStart(kind, channel = 'both', levelDb = -20, { viaGeq = false, sweepSec = 8 } = {}) {
+  function testStart(kind, channel = 'both', levelDb = -20, { viaGeq = false } = {}) {
     testStop();
     let src;
     if (kind === 'pink') { pinkBuf = pinkBuf || pinkNoise(); src = ctx.createBufferSource(); src.buffer = pinkBuf; src.loop = true; }
-    else if (kind === 'logsweep') { src = ctx.createBufferSource(); src.buffer = sweepBuffer(sweepSec); }
     else {
       src = ctx.createOscillator(); src.type = 'sine';
       if (kind === 'sweep') { src.frequency.setValueAtTime(20, now()); src.frequency.exponentialRampToValueAtTime(20000, now() + 12); }
@@ -326,7 +392,7 @@ const Engine = (() => {
     let inv = null;
     if (channel === 'phase') { inv = gain(-1); lvl.connect(inv); inv.connect(merge, 0, 1); }
     const env = gain(0); merge.connect(env); env.connect(viaGeq ? geqIn : testBus); env.connect(refTap);
-    if (kind === 'logsweep') env.gain.value = 1; else ramp(env.gain, 1, 0.05); // the sweep has its own fade-in
+    ramp(env.gain, 1, 0.05);
     src.start();
     if (kind === 'sweep') src.stop(now() + 12.2);
     testNodes = [src, lvl, merge, env, inv].filter(Boolean);
@@ -355,7 +421,7 @@ const Engine = (() => {
   let simRoom = null, outSpec = null;
   function micBands(freqs) {
     const an = simRoom ? simRoom.an : mic && mic.spec; if (!an) return null;
-    if (!outSpec) { outSpec = ctx.createAnalyser(); outSpec.fftSize = 32768; outSpec.smoothingTimeConstant = 0; merger.connect(outSpec); }
+    if (!outSpec) { outSpec = ctx.createAnalyser(); outSpec.fftSize = 32768; outSpec.smoothingTimeConstant = 0; spkOut.connect(outSpec); }
     return { mic: bandsOf(an, freqs), out: bandsOf(outSpec, freqs) };
   }
   const binBufs = new WeakMap();
@@ -369,154 +435,89 @@ const Engine = (() => {
       return 10 * Math.log10(p + 1e-20);
     });
   }
-  // For the automated test only: a pretend room (a few filters) between the speakers and the "microphone".
-  // Options: delayMs (the sound's travel time and the sound card's delay), echo { ms, db } (a late reflection),
-  // noiseDb (pink background noise at the mic, dBFS RMS), gainDb (how much quieter the mic is than what's sent).
+  // For the automated test only: a pretend room between the speakers and a pretend (mono) microphone. bands: filters
+  // for both speakers. Options: delayMs (the sound's travel time and the sound card's delay), echo { ms, db } (a late
+  // reflection), noiseDb (pink background noise at the mic, dBFS RMS), gainDb (how much quieter the mic is than what's
+  // sent), right { bands, delayMs, gainDb } (the right speaker's own filters instead, extra distance and level).
   function simulateRoom(bands, o = {}) {
-    if (simRoom) { try { merger.disconnect(simRoom.filt[0]); } catch (_) {} try { simRoom.nodes.forEach(n => n.disconnect()); } catch (_) {} try { if (simRoom.noise) simRoom.noise.stop(); } catch (_) {} simRoom = null; }
+    if (simRoom) { try { spkOut.disconnect(simRoom.split); } catch (_) {} try { simRoom.nodes.forEach(n => n.disconnect()); } catch (_) {} try { if (simRoom.noise) simRoom.noise.stop(); } catch (_) {} simRoom = null; }
     if (!bands) return;
-    const nodes = bands.map(b => { const n = ctx.createBiquadFilter(); n.type = b.type || 'peaking'; n.frequency.value = b.f; n.Q.value = b.q || 1.4; n.gain.value = b.gain || 0; return n; });
+    const mk = list => list.map(b => { const n = ctx.createBiquadFilter(); n.type = b.type || 'peaking'; n.frequency.value = b.f; n.Q.value = b.q || 1.4; n.gain.value = b.gain || 0; return n; });
+    const smp = ms => Math.round(ms / 1000 * ctx.sampleRate) / ctx.sampleRate; // whole samples: a fractional delay would dull the treble
+    const split = ctx.createChannelSplitter(2), sum = gain(); sum.channelCount = 1; sum.channelCountMode = 'explicit';
+    const R = o.right || {}, filt = [mk(bands), mk(R.bands || bands)], extra = [split, sum];
+    spkOut.connect(split);
+    filt.forEach((list, c) => {
+      let last = null; const link = n => { if (last) last.connect(n); else split.connect(n, c); last = n; extra.push(n); };
+      list.forEach(link);
+      if (c === 1 && R.delayMs) { const d = ctx.createDelay(0.1); d.delayTime.value = smp(R.delayMs); link(d); }
+      link(gain(db2g(c === 1 ? R.gainDb || 0 : 0)));
+      last.connect(sum);
+    });
     const an = ctx.createAnalyser(); an.fftSize = 32768; an.smoothingTimeConstant = 0;
-    const dl = ctx.createDelay(1), out = gain(db2g(o.gainDb || 0)); dl.delayTime.value = Math.round((o.delayMs == null ? 10 : o.delayMs) / 1000 * ctx.sampleRate) / ctx.sampleRate; // whole samples: a fractional delay would dull the treble
-    merger.connect(nodes[0]); for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]); nodes[nodes.length - 1].connect(dl); dl.connect(out); out.connect(an);
-    const extra = [dl, out];
-    if (o.echo) { const ed = ctx.createDelay(2), eg = gain(db2g(o.echo.db)); ed.delayTime.value = Math.round(o.echo.ms / 1000 * ctx.sampleRate) / ctx.sampleRate; dl.connect(ed); ed.connect(eg); eg.connect(out); extra.push(ed, eg); }
+    const dl = ctx.createDelay(1), out = gain(db2g(o.gainDb || 0)); dl.delayTime.value = smp(o.delayMs == null ? 10 : o.delayMs);
+    sum.connect(dl); dl.connect(out); out.connect(an); extra.push(dl, out);
+    if (o.echo) { const ed = ctx.createDelay(2), eg = gain(db2g(o.echo.db)); ed.delayTime.value = smp(o.echo.ms); dl.connect(ed); ed.connect(eg); eg.connect(out); extra.push(ed, eg); }
     let noise = null;
     if (o.noiseDb != null) { noise = ctx.createBufferSource(); noise.buffer = pinkNoise(4); noise.loop = true; const ng = gain(db2g(o.noiseDb + 12.04)); noise.connect(ng); ng.connect(out); noise.start(); extra.push(ng, noise); }
-    simRoom = { nodes: [...nodes, ...extra], filt: nodes, an, out, noise };
+    simRoom = { nodes: extra, split, filt, an, out, noise };
   }
-  // For the automated test: the pretend room's own filters, in dB (no echo, no noise).
-  function simRoomResponse(freqs) {
+  // For the automated test: the pretend room's own filters for one speaker (0 left, 1 right), in dB (no echo, no noise).
+  function simRoomResponse(freqs, ch = 0) {
     if (!simRoom) return freqs.map(() => 0);
     const fa = new Float32Array(freqs), mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length), tot = freqs.map(() => 0);
-    simRoom.filt.forEach(nd => { nd.getFrequencyResponse(fa, mag, ph); mag.forEach((m, i) => { tot[i] += 20 * Math.log10(m); }); });
+    simRoom.filt[ch].forEach(nd => { nd.getFrequencyResponse(fa, mag, ph); mag.forEach((m, i) => { tot[i] += 20 * Math.log10(m); }); });
     return tot;
   }
   const micLabel = () => simRoom ? 'simulated room' : mic ? mic.label : '';
-  /* ---------- room measurement: a log sine sweep, deconvolved ----------
-     A sine sweep from 15 Hz to 22 kHz is played, and the microphone and the plain sweep that was sent are recorded
-     sample for sample (rc-worklet.js). Dividing one by the other gives the impulse response of the speakers and the
-     room. Background noise doesn't line up with the sweep, so most of it falls away, and distortion lands before the
-     impulse, where it's cut off. Each band is then read through a time window that suits it: long for the bass
-     (up to half a second, so room modes are measured and can be corrected), short for the treble (15 cycles, down
-     to 5 ms: the speakers and the first reflections, not the reverb, which an EQ can't fix). The same windows
-     placed on the noise-only part of the response give each band its signal-to-noise ratio. */
+  /* ---------- room measurement (Room EQ 2.0) ---------- */
   const refTap = gain(); // the plain test signal, before any processing (testStart feeds it)
-  const sweepBufs = new Map();
-  function sweepBuffer(sec) {
-    const key = `${sec}@${ctx.sampleRate}`; if (sweepBufs.has(key)) return sweepBufs.get(key);
-    const sr = ctx.sampleRate, n = Math.round(sec * sr), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
-    const f1 = 15, f2 = Math.min(22000, sr * 0.47), L = Math.log(f2 / f1), K = 2 * Math.PI * f1 * sec / L;
-    const fin = Math.round(0.05 * sr), fout = Math.round(0.005 * sr);
-    for (let i = 0; i < n; i++) {
-      const t = i / sr; let v = Math.sin(K * (Math.exp(t / sec * L) - 1));
-      if (i < fin) v *= 0.5 - 0.5 * Math.cos(Math.PI * i / fin);
-      if (i > n - fout) v *= 0.5 - 0.5 * Math.cos(Math.PI * (n - i) / fout);
-      d[i] = v;
-    }
-    sweepBufs.clear(); sweepBufs.set(key, b);
-    return b;
-  }
   let rcModule = null, sweepRec = null;
-  // Plays the sweep and records it. Resolves { mic, ref, sr, peak }, or null if stopped.
-  async function sweepMeasure({ sec = 8, tail = 2, levelDb = -16, viaGeq = false, onProgress } = {}) {
+  function sweepStop() { if (sweepRec) sweepRec.cancel(); }
+  /* Room EQ 2.0 measurement: background-noise silence, a log sweep on the left speaker, a pause, a sweep on the
+     right, a pause (the signal comes from roomeq-worker.js, the Room EQ plugin's own). The microphone and the
+     plain signal are recorded sample for sample; the recording is cut to start where the signal started, so the
+     analysis sees it exactly as the plugin does. through: measure through the correction (Check result);
+     otherwise the correction is taken out while measuring, so the room is measured as it is.
+     Resolves { rec, peak } or null if stopped. */
+  async function roomMeasure({ sweep, pre, sweepLen, gap, total, amp = 0.1, through = false, onProgress } = {}) {
     if (!rcModule) rcModule = ctx.audioWorklet.addModule('js/rc-worklet.js').catch(e => { rcModule = null; throw e; });
     await rcModule;
-    sweepStop();
+    sweepStop(); testStop();
     const micNode = simRoom ? simRoom.out : mic && mic.src;
     if (!micNode) throw new Error('the microphone is not open');
-    const n = Math.round((sec + tail) * ctx.sampleRate);
+    const sr = ctx.sampleRate, n = total + Math.round(1.5 * sr);
+    const buf = ctx.createBuffer(2, total, sr);
+    buf.getChannelData(0).set(sweep, pre); buf.getChannelData(1).set(sweep, pre + sweepLen + gap);
+    const src = ctx.createBufferSource(); src.buffer = buf;
     const node = new AudioWorkletNode(ctx, 'rc-recorder', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { length: n } });
     const silent = gain(0); node.connect(silent); silent.connect(ctx.destination);
     micNode.connect(node, 0, 0); refTap.connect(node, 0, 1);
+    const env = gain(1); src.connect(env); env.connect(testBus); src.connect(refTap);
+    roomBypass(!through);
     return new Promise(res => {
-      const cleanup = () => { testStop(); try { micNode.disconnect(node); } catch (_) {} try { refTap.disconnect(node); } catch (_) {} try { node.disconnect(); silent.disconnect(); } catch (_) {} node.port.onmessage = null; sweepRec = null; };
+      const cleanup = () => {
+        try { src.stop(); } catch (_) {} [src, env].forEach(x => { try { x.disconnect(); } catch (_) {} });
+        try { micNode.disconnect(node); } catch (_) {} try { refTap.disconnect(node); } catch (_) {} try { node.disconnect(); silent.disconnect(); } catch (_) {}
+        node.port.onmessage = null; sweepRec = null; roomBypass(false);
+      };
       sweepRec = { cancel: () => { try { node.port.postMessage('stop'); } catch (_) {} cleanup(); res(null); } };
       node.port.onmessage = e => {
         const d = e.data;
         if (d.progress != null) { if (onProgress) onProgress(d.progress); return; }
-        cleanup(); res({ mic: d.mic.subarray(0, d.n), ref: d.ref.subarray(0, d.n), sr: ctx.sampleRate, peak: d.peak });
+        cleanup();
+        // where the signal starts in the recording: the first sample over 1% of the sweep's peak, in both the plain
+        // signal as recorded (an average of left and right) and the signal as made
+        const thr = amp * 0.01, ref = d.ref, L = buf.getChannelData(0);
+        let a = 0; while (a < d.n && Math.abs(ref[a]) <= thr * 0.5) a++;
+        let b = 0; while (b < total && Math.abs(L[b]) <= thr) b++;
+        const off = a - b;
+        if (a >= d.n || off < 0 || off + total > d.n) { res({ rec: null, peak: d.peak, error: 'The test signal didn\'t reach the recorder. Try again.' }); return; }
+        res({ rec: d.mic.slice(off, off + total), peak: d.peak });
       };
-      testStart('logsweep', 'both', levelDb, { viaGeq, sweepSec: sec });
+      src.start(now() + 0.15);
     });
   }
-  function sweepStop() { if (sweepRec) sweepRec.cancel(); }
-  // In-place radix-2 FFT. re, im: Float64Array, length a power of two. inv: inverse, scaled by 1/N.
-  const twCache = new Map();
-  function fft(re, im, inv = false) {
-    const N = re.length;
-    for (let i = 1, j = 0; i < N; i++) {
-      let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
-      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
-    }
-    let tw = twCache.get(N);
-    if (!tw) {
-      tw = { c: new Float64Array(N >> 1), s: new Float64Array(N >> 1) };
-      for (let k = 0; k < N >> 1; k++) { tw.c[k] = Math.cos(2 * Math.PI * k / N); tw.s[k] = Math.sin(2 * Math.PI * k / N); }
-      if (N <= 65536) twCache.set(N, tw);
-    }
-    const sg = inv ? 1 : -1;
-    for (let len = 2; len <= N; len <<= 1) {
-      const half = len >> 1, st = N / len;
-      for (let i = 0; i < N; i += len) for (let k = 0; k < half; k++) {
-        const c = tw.c[k * st], s = sg * tw.s[k * st], a = i + k, b = a + half;
-        const xr = re[b] * c - im[b] * s, xi = re[b] * s + im[b] * c;
-        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
-      }
-    }
-    if (inv) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; }
-  }
-  // The response in each third-octave band around freqs, in dB, with each band's signal-to-noise ratio.
-  // mic and ref are the two recordings (Float32Array); returns null if nothing was sent.
-  function sweepAnalyse(micS, refS, sr, freqs, o = {}) {
-    const cyc = o.cycles || 15, wMin = o.wMin || 0.005, wMax = o.wMax || 0.5, sweepSec = o.sweepSec || 8;
-    const n = Math.min(micS.length, refS.length); let N = 1; while (N < n) N <<= 1; N <<= 1;
-    let refPow = 0; for (let i = 0; i < n; i++) refPow += refS[i] * refS[i];
-    if (!(refPow > 1e-6)) return null;
-    let hr = new Float64Array(N), hi = new Float64Array(N), rr = new Float64Array(N), ri = new Float64Array(N);
-    for (let i = 0; i < n; i++) { hr[i] = micS[i]; rr[i] = refS[i]; }
-    fft(hr, hi); fft(rr, ri);
-    let mx = 0; for (let k = 0; k <= N >> 1; k++) { const p = rr[k] * rr[k] + ri[k] * ri[k]; if (p > mx) mx = p; }
-    const bw = sr / N, fLo = 16, fHi = Math.min(21000, sr * 0.46);
-    for (let k = 0; k < N; k++) { // H = mic / ref, regularised outside the sweep's range
-      const f = Math.min(k, N - k) * bw, p = rr[k] * rr[k] + ri[k] * ri[k], q = p + mx * (f < fLo || f > fHi ? 1e-2 : 1e-7);
-      const a = hr[k], b = hi[k], c = rr[k], d = ri[k];
-      hr[k] = (a * c + b * d) / q; hi[k] = (b * c - a * d) / q;
-    }
-    rr = ri = null;
-    fft(hr, hi, true); hi = null;
-    const h = hr, at = i => h[((i % N) + N) % N];
-    // the direct sound: the biggest peak in the first second, and where it starts (up to 2 ms before)
-    const lim = Math.min(N, Math.round(sr)); let d = 0, pk = 0;
-    for (let i = 0; i < lim; i++) { const a = Math.abs(h[i]); if (a > pk) { pk = a; d = i; } }
-    let s = d; for (let i = Math.max(0, d - Math.round(0.002 * sr)); i < d; i++) if (Math.abs(h[i]) >= 0.15 * pk) { s = i; break; }
-    const rise = Math.round(0.001 * sr), s0 = s - rise;
-    // noise only: well after the room has died away, and before the distortion products (which wrap to the end)
-    const ns = s0 + Math.round(2.5 * sr), ne = N - Math.round(sr * (sweepSec * 0.3 + 0.2));
-    const bufs = new Map(), half = Math.pow(2, 1 / 6), res = { db: [], snr: [], delayMs: d / sr * 1000 };
-    for (const f of freqs) {
-      const L = Math.round(Math.min(wMax, Math.max(wMin, cyc / f)) * sr);
-      let Nf = 1024; const need = Math.max(L, Math.ceil(4 * sr / (0.23 * f))); while (Nf < need) Nf <<= 1;
-      let B = bufs.get(Nf); if (!B) { B = { re: new Float64Array(Nf), im: new Float64Array(Nf) }; bufs.set(Nf, B); }
-      const bwf = sr / Nf, k0 = Math.max(1, Math.ceil(f / half / bwf)), k1 = Math.max(k0, Math.min((Nf >> 1) - 1, Math.floor(Math.min(f * half, fHi) / bwf))); // not above the sweep
-      const w = t => t < rise ? 0.5 - 0.5 * Math.cos(Math.PI * t / rise) : t > L / 2 ? 0.5 + 0.5 * Math.cos(Math.PI * (t - L / 2) / (L / 2)) : 1;
-      const band = start => {
-        const { re, im } = B; re.fill(0); im.fill(0);
-        for (let t = 0; t < L; t++) re[t] = at(start + t) * w(t);
-        fft(re, im);
-        let p = 0, wt = 0; for (let k = k0; k <= k1; k++) { const g = 1 / (k * bwf); p += (re[k] * re[k] + im[k] * im[k]) * g; wt += g; }
-        return p / wt;
-      };
-      const sig = band(s0);
-      let nz = 0, m = 0; const room = ne - ns - L, step = Math.max(L, Math.floor(room / 3));
-      for (let st = ns; room >= 0 && st + L <= ne && m < 4; st += step) { nz += band(st); m++; }
-      const noise = m ? nz / m : 0;
-      res.db.push(10 * Math.log10(Math.max(sig - noise, sig * 0.05) + 1e-30));
-      res.snr.push(noise > 0 ? 10 * Math.log10(sig / noise) : 99);
-    }
-    return res;
-  }
-
   // Live spectrum of what is going to the speakers (after every setting, the master and the balance), in the
   // 32 bands of the room EQ. Its own small analyser, made the first time it's asked for.
   let liveAn = null;
@@ -567,6 +568,8 @@ const Engine = (() => {
     duckDb = Math.max(-40, Math.min(0, s.duckDb == null ? -12 : +s.duckDb));
     ramp(hotBus.gain, db2g(+s.hotDb || 0), 0.1);
     updateDuck();
+    const rm = s.room;
+    roomApply(rm && rm.fit ? { on: !!rm.on, fit: rm.fit, amount: (rm.amount == null ? 100 : +rm.amount) / 100, align: rm.align !== false } : null);
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
   const FX_DEFAULT = { on: false, glue: 0.5, tone: 0, width: 1, weight: 0, air: 0, xover: [120, 1000, 6000], weightSrc: 120, airSrc: 5000, bassCentre: true,
@@ -678,5 +681,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, sweepMeasure, sweepStop, sweepAnalyse, fft, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
 })();

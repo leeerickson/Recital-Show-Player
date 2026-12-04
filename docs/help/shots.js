@@ -81,7 +81,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const panes = [['output', 'settings-output'], ['volume', 'settings-volume'], ['tone', 'settings-eq'], ['fixer', 'settings-fixer'], ['playback', 'settings-playback'], ['phones', 'settings-phones'], ['stream', 'settings-streaming'], ['reliability', 'settings-reliability']];
   for (const [p, name] of panes) {
     await ev(pp => SP.openSettings(pp), p); await sleep(900);
-    if (p === 'tone') await ev(() => document.getElementById('geqBox').scrollIntoView());
+    if (p === 'tone') await ev(() => document.getElementById('rqSet').scrollIntoView());
     if (p === 'stream') await win.click('label.svc-card:has(input[value=youtube])');
     await sleep(500);
     await shot(name, '#dlgSettings .dlg-in');
@@ -95,23 +95,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await win.keyboard.press('Escape'); await sleep(300);
   }
 
-  // test & calibrate, with a measured pretend room (two seats)
+  // test & calibrate, with a measured pretend room (three spots and a check)
   await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]'); await sleep(600);
   await shot('test-calibrate', '#dlgTest .dlg-grid > fieldset >> nth=0');
-  await ev(() => { SP.S.settings.micProfile = 'none'; SP.E.simulateRoom([{ f: 90, gain: 7, q: 1.4 }, { f: 2500, gain: -5, q: 1.4 }, { f: 9000, gain: -3, q: 1 }], { delayMs: 20, gainDb: -20 }); document.getElementById('rcGo').click(); });
-  await win.waitForFunction(() => SP.rc.seats.length === 1, null, { timeout: 60000 });
-  await ev(() => { SP.E.simulateRoom([{ f: 110, gain: 5, q: 1.2 }, { f: 2300, gain: -6, q: 1.2 }, { f: 9000, gain: -2, q: 1 }], { delayMs: 30, gainDb: -22 }); document.getElementById('rcGo').click(); });
-  await win.waitForFunction(() => SP.rc.seats.length === 2, null, { timeout: 60000 });
-  await ev(() => { const s = SP.rc.seats; s[0].name = 'Middle'; s[1].name = 'Back left'; SP.rcShowSeats('Seat 2 measured.'); document.getElementById('rcBox').scrollIntoView(); });
-  await sleep(600);
-  await shot('room-calibration', '#rcBox');
-  await win.click('#rcApply');
-  await win.waitForFunction(() => /Done|didn't show|Stopped/.test(document.getElementById('rcMsg').textContent), null, { timeout: 60000 });
-  await ev(() => document.getElementById('rcBox').scrollIntoView()); await sleep(500);
+  const RL = [{ f: 70, gain: 8, q: 2 }, { f: 180, gain: -9, q: 3 }, { f: 2500, gain: -5, q: 1.4 }, { f: 9000, gain: -3, q: 1 }];
+  const RR = [{ f: 85, gain: 6, q: 2 }, { f: 400, gain: 4, q: 2 }, { f: 3000, gain: -4, q: 1.4 }, { f: 10000, gain: -4, q: 1 }];
+  const run = async (id, shift) => {
+    await ev(([L, R, id, k]) => { SP.S.settings.micProfile = 'none'; SP.E.simulateRoom(L.map(b => ({ ...b, f: b.f * k })), { delayMs: 20, gainDb: -20, noiseDb: -70, right: { bands: R.map(b => ({ ...b, f: b.f * k })), delayMs: 1.5 } }); document.getElementById(id).click(); }, [RL, RR, id, shift]);
+    await win.waitForFunction(() => SP.rqs.running, null, { timeout: 5000 }).catch(() => {});
+    await win.waitForFunction(() => !SP.rqs.running, null, { timeout: 90000 });
+  };
+  await run('rcGo', 1); await run('rcGo', 1.08); await run('rcGo', 0.93); await run('rcCheck', 1.03);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1440, height: 1200 })); await sleep(600);
+  await ev(() => document.getElementById('rcBox').scrollIntoView()); await sleep(800);
   await shot('room-calibration-done', '#rcBox');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1440, height: 900 })); await sleep(600);
   await ev(() => SP.E.simulateRoom(null));
   await win.keyboard.press('Escape'); await sleep(300);
-  await ev(() => SP.openSettings('tone')); await sleep(800); await ev(() => document.getElementById('geqBox').scrollIntoView()); await sleep(400);
+  await ev(() => SP.openSettings('tone')); await sleep(800); await ev(() => document.getElementById('rqSet').scrollIntoView()); await sleep(400);
   await shot('settings-eq-calibrated', '#dlgSettings .dlg-in');
   await win.keyboard.press('Escape'); await sleep(300);
 
