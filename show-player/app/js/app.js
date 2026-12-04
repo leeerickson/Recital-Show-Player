@@ -3005,6 +3005,12 @@
     return { text: S.settings.geqOn && geqGains().some(v => v) ? 'Set by hand' : '', cls: '' };
   }
   function renderGeqMark() { const m = geqMarkText(), el = $('gqMark'); if (!el) return; el.textContent = m.text; el.className = 'geq-mark ' + m.cls; }
+  // The 32-band EQ folds away under the Room EQ; it opens by itself when it's in use
+  function geqMoreSync(open) {
+    const used = !!S.settings.geqOn && geqGains().some(v => v), el = $('geqMore'); if (!el) return;
+    if (open && used) el.open = true;
+    $('geqMoreState').textContent = used ? '(on, set by hand)' : S.settings.geqOn ? '(on, flat)' : '(off)';
+  }
   function renderGeqSettings() {
     const g = geqGains();
     $('sGeqOn').checked = !!S.settings.geqOn;
@@ -3018,12 +3024,12 @@
         if (S.settings.geqFlat) S.settings.geqFlat = false; // changed by hand: no longer the calibrated flat curve
         S.settings.geqCurveOnly = false; if (S.settings.geqRoom && !S.settings.geqRoomEdited) { S.settings.geqRoomEdited = true; renderRooms(); }
         if (!S.settings.geqOn) { S.settings.geqOn = true; $('sGeqOn').checked = true; $('sGeq').classList.remove('off'); }
-        applySettings(); renderGeqMark(); drawGeqCurve($('sGeqCurve'));
+        applySettings(); renderGeqMark(); drawGeqCurve($('sGeqCurve')); geqMoreSync(false);
       });
       r.onchange = safe(() => saveSettings());
       return h('label', null, val, r, hzLabel(f));
     }));
-    renderGeqMark(); drawGeqCurve($('sGeqCurve'));
+    renderGeqMark(); drawGeqCurve($('sGeqCurve')); geqMoreSync(true);
     renderRooms(); rqRender();
   }
   on('sRoomSel', 'change', () => {
@@ -3042,7 +3048,7 @@
   const CURVE_F = Array.from({ length: 240 }, (_, i) => 20 * Math.pow(1000, i / 239));
   function drawCurves(c, series) {
     if (!c) return;
-    const light = c.closest('.afx'), LIGHT = { '--muted': '#7a808c', '--line': '#bfc3bb', '--accent': '#1e2230', '--warn': '#d99a1e', '--ok': '#1fae9a', '--amber': '#e0a526' };
+    const light = c.closest('.afx'), LIGHT = { '--muted': '#bebae2', '--line': 'rgba(255,255,255,.14)', '--accent': '#96f040', '--warn': '#ffc23d', '--ok': '#22d3b0', '--amber': '#ffc23d' };
     const g = c.getContext('2d'), W = c.width, H = c.height, col = n => light ? LIGHT[n] || '#555' : themeCss.getPropertyValue(n).trim() || '#888';
     const X = f => (Math.log10(f / 20) / 3) * (W - 40) + 30, Y = db => H / 2 - clamp(db, -15, 15) / 15 * (H / 2 - 12);
     g.clearRect(0, 0, W, H);
@@ -3406,18 +3412,20 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
     const L = 34, Rm = 10, T = 8, B = 18, X = f => L + (Math.log10(f / 20) / 3) * (W - L - Rm), Y = db => T + (H - T - B) * (0.5 - clamp(db, -18, 18) / 36);
     g.font = '10.5px Inter, system-ui, sans-serif'; g.lineWidth = 1;
-    g.fillStyle = '#eef0ea'; g.fillRect(L, T, W - L - Rm, H - T - B);
-    g.strokeStyle = '#d4d8cf'; g.fillStyle = '#7a808c';
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(L, T, W - L - Rm, H - T - B);
+    g.strokeStyle = 'rgba(255,255,255,0.09)'; g.fillStyle = '#bebae2';
     for (const f of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) { g.beginPath(); g.moveTo(X(f), T); g.lineTo(X(f), H - B); g.stroke(); g.fillText(hzLabel(f), X(f) - 8, H - 5); }
-    for (const d of [-12, -6, 0, 6, 12]) { g.strokeStyle = d ? '#d4d8cf' : '#b3b8ad'; g.beginPath(); g.moveTo(L, Y(d)); g.lineTo(W - Rm, Y(d)); g.stroke(); g.fillText((d > 0 ? '+' : '') + d, 6, Y(d) + 4); }
+    for (const d of [-12, -6, 0, 6, 12]) { g.strokeStyle = d ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.22)'; g.beginPath(); g.moveTo(L, Y(d)); g.lineTo(W - Rm, Y(d)); g.stroke(); g.fillText((d > 0 ? '+' : '') + d, 6, Y(d) + 4); }
     // the limits
-    g.fillStyle = 'rgba(30,34,48,0.06)';
+    g.fillStyle = 'rgba(0,0,0,0.22)';
     g.fillRect(L, T, X(Math.max(20, r.lowLimit)) - L, H - T - B); g.fillRect(X(Math.min(20000, r.highLimit)), T, W - Rm - X(Math.min(20000, r.highLimit)), H - T - B);
     const grid = rqs.grid;
     if (!grid) return;
     const chans = view === 'L' ? [0] : view === 'R' ? [1] : [0, 1];
     const avg = arrs => arrs[0].map((_, i) => chans.reduce((s, c) => s + arrs[c][i], 0) / chans.length);
     const line = (ys, color, w, dash) => { g.beginPath(); g.strokeStyle = color; g.lineWidth = w; g.setLineDash(dash || []); ys.forEach((v, i) => { const x = X(grid[i]), y = Y(v); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.setLineDash([]); };
+    // the plugin's glowing lines: two soft wide passes under the line
+    const glow = (ys, color, w, on) => { if (on) { g.save(); g.globalAlpha = 0.16; line(ys, color, w * 3); g.globalAlpha = 0.07; line(ys, color, w * 6); g.restore(); } line(ys, color, w); };
     if (res) {
       const room = avg(res.room), tgt = res.target, skip = grid.map((_, i) => chans.some(c => res.skip[c][i]));
       // too loud / too quiet against the target
@@ -3425,23 +3433,23 @@
         const x0 = X(grid[i]), x1 = X(grid[i + 1]), d = room[i] - tgt[i];
         if (skip[i]) {
           g.save(); g.beginPath(); g.rect(x0, Math.min(Y(room[i]), Y(tgt[i])), x1 - x0 + 0.5, Math.abs(Y(room[i]) - Y(tgt[i])) + 1); g.clip();
-          g.strokeStyle = 'rgba(122,128,140,0.55)'; g.lineWidth = 1;
+          g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 1;
           for (let k = -40; k < 40; k += 5) { g.beginPath(); g.moveTo(x0 + k, H); g.lineTo(x0 + k + H, 0); g.stroke(); }
           g.restore(); continue;
         }
-        g.fillStyle = d > 0 ? 'rgba(232,128,40,0.28)' : 'rgba(130,90,220,0.25)';
+        g.fillStyle = d > 0 ? 'rgba(255,146,64,0.42)' : 'rgba(140,112,255,0.42)';
         g.beginPath(); g.moveTo(x0, Y(room[i])); g.lineTo(x1, Y(room[i + 1])); g.lineTo(x1, Y(tgt[i + 1])); g.lineTo(x0, Y(tgt[i])); g.closePath(); g.fill();
       }
-      line(tgt, '#5d6577', 1.4, [6, 4]);
-      line(room, '#9aa0ab', 1.2);
+      line(tgt, 'rgba(255,255,255,0.55)', 1.4, [6, 4]);
+      line(room, 'rgba(255,255,255,0.38)', 1.2);
     }
     if (r.fit) {
       const amt = (r.amount == null ? 100 : r.amount) / 100, corr = chans.map(c => rqCorrDb(r.fit, c, grid, amt)), cv = grid.map((_, i) => corr.reduce((s, a) => s + a[i], 0) / corr.length);
-      line(cv, r.on ? '#2f6fde' : 'rgba(47,111,222,0.4)', 2);
+      glow(cv, r.on ? '#5c96ff' : 'rgba(120,130,150,0.6)', 2.5, r.on);
     }
     if (res) {
-      line(avg(res.predicted), '#1fae6a', 2.2);
-      if (res.check) line(avg(res.check), '#d9a21e', 2.2);
+      glow(avg(res.predicted), res.check ? 'rgba(90,240,196,0.6)' : '#5af0c4', res.check ? 1.6 : 2.2, !res.check);
+      if (res.check) glow(avg(res.check), '#ffd666', 2.2, true);
     }
   }
   const RQ_PANEL = `
@@ -3883,7 +3891,7 @@
     refresh();
     return { el, refresh, dial };
   }
-  const FX_BANDS = [{ name: 'Lows', c: '#7b5cd6' }, { name: 'Low mids', c: '#3d7fe0' }, { name: 'High mids', c: '#1fae9a' }, { name: 'Highs', c: '#e0a526' }];
+  const FX_BANDS = [{ name: 'Lows', c: '#b266ff' }, { name: 'Low mids', c: '#4d7cff' }, { name: 'High mids', c: '#22d3b0' }, { name: 'Highs', c: '#ffc23d' }];
   function fxRanges() { const x = S.settings.fx.xover; return [[20, x[0]], [x[0], x[1]], [x[1], x[2]], [x[2], 20000]]; }
   function fxRender() {
     const box = $('afx'); if (!box) return;
@@ -3982,7 +3990,7 @@
     const on = S.settings.fx.on, bands = E.fxBands(); fx.lastBands = bands;
     const smooth = fx.sm || (fx.sm = bands.map(() => ({ l: 0, w: 0, g: 0 })));
     const base = H - 30, cw = W / 4; let loud = false;
-    c.strokeStyle = 'rgba(40,46,58,.25)'; c.lineWidth = 1; c.beginPath(); c.moveTo(10, base + 0.5); c.lineTo(W - 10, base + 0.5); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 1; c.beginPath(); c.moveTo(10, base + 0.5); c.lineTo(W - 10, base + 0.5); c.stroke();
     bands.forEach((b, i) => {
       const s = smooth[i], lv = on ? clamp((b.level + 60) / 60, 0, 1) : 0; if (lv > 0.02) loud = true;
       s.l += (lv - s.l) * 0.35; s.w += ((on ? b.width : 0) - s.w) * 0.2; s.g += ((on ? b.gr : 0) - s.g) * 0.3;
@@ -3993,11 +4001,11 @@
       c.beginPath(); c.roundRect(x - wd / 2, top, wd, hgt, r); c.fill(); c.globalAlpha = 1;
       if (s.g < -0.3) { // the lid
         const drop = clamp(-s.g / 12, 0, 1) * 10;
-        c.fillStyle = '#2a2f3c'; c.beginPath(); c.roundRect(x - wd / 2 - 4, top - 7 + drop, wd + 8, 4, 2); c.fill();
+        c.fillStyle = '#f1eeff'; c.beginPath(); c.roundRect(x - wd / 2 - 4, top - 7 + drop, wd + 8, 4, 2); c.fill();
       }
-      c.fillStyle = '#2a2f3c'; c.font = '600 12px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
+      c.fillStyle = '#f1eeff'; c.font = '600 12px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
       c.fillText(FX_BANDS[i].name, x, base + 15);
-      c.fillStyle = '#7a808c'; c.font = '10px "Bai Jamjuree", system-ui'; c.fillText((fx.rangeTxt || [])[i] || '', x, base + 26);
+      c.fillStyle = '#bebae2'; c.font = '10px "Bai Jamjuree", system-ui'; c.fillText((fx.rangeTxt || [])[i] || '', x, base + 26);
     });
     $('fxSilent').textContent = !on ? 'Off' : loud ? '' : 'Output silent';
     const ls = E.liveStats, ln = $('fxLufsNow');
@@ -4056,15 +4064,15 @@
     c.beginPath(); c.moveTo(12, base);
     for (let x = 12; x <= W - 12; x += 2) c.lineTo(x, yOf(vbF(x, W)));
     c.lineTo(W - 12, base); c.closePath();
-    c.fillStyle = v.on ? 'rgba(61,127,224,.35)' : 'rgba(80,86,98,.18)'; c.fill();
-    c.strokeStyle = v.on ? '#3d7fe0' : '#8a909b'; c.lineWidth = 2; c.beginPath();
+    c.fillStyle = v.on ? 'rgba(155,92,255,.35)' : 'rgba(255,255,255,.08)'; c.fill();
+    c.strokeStyle = v.on ? '#9b5cff' : 'rgba(255,255,255,.35)'; c.lineWidth = 2; c.beginPath();
     for (let x = 12; x <= W - 12; x += 2) { const y = yOf(vbF(x, W)); x === 12 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke();
-    c.fillStyle = '#7a808c'; c.font = '10px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
+    c.fillStyle = '#bebae2'; c.font = '10px "Bai Jamjuree", system-ui'; c.textAlign = 'center';
     for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) c.fillText(vbHz(f), vbX(f, W), H - 4);
     for (const [k, x] of [['lo', x1], ['hi', x2]]) {
-      c.fillStyle = '#1e2230'; c.fillRect(x - 1, top - 2, 2, base - top + 2);
+      c.fillStyle = '#504992'; c.fillRect(x - 1, top - 2, 2, base - top + 2);
       c.beginPath(); c.arc(x, top + (base - top) / 2, 9, 0, Math.PI * 2); c.fill();
-      if (document.activeElement === cv && (fx.vbFocus || 'lo') === k) { c.strokeStyle = '#3d7fe0'; c.lineWidth = 3; c.stroke(); }
+      if (document.activeElement === cv && (fx.vbFocus || 'lo') === k) { c.strokeStyle = '#e848c8'; c.lineWidth = 3; c.stroke(); }
       c.fillStyle = '#fff'; c.font = '600 11px "Bai Jamjuree", system-ui'; c.fillText(vbHz(v[k]), x, top + (base - top) / 2 - 14 < top + 10 ? top + 10 : top + (base - top) / 2 - 14);
     }
     const lv = E.verbLevel(), out = $('vbLvl'); if (out) out.textContent = !v.on ? 'Off' : lv > -70 ? `Reverb ${lv.toFixed(1)} dB` : 'Reverb silent';

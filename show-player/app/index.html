@@ -7,6 +7,7 @@
 <title>Recital Show Player</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="theme-streamingidiot.css">
 <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
@@ -269,7 +270,7 @@
         <button type="button" class="set-tab" role="tab" data-pane="stream" aria-selected="false">Streaming</button>
         <button type="button" class="set-tab" role="tab" data-pane="reliability" aria-selected="false">Reliability</button>
         <button type="button" class="lcars-toggle" id="sLcars" aria-pressed="false" title="A starship-console look for the dashboard. Everything works the same. Press again to switch back.">LCARS mode</button>
-        <label class="theme-pick">Theme<select id="sTheme" title="How the dashboard looks. Everything works the same in every theme."><option value="standard">Standard</option><option value="lcars">Starship console (LCARS)</option><option value="cleardark">Clear dark (high visibility)</option><option value="clearlight">Clear light (high visibility)</option><option value="glass">Glass</option><option value="rack">Broadcast rack</option><option value="crimson">Crimson houndstooth</option><option value="launch">Launch control</option><option value="cockpit">Hyperspace cockpit</option><option value="nasa">NASA</option><option value="cartoon">Cartoon</option><option value="retro">Woodgrain retro</option><option value="rain">Digital rain</option><option value="fairytale">Fairytale</option><option value="orbital">Orbital (clean light sci-fi)</option><option value="orbitaldark">Orbital dark</option><option value="christmas">Christmas</option><option value="cinema">Cinema red</option><option value="crayon">Crayon box</option><option value="broken">Broken (deliberately sloppy)</option></select></label>
+        <label class="theme-pick">Theme<select id="sTheme" title="How the dashboard looks. Everything works the same in every theme."><option value="standard">Standard</option><option value="streamingidiot" title="The look of the StreamingIdiot plugins">StreamingIdiot</option><option value="lcars">Starship console (LCARS)</option><option value="cleardark">Clear dark (high visibility)</option><option value="clearlight">Clear light (high visibility)</option><option value="glass">Glass</option><option value="rack">Broadcast rack</option><option value="crimson">Crimson houndstooth</option><option value="launch">Launch control</option><option value="cockpit">Hyperspace cockpit</option><option value="nasa">NASA</option><option value="cartoon">Cartoon</option><option value="retro">Woodgrain retro</option><option value="rain">Digital rain</option><option value="fairytale">Fairytale</option><option value="orbital">Orbital (clean light sci-fi)</option><option value="orbitaldark">Orbital dark</option><option value="christmas">Christmas</option><option value="cinema">Cinema red</option><option value="crayon">Crayon box</option><option value="broken">Broken (deliberately sloppy)</option></select></label>
         <label class="theme-pick touch-pick" title="Bigger rows, buttons and sliders, easier to hit with a finger."><input type="checkbox" id="sTouch"> Big buttons (touch screen)</label>
       </nav>
       <div class="set-panes">
@@ -303,21 +304,26 @@
         <div class="eq" id="sEq"></div>
       </fieldset>
       <div class="rq-host span2" id="rqSet"></div>
-      <div class="afx afx-geq span2" id="geqBox">
+      <fieldset class="span2"><legend>Saved rooms</legend>
+        <div class="inline geq-rooms"><label>Room<select id="sRoomSel" title="Rooms you have set up before: the Room EQ correction and its measurement, the 32-band EQ, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
+        <p class="muted" style="margin:6px 0 0">Keeps this venue's Room EQ, the 32-band EQ, master level, balance and trims, so next year there's no new test.</p>
+      </fieldset>
+      <details class="span2 geq-more" id="geqMore"><summary>Fine-tune by hand: 32-band EQ <span class="muted" id="geqMoreState"></span></summary>
+      <div class="afx afx-geq" id="geqBox">
         <div class="afx-head">
           <div class="afx-title"><b>32-band EQ</b><span class="afx-by">Your adjustments</span></div>
           <span class="grow"></span>
           <label class="afx-on" title="Off sends the sound straight through, untouched"><input type="checkbox" id="sGeqOn"> On</label>
         </div>
-        <div class="inline geq-rooms"><label>Saved rooms<select id="sRoomSel" title="Rooms you have set up before: the Room EQ correction and its measurement, the 32-band EQ, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
         <div class="geq-win">
           <div class="afx-cap"><span>The EQ's curve, 20 Hz to 20 kHz.</span><span class="geq-mark" id="gqMark"></span></div>
           <canvas id="sGeqCurve" class="geq-curve" width="960" height="150" aria-label="The 32-band EQ's curve"></canvas>
         </div>
         <div class="geq" id="sGeq"></div>
         <div class="afx-foot"><span class="grow"></span><button class="btn small" type="button" id="sGeqZero">Reset to flat (0 dB)</button></div>
-        <p class="afx-note">Your own adjustments, on top of the Room EQ's correction: drag a band up or down. The 5-band EQ above is for quick tone changes.</p>
+        <p class="afx-note">Your own adjustments, on top of the Room EQ's correction: drag a band up or down. Most shows don't need this: the Room EQ does the room, and the 5-band EQ above is for quick tone changes.</p>
       </div>
+      </details>
       </section>
       <section class="set-pane" data-pane="fixer" role="tabpanel" hidden>
       <div class="afx" id="afx">
