@@ -1,0 +1,468 @@
+# Recital Show Player — Help Guide
+
+Everything you need to run a dance recital's music, video and phone updates from one laptop: building the show, setting up the sound at the venue, running it on the night, a backup laptop, and live updates on phones with the Recital Live WordPress plugin.
+
+> **How to use this guide.** Part 1 gets you started. Part 2 builds a show step by step. Part 3 sets up the venue. Part 4 is show night. Parts 5 to 7 cover the backup laptop, phones and live streaming. Part 8 explains every Settings screen, and Part 9 is for when something goes wrong.
+
+---
+
+# Part 1 — Getting started
+
+## What you need
+
+- A Windows 10/11 laptop or a Mac. Plug it into the mains for the show.
+- The music (and any videos) for each number. Music: MP3, WAV, AIFF, FLAC, M4A/AAC, OGG and Opus. Video: MP4, M4V, MOV, WebM and MKV.
+- A cable from the laptop to the sound desk. A USB audio box is best; the headphone socket works too.
+- Optional: a projector or second screen for videos, a measurement microphone (for example the Dayton Audio UMM-6) for tuning the speakers, a second laptop as a backup, a WordPress website for phone updates, and a USB camera for backstage.
+
+## Install the app
+
+1. Go to the **Releases** page of the Recital Show Player project on GitHub.
+2. Download the newest **Recital Show Player** release:
+   - **Windows:** `Recital-Show-Player-Setup-<version>.exe` installs the app. `Recital-Show-Player-Portable-<version>.exe` runs without installing (handy on a borrowed computer).
+   - **Mac:** `Recital-Show-Player-<version>-mac.dmg`. Open it and drag the app into Applications.
+3. Open the app. On Windows, if a firewall message asks about network access, choose **Allow** (the backup laptop needs it).
+
+> **Tip.** The app tells you when a new version is out (Settings → Reliability → Updates). It never checks or installs during a show.
+
+## The main screen at a glance
+
+![The main screen during a show](docs/help/img/main-playing.png)
+
+- **Top bar:** the show name, **New / Open / Save**, then icon buttons for **Preflight**, **Test & calibrate**, **Video output**, **Settings** and **Show mode** (hover over one to see its name). **Stream** and **Phones** light up green when they're live. The small graph shows how hard the computer is working, with "All systems OK" or a warning. The clock is on the right.
+- **Left: the playlist.** The **Show** tab is the running order. **Pre-show & intermission** holds the lobby music.
+- **Centre: the show.** What's playing now, with big timers (**Played**, **Left in song**, **Left in show**, **Ends about**), **Cue now** and **Next cue**, the waveform, the big **GO** button and the transport buttons, **Hot sounds**, **Up next** and **This number**.
+- **Right: the Desk and Song details.** **Output** meters and the **Master** volume, **Pre-show / intermission** controls, **Message to phones**, **Crew chat**, and below them the details of the song you clicked.
+
+The colours tell you the state: green means playing, amber means standing by (ready for GO), purple means paused.
+
+---
+
+# Part 2 — Build a show, step by step
+
+## Step 1: Start a new show
+
+1. Click **New** (Ctrl+N).
+2. Click the show name at the top left and type a name, for example *Spring Recital 2027*.
+3. Click **Save** (Ctrl+S) and choose a folder. Keep the show file in the same folder as the music if you can, so the whole folder can move to another computer.
+
+The app also saves your work by itself every few moments, with backups, so nothing is lost if the computer restarts.
+
+## Step 2: Add the music and videos
+
+1. Click **Add music or video**, or drag the files from a folder onto the playlist.
+2. Each file is measured for loudness as it comes in, so every song plays at the same volume on the night.
+3. Silence at the start and end of each song is skipped automatically.
+
+> **Choreography Workbook files.** You can add `.dance` files the same way (saved with "Everything, including music and video"). The app copies out the song with the dance name, style and props, and asks whether to bring in the sections and formations as cues.
+
+## Step 3: Put them in order
+
+- Drag a row up or down. You can do this at any time, even during the show.
+- Or select a song and press **Alt+↑ / Alt+↓**.
+- Right-click a song for **Send to top**, **Send to bottom**, **Play next**, **Leave out of the show** and more.
+
+![The right-click menu](docs/help/img/context-menu.png)
+
+## Step 4: Fill in each song's details
+
+Click a song in the playlist. Its details appear on the right.
+
+![Song details](docs/help/img/song-details.png)
+
+1. **Dance name:** what the audience and crew call it ("Junior Jazz").
+2. **Song title** and **Class / teacher:** shown in Up next and on the phones.
+3. **Notes:** reminders for the booth ("Start in blackout").
+4. **After this song:** what happens when it ends:
+   - **Wait for GO:** the music stops and the next song stands by. Use this between most numbers.
+   - **Straight on (no gap):** the next song starts the moment this one ends.
+   - **Crossfade:** blends into the next song over the **Crossfade seconds** you set.
+5. **Start at / End at:** play only part of the file. **Skip silence** sets them automatically; **Whole song** undoes it.
+6. **Volume trim (dB):** turn one song up or down if it still sounds too loud or quiet.
+7. **Include in the show:** untick to leave a song out without deleting it.
+
+## Step 5: Add cues (lighting, spots, props…)
+
+Cues pop up at the right moment so the booth and crew know what to call.
+
+- **Easiest:** play the song and press **C** at the moment of the cue. A **New cue** box opens with the time filled in. Type what to call ("LX 5 go"), press **Tab** to change the type, **Enter** to save.
+- Or **double-click the waveform** where the cue should be.
+- Or in Song details, choose the type and click **Add cue**, then type the time.
+- Types: **Lighting**, **Props**, **Spots**, **Sound**, **Stage** and **Note**. Each has its own colour.
+- To move a cue, stop the music and drag its flag along the waveform.
+
+During the show, **Cue now** flashes when a cue arrives and **Next cue** counts down to the next one, glowing amber just before it (Settings → Playback → *Warn before a cue*).
+
+## Step 6: Add props
+
+In Song details under **Props**, type each prop ("2 chairs stage left") and click **Add**. They show in **Up next** and **This number**, and on crew phones. Untick **Show on screen and phones** to hide them for that song.
+
+## Step 7: Add the intermission
+
+1. Right-click the song before the break.
+2. Choose **Add intermission after this song**.
+3. A ☕ marker appears under it. Right-click the marker to set the length (10–30 minutes) and a message, for example *"Intermission: 15 minutes. Snacks in the lobby!"*
+
+When that song ends, the intermission starts by itself: the lobby music plays, the countdown starts on the video screen and on phones, and the next number stands by. Press **GO** to end it: the music fades and the show carries on.
+
+## Step 8: Add lobby music (pre-show and intermission)
+
+1. Click the **Pre-show & intermission** tab.
+2. Click **+ Add music** or drag files in. Tick **Loop** and **Shuffle** as you like.
+3. On the night, press **B** (or **Play** in the Desk) to start it. **GO** fades it out when the first number starts.
+
+## Step 9: Set up the hot sounds
+
+Hot sounds are eight buttons (keys **1** to **8**) for applause, announcements and sound effects. They play over the music, and the music dips (ducks) while they play.
+
+1. Click an empty **+ Add** button and choose a file (or drop a file on it).
+2. Right-click it (or click its pencil ✎) to change the label, colour, level and whether the music ducks.
+
+## Step 10: Save, copy and print
+
+1. **Save** the show (Ctrl+S).
+2. If any music is on a USB stick, a network drive or in Downloads, use **File → Copy all files into the show folder**. Then nothing can go missing on the night.
+3. Click **Run sheet** (Ctrl+P) for a PDF of the running order with start times, lengths, cues, props and notes, for crew clipboards.
+
+---
+
+# Part 3 — At the venue: setting up
+
+## Connect the sound
+
+1. Plug the laptop into the sound desk.
+2. Open **Settings → Output & level** and choose the output under **Play through**.
+3. Under **If it disconnects or stops, switch to**, choose a backup (for example the headphone socket). If the main output is unplugged, the music carries on through the backup.
+
+## Test the speakers
+
+Open **Test & calibrate** (Ctrl+T).
+
+![Test & calibrate: the speaker test](docs/help/img/test-calibrate.png)
+
+1. Choose **Pink noise** and click **Left only**, then **Right only**. Walk the room: each should come only from its own side.
+2. Click **Both**, then **Polarity check**. The polarity check should sound thinner and more spread out than Both. If it sounds fuller, one speaker is wired the other way round.
+3. **60 Hz tone (subs)** checks the subwoofers. **Stop** ends any test.
+4. **Song loudness check** plays the loudest 20 seconds of the selected song at show level.
+
+## Set the volume for the room (optional)
+
+Under **Level the PA with a microphone**: put a mic where the audience sits, choose it, set the **Target** (85 dB is a comfortable show level) and click **Start**. If you have a sound level meter, type its reading and click **Calibrate mic** once. **Auto-level** sets the master level to reach the target.
+
+## Tune the speakers to the room (room calibration)
+
+This sets the 32-band EQ automatically, so the music sounds even in that hall.
+
+1. Put a **measurement microphone** where the audience sits, in the middle of the room, at head height, pointing at the stage. (A laptop's own mic isn't accurate enough.)
+2. In **Test & calibrate → Room calibration**, choose the **Microphone**.
+3. Choose a **Target**: **Flat** (neutral), **Warm**, **Bright**, **Natural room**, **Speech & vocals** or **Big bass**.
+4. Using a Dayton UMM-6? Click **Load calibration file…** and load your mic's own file (download it from Dayton Audio with the serial number on the mic).
+5. Ask for quiet, then click **Measure this seat**. You'll hear a sweep from low to high for about 10 seconds.
+6. Move the mic to another seat (left, right, back) and click **Measure another seat**. Two or three seats give a better average. Name each seat, untick one that went wrong (a door banged), or remove it.
+7. Click **Flatten the EQ** (or *Set the EQ* for other targets). Leave the mic at the last seat: the app plays the sweep again through the new EQ to check it, and shows how even the room is now.
+
+![Room calibration after two seats](docs/help/img/room-calibration-done.png)
+
+The 32-band EQ is now on and marked **FLAT** (or your target) in Settings → EQ.
+
+> **Same venue next year?** In Settings → EQ, type a name under **Saved rooms** and click **Save room**. Next time, pick it from the pulldown: no new test needed.
+
+## Connect the projector or second screen
+
+1. Click **Video output** (Ctrl+Shift+O).
+2. Pick the screen from the list. **Identify screens** flashes a big number on each one.
+3. Choose **Times on the video screen**: Always, Only between numbers, or Off.
+4. **Camera:** tick **Show the camera on the video output** to show a backstage USB camera, with show information over it (who's on now, who's next, "to the wings now", the song countdown). Use the presets **Teachers**, **Crew**, **Minimal** or **Everything**, or build your own.
+
+![Video output and the backstage camera](docs/help/img/video-output.png)
+
+## Run the checks
+
+1. Click **Preflight** (Ctrl+K). It checks the sound output, every file, videos, screens, battery, sleep settings, disk space, memory, phones and unsaved changes. Fix anything red or amber. **Find missing files…** searches a folder for files that moved.
+2. For a full rehearsal of the computer, in Preflight choose **Dress rehearsal test…**. It plays the start and end of every song and every transition, the video and a practice stream, then says **Ready for the show**, **Ready, with things to look at** or **Not ready**. Run it in the venue with everything connected.
+
+![Preflight](docs/help/img/preflight.png)
+
+---
+
+# Part 4 — Show night
+
+## Before doors open
+
+1. Plug the laptop into the mains. Close other apps.
+2. Open the show. Run **Preflight**.
+3. Start the lobby music (**B**).
+4. Turn on **Phones** and **Stream** if you use them (Parts 6 and 7).
+5. Click **Show mode** (Ctrl+Shift+M). It hides the editing buttons so nothing changes by accident, and makes the clock big. Click it again to edit.
+
+![Show mode](docs/help/img/show-mode.png)
+
+## Running the show
+
+![GO and the transport buttons](docs/help/img/transport.png)
+
+| Press | What happens |
+|---|---|
+| **Space** (GO) | Plays the song standing by. GO says which song it will start. Pressing it twice by accident can't skip a song. |
+| **F** | Fade to next: crossfades into the next song now. |
+| **Esc** | Fade out, then stand by on the next song. |
+| **Shift+Esc** | Stop at once and stand by on the same song. |
+| **P** | Pause or resume. |
+| **R** | Restart the song from the top. |
+| **1–8** | Hot sounds (press again to stop). |
+| **B** | Lobby music: play or fade out. |
+| **C** | Add a cue now. |
+
+- **Up next** shows the next dance, how it starts and its props. **This number** lists every cue in the song, ticking them off as they pass.
+- To start a song part-way, stop the music and drag on the waveform: GO shows "From 1:23". **R** goes back to the top.
+- Right-click any song and choose **Play now** to jump to it (it asks first while something is playing).
+
+## Intermission
+
+When the song before the ☕ marker ends, the intermission starts by itself. Or type minutes in **Message to phones** and click **Start intermission timer**. The countdown shows on the video screen (untick *Show the countdown on the video screen* to hide it) and on phones. Press **GO** to start the second half.
+
+## Messages to phones and crew chat
+
+- Type in **Message to phones** (for example "Starting in 5 minutes"). Everyone following on their phone sees it.
+- **Crew chat:** crew with the crew code can message the booth from their phones. Reply in the Crew chat box. Nothing ever plays through the speakers.
+
+## After the show
+
+For a second performance, click **Reset show**: every song is marked not played and the first one stands by.
+
+---
+
+# Part 5 — A backup laptop (syncing two laptops)
+
+A second laptop follows the main one: the same show, the same song, the same moment. If the main laptop fails, the backup carries on with one key press.
+
+## What you need
+
+- Two laptops, both plugged into the sound desk (two inputs on the desk).
+- Both on the **same network** (the same Wi-Fi or a network switch).
+- The music on both laptops: either in the same folder on each, or anywhere on the backup (you'll point to it).
+
+## Set up the main laptop
+
+1. Open the show on the main laptop.
+2. Go to **Settings → Reliability → Backup laptop** and click **This is the main laptop**.
+3. It shows its **address** and a **6-digit code**. Write them down.
+
+![The main laptop shows its address and code](docs/help/img/backup-main.png)
+
+## Set up the backup laptop
+
+1. On the second laptop, open **Settings → Reliability → Backup laptop** and click **This is the backup**.
+2. Type the main laptop's **address** and **code**.
+3. If the music isn't in the same place as on the main laptop, click **Choose folder…** and pick the folder with the music.
+4. Optional: tick **Take over by itself if the main laptop stops answering for 5 seconds during a song**.
+5. Click **Follow the main laptop**.
+
+![The backup laptop](docs/help/img/backup-backup.png)
+
+The backup loads the show, shows what the main laptop is playing, and keeps its own GO locked so it can't start anything by mistake. Keep its fader down on the sound desk.
+
+## If the main laptop fails
+
+1. On the backup, press **Take over now** (Ctrl+Shift+T, or the button in the banner).
+2. It plays the same song from the same moment and becomes the main laptop.
+3. Bring its fader up on the desk.
+
+> **Windows tip.** When Windows asks whether to allow Recital Show Player on the network, choose **Allow** on both laptops, or they can't see each other.
+
+---
+
+# Part 6 — Phones: the Recital Live WordPress plugin
+
+Recital Live gives each show a live page for phones. Parents, teachers and crew open a link and see what's on now, how long is left, what's next, the running order and messages. Crew with a code also see cues and props, and can chat with the booth.
+
+## Install the plugin (once)
+
+1. Download **recital-live-<version>.zip** from the project's Releases page.
+2. In WordPress, go to **Plugins → Add New → Upload Plugin**, choose the zip and click **Install Now**, then **Activate**.
+3. A **Recital Live** menu appears in the WordPress admin.
+
+## Create a show
+
+1. Go to **Recital Live → Add show**.
+2. Type the show name, for example *Spring Recital 2027*.
+3. **Short name for the link:** lowercase letters, numbers and dashes, for example `spring-2027`. Leave it empty to make one from the title.
+4. **Crew code (optional):** a code for techs, teachers and prop crew. With it, only people who type the code see cues and props (and can use crew chat). Without it, everyone sees cues and props.
+5. **Listed:** tick to show it in the "Other shows" menu on the phone page.
+6. Click **Publish**.
+7. Copy the **Connection code**. Keep it private: anyone with it can change what phones see. (**Make a new key** replaces it if it leaks.)
+8. The **Link for phones** looks like `https://yoursite/recital/spring-2027/`. Share it: a QR code in the programme or a sign in the lobby works well.
+
+## Connect the desktop app
+
+1. In Recital Show Player, open **Settings → Phones**.
+2. Paste the **Connection code**.
+3. Click **Test connection**.
+4. Tick **Send live status to phones**. The **Phones** pill in the top bar turns green.
+
+![Settings → Phones](docs/help/img/settings-phones.png)
+
+The app never waits for the website. If the internet is slow or drops, the show carries on and the app keeps trying.
+
+## What people see on their phones
+
+- The dance on stage now, with elapsed and remaining time ticking live.
+- Up next, and how much of the show is left.
+- Messages from the desk and the intermission countdown.
+- The full running order, with finished numbers dimmed.
+- **Crew** (after typing the crew code): the current and next cues with filters (Lighting, Props, Spots, Sound, Stage, Notes), props for this number and the next, and **Crew chat with the booth**.
+
+The page is dark and easy to read in a theatre, can be added to the Home Screen like an app, can keep the screen on, and keeps showing the last update if the signal drops.
+
+## Put the live view on any page
+
+Use the shortcode `[recital_live show="spring-2027"]` on a page or post. Options: `height="800"`, `width="480"`.
+
+> **"Not found"?** In WordPress go to **Settings → Permalinks** and click **Save Changes** once.
+
+---
+
+# Part 7 — Live streaming
+
+Send the show live so family who can't be there can watch: the sound the audience hears, with the video when a number has one and a title card with the dance name the rest of the time.
+
+1. Open **Settings → Streaming**.
+2. Choose where to stream:
+   - **StreamingIdiot:** paste the stream address and key from your account.
+   - **YouTube:** paste just the stream key (the steps are on screen; do this the day before, as YouTube can take up to 24 hours to switch on live streaming the first time).
+   - **Other:** any RTMP address (Facebook, Vimeo, Twitch…).
+3. At the venue, click **Test internet speed** and use the quality it recommends (720p is usually right).
+4. Under **Stream picture**, choose your studio logo, the title and a colour. The preview shows what viewers will see.
+5. A few minutes before the show, click **Start streaming** and check it on a phone. The top bar shows **LIVE**.
+
+![Settings → Streaming](docs/help/img/settings-streaming.png)
+
+If the internet drops, the stream reconnects by itself. If it can't keep up, it lowers the quality by itself. The show always comes first.
+
+---
+
+# Part 8 — The Settings screens
+
+Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the recommended value for each sound setting. **Use recommended sound** puts them all back, except master, balance and trims (which suit your room). The **Theme** and **Big buttons (touch screen)** options are under the list of sections.
+
+## Output & level
+
+![Output & level](docs/help/img/settings-output.png)
+
+- **Play through:** where the sound goes (USB audio box, headphone socket…).
+- **If it disconnects or stops, switch to:** the backup output. It switches at once and the music keeps playing; it switches back between songs.
+- **Master level**, **Balance**, **Left trim** and **Right trim**: set once for the room.
+
+## Volume
+
+![Volume](docs/help/img/settings-volume.png)
+
+- **Even out song volumes (normalize):** plays every song at the same loudness. Keep it on.
+- **Target loudness:** −16 LUFS is recommended.
+- **Most a quiet song can be turned up:** a limit, so a very quiet file isn't boosted too far.
+- **Safety limiter** and **Limiter ceiling:** stop anything ever getting too loud. Keep it on.
+
+## EQ
+
+![EQ: the 5-band EQ and the Room EQ](docs/help/img/settings-eq-calibrated.png)
+
+- **EQ** (5 bands): for taste, on top of everything else. **Cut rumble below 60 Hz** removes stage thumps and wind noise.
+- **Room EQ** (32 bands): set by room calibration (Part 3), or drag the bands by hand. **Target** re-works the EQ from the last measurement without a new test. **Saved rooms** keeps each venue's settings. **Reset to flat (0 dB)** clears it, and **Room calibration…** opens the measurement.
+
+## Audio Fixer
+
+![Audio Fixer, simple view](docs/help/img/settings-fixer.png)
+
+Makes the music sound fuller and clearer. Tick **On** to use it. Start with a **Preset** (for example *Dance recital (all-round)* or *Small speakers / portable PA*), then adjust by ear.
+
+- **Weight:** adds deep bass an octave below (needs speakers or a subwoofer that go low).
+- **Air:** adds sparkle to the top end.
+- **Depth:** makes the bass heard on small speakers.
+- **Glue:** evens out loud and quiet parts.
+- **Tone:** darker or brighter.
+- **Width:** narrower or wider stereo.
+- **Volume:** the master level.
+- **Live tools:** **Clean** (removes rumble, hum and room noise), **Smooth** (softens harsh S sounds) and **Level** (keeps the loudness on target).
+
+Drag a knob up or down, scroll on it or use the arrow keys. Double-click puts it back. **Detailed** shows every band's settings for experts.
+
+**Mid Verb** (further down) adds a little reverb for a very "dead" room. It has its own **On** switch.
+
+![Mid Verb](docs/help/img/settings-midverb.png)
+
+## Playback
+
+![Playback](docs/help/img/settings-playback.png)
+
+- **New songs: after the song:** the default for new songs (Wait for GO is usual).
+- **Default crossfade**, **"Fade to next" takes** and **"Fade out" takes:** times in seconds.
+- **Warn before a cue:** how early the next cue turns amber.
+- **GO fades out pre-show music**, **Skip silence at the start and end of new songs**, and **If the app has to restart mid-song, carry on playing:** keep these on.
+- **Hot sounds:** how much the music ducks, and the hot sound level.
+
+## Phones
+
+Paste the WordPress **Connection code**, **Test connection**, and tick **Send live status to phones** (Part 6).
+
+## Streaming
+
+Where to stream, quality, encoding, the speed test, **Start streaming**, and the **Stream picture**: logo, title, colour, progress line, and what to show when the backstage camera is on (Part 7).
+
+![Stream picture](docs/help/img/settings-stream-picture.png)
+
+## Reliability
+
+![Reliability](docs/help/img/settings-reliability.png)
+
+- **Copy all files into the show folder:** do this if any music is on a USB stick, a network drive or in Downloads.
+- **Software drawing:** only if the screen flickers, goes black or freezes (takes effect after a restart).
+- **Backup laptop:** Part 5.
+- **Updates:** be told about new versions, or **Check now**.
+
+---
+
+# Part 9 — Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Space or the other keys do nothing | Another window has the keyboard. Click the bar at the top that says "Keyboard shortcuts are off…", or click anywhere in the app. |
+| A file is missing | Run **Preflight** and click **Find missing files…**, then choose the folder where the music is now. |
+| No sound | Check **Settings → Output & level → Play through**, the cable and the desk fader. Try **Test & calibrate → Both**. |
+| The sound card was unplugged | The app switches to the backup output by itself. Plug it back in; it switches back between songs. |
+| A video says CAN'T PLAY | The computer can't show HEVC video. In Preflight, click **Convert HEVC videos to H.264**. |
+| The screen flickers or goes black | Tick **Software drawing** in Settings → Reliability and restart the app. |
+| Phones aren't updating | Check the **Phones** pill. In Settings → Phones, click **Test connection**. Check the laptop's internet. The show itself is never affected. |
+| The phone link says "not found" | In WordPress, **Settings → Permalinks → Save Changes**. |
+| The backup laptop can't connect | Both must be on the same network. Check the address and code. On Windows, allow Recital Show Player on the network. |
+| Room calibration says the mic barely heard it | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |
+| Room calibration says the mic was overloaded | Turn the microphone's input gain or the amplifier down a little and measure again. |
+| The app closed during the show | Open it again: it stands by on the song that was playing. If the page crashes it reloads and carries on by itself. |
+| Something else | **File → Show log folder** has a record of everything. Send the latest log to whoever supports you. |
+
+---
+
+# Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Space | GO |
+| F | Fade to next |
+| Esc | Fade out, stand by on the next song |
+| Shift+Esc | Stop, stand by on the same song |
+| P | Pause or resume |
+| R | Restart the song |
+| C | Add a cue |
+| 1–8 | Hot sounds |
+| B | Lobby music play / fade out |
+| Alt+↑ / Alt+↓ | Move the selected song |
+| Ctrl+N / O / S | New / Open / Save show |
+| Ctrl+I | Add music or video |
+| Ctrl+P | Run sheet (PDF) |
+| Ctrl+K | Preflight |
+| Ctrl+T | Test & calibrate |
+| Ctrl+, | Settings |
+| Ctrl+Shift+O | Video output |
+| Ctrl+Shift+M | Show mode |
+| Ctrl+Shift+T | Take over from the main laptop (backup) |
+
+On a Mac, use **Cmd** instead of Ctrl.

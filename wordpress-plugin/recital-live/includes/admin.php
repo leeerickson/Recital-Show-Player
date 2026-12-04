@@ -99,7 +99,7 @@ function recital_live_meta_box( $post ) {
 						<textarea id="rl_connection" class="rl-code" rows="3" readonly onclick="this.select()"><?php echo esc_textarea( recital_live_connection_code( $post ) ); ?></textarea>
 						<button type="button" class="button" data-rl-copy="rl_connection"><?php esc_html_e( 'Copy', 'recital-live' ); ?></button>
 					</div>
-					<p class="description"><?php esc_html_e( 'Paste this into the Recital Show Player desktop app (Settings → Recital Live) so it can send the show to this site. Keep it private: anyone with it can change what phones see.', 'recital-live' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Paste this into the Recital Show Player desktop app (Settings → Phones) so it can send the show to this site. Keep it private: anyone with it can change what phones see.', 'recital-live' ); ?></p>
 					<p><button type="submit" name="rl_new_key" value="1" class="button" data-rl-confirm="1"><?php esc_html_e( 'Make a new key', 'recital-live' ); ?></button></p>
 				<?php else : ?>
 					<p><?php esc_html_e( 'Save the show to get its connection code.', 'recital-live' ); ?></p>

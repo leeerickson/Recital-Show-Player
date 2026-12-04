@@ -4,7 +4,7 @@ Tags: dance, recital, live, show, theatre
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.3.1
+Stable tag: 0.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,6 +46,9 @@ If the link for phones says "not found", go to **Settings → Permalinks** and c
 Recital Live doesn't use cookies or track visitors. A crew code typed on a phone is remembered on that phone only.
 
 == Changelog ==
+
+= 0.3.2 =
+* The show screen now points to the right place in the desktop app for the connection code (Settings → Phones).
 
 = 0.3.1 =
 * The running order shows where the intermission is (from intermission markers in Recital Show Player), with its length and message. It's highlighted while the intermission is on, and dimmed once the show carries on.
