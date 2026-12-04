@@ -3069,13 +3069,15 @@
   }
 
   /* ---------- room calibration ----------
-     Plays pink noise and listens with the microphone. For each of the 32 bands it compares what the mic hears with
-     what is being sent to the speakers at that moment, so the result is only what the speakers and the room do.
+     Plays a sine sweep (low to high) and records the microphone together with what was sent, sample for sample.
+     The engine works out the impulse response of the speakers and the room from the two, and reads each of the 32
+     bands through a time window that suits it (long for the bass, short for the treble, so the reverb isn't chased),
+     with its own signal-to-noise check. The microphone's calibration file is taken off.
      One or more seats are averaged. Then it works out the 32-band EQ that evens it out: cuts up to 12 dB, boosts
      only up to 6 dB, no boosting where the speakers simply can't go (below their bass or above their treble),
      and narrow dips are smoothed over rather than chased. The answer is checked against a model of the EQ and
      then measured again through the EQ, and the EQ is marked FLAT with how even the room now is. */
-  const rc = { seats: [], running: false, abort: false, lastOut: null, measureSec: 6, noiseSec: 1.5 };
+  const rc = { seats: [], running: false, abort: false, measureSec: 8, noiseSec: 1.5 };
 
   /* Microphone calibration profiles. A measurement mic's calibration file lists how far its response is off at
      each frequency; the room measurement takes that off, so the EQ corrects the room and not the mic.
@@ -3165,16 +3167,6 @@
   });
   const sleepAbort = ms => new Promise(res => { const t0 = Date.now(); const iv = setInterval(() => { if (Date.now() - t0 >= ms || rc.abort) { clearInterval(iv); res(); } }, 50); });
   const toDb = p => 10 * Math.log10(p + 1e-20), toP = db => Math.pow(10, db / 10);
-  async function rcListen(sec, prog0, prog1) { // averages the mic and sent-signal band powers over a few seconds
-    const F = E.GEQ_FREQS, mic = Array(GEQ_N).fill(0), out = Array(GEQ_N).fill(0); let n = 0;
-    const t0 = Date.now(), ms = sec * 1000;
-    while (Date.now() - t0 < ms && !rc.abort) {
-      const b = E.micBands(F); if (b) { b.mic.forEach((v, i) => { mic[i] += toP(v); }); b.out.forEach((v, i) => { out[i] += toP(v); }); n++; }
-      $('rcBar').style.width = `${Math.round((prog0 + (prog1 - prog0) * (Date.now() - t0) / ms) * 100)}%`;
-      await sleepAbort(100);
-    }
-    return n ? { mic: mic.map(p => toDb(p / n)), out: out.map(p => toDb(p / n)) } : null;
-  }
   async function rcOpenMic() {
     try { await E.micStart($('rcMic').value); return true; }
     catch (err) { $('rcMsg').textContent = `Couldn't open the microphone: ${err.message}`; return false; }
@@ -3183,35 +3175,39 @@
     if (S.live.state === 'playing' || S.live.state === 'paused' || fillerState.playing || songTest) { $('rcMsg').textContent = 'Stop the music first: the room has to be quiet except for the test noise.'; return true; }
     return rc.running;
   }
-  // One measurement: room noise first (so bands drowned by noise are left alone), then pink noise.
+  // One measurement: a sweep, recorded with what was sent, worked out into 32 bands (dB) with a noise check for each.
   async function rcMeasureOnce({ viaGeq = false } = {}) {
-    $('rcMsg').textContent = 'Listening to the room\'s background noise…';
-    await sleepAbort(300);
-    const quiet = await rcListen(rc.noiseSec, 0, 0.15);
-    if (rc.abort || !quiet) return null;
-    $('rcMsg').textContent = viaGeq ? 'Checking the result through the EQ…' : 'Playing pink noise and listening…';
-    E.testStart('pink', 'both', S.settings.targetLufs, { viaGeq });
-    await sleepAbort(1000);
-    const loud = await rcListen(rc.measureSec, 0.2, 1);
-    E.testStop();
-    if (rc.abort || !loud) return null;
-    return { quiet, loud };
+    $('rcMsg').textContent = viaGeq ? 'Checking the result through the EQ: a sweep from low to high…' : 'Playing a sweep from low to high and listening…';
+    $('rcBar').style.width = '0%';
+    await sleepAbort(300); if (rc.abort) return null;
+    let rec;
+    try { rec = await E.sweepMeasure({ sec: rc.measureSec, levelDb: S.settings.targetLufs, viaGeq, onProgress: p => { $('rcBar').style.width = `${Math.round(p * 94)}%`; } }); }
+    catch (err) { rc.err = `Couldn't record the microphone: ${err.message}`; return null; }
+    if (rc.abort || !rec) return null;
+    $('rcMsg').textContent = 'Working out the room\'s response…';
+    await new Promise(r => setTimeout(r, 30));
+    const a = E.sweepAnalyse(rec.mic, rec.ref, rec.sr, E.GEQ_FREQS, { sweepSec: rc.measureSec });
+    $('rcBar').style.width = '100%';
+    if (!a) { rc.err = 'The test sweep wasn\'t sent. Try again.'; return null; }
+    return { ...a, micPeak: rec.peak };
   }
   async function rcMeasureSeat() {
     if (rcBusy()) return;
     if (!(await rcOpenMic())) return;
     rc.running = true; rc.abort = false; $('rcProg').hidden = false; $('rcGo').disabled = true;
     try {
+      rc.err = '';
       const m = await rcMeasureOnce();
-      if (!m) { $('rcMsg').textContent = 'Stopped.'; return; }
-      // response = what the mic heard minus what was sent, per band; a band counts if the noise was 10 dB above the room
+      if (!m) { $('rcMsg').textContent = rc.err || 'Stopped.'; return; }
+      if (m.micPeak >= 0.98) { $('rcMsg').textContent = 'The microphone was overloaded (the sweep clipped at the mic). Turn the microphone\'s input gain or the amplifier down a little and measure again.'; return; }
+      // response per band, less the microphone's own error (from its calibration file); a band counts if it was 10 dB above the room's noise
       const corr = rcMicCorr(), prof = micProfileFor(E.micLabel());
-      const resp = m.loud.mic.map((v, i) => v - m.loud.out[i] - corr[i]); // less the microphone's own error, from its calibration file
-      const ok = m.loud.mic.map((v, i) => v - m.quiet.mic[i] >= 10);
+      const resp = m.db.map((v, i) => v - corr[i]);
+      const ok = m.snr.map(v => v >= 10);
       const okN = ok.filter(Boolean).length;
-      if (okN < 12) { $('rcMsg').textContent = `The microphone barely heard the noise (only ${okN} of 32 bands were clearly above the room's background noise). Check that the right microphone is chosen and the speakers are on, turn the amplifier up a little, and try again.`; return; }
-      rc.seats.push({ resp, ok, okN, on: true, name: `Seat ${rc.seats.length + 1}` }); rc.lastOut = m.loud.out;
-      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel(), profile: prof ? prof.name : 'none' });
+      if (okN < 12) { $('rcMsg').textContent = `The microphone barely heard the sweep (only ${okN} of 32 bands were clearly above the room's background noise). Check that the right microphone is chosen and the speakers are on, turn the amplifier up a little, and try again.`; return; }
+      rc.seats.push({ resp, ok, okN, on: true, name: `Seat ${rc.seats.length + 1}` });
+      log('room calibration seat', rc.seats.length, { bands: okN, mic: E.micLabel(), profile: prof ? prof.name : 'none', delayMs: Math.round(m.delayMs), micPeakDb: Math.round(20 * Math.log10(m.micPeak + 1e-9)) });
       $('rcGo').textContent = 'Measure another seat'; $('rcApply').hidden = false; $('rcReset').hidden = false;
       rcShowSeats(`Seat ${rc.seats.length} measured.`);
     } finally { rc.running = false; $('rcProg').hidden = true; $('rcGo').disabled = false; E.testStop(); }
@@ -3360,13 +3356,17 @@
     const mbWas = (S.settings.fx && S.settings.fx.on) || (S.settings.verb && S.settings.verb.on); if (mbWas) E.apply({ ...S.settings, fx: { ...S.settings.fx, on: false }, verb: { ...S.settings.verb, on: false } });
     try {
       await sleepAbort(400);
+      rc.err = '';
       const m = await rcMeasureOnce({ viaGeq: true });
-      if (!m) { $('rcMsg').textContent = 'Stopped. The EQ was set but not checked.'; saveSettings(); return; }
-      // measured through the EQ, against the plain noise sent at this seat before (the EQ is part of the result now)
+      if (!m) { $('rcMsg').textContent = `${rc.err || 'Stopped.'} The EQ was set but not checked.`; saveSettings(); return; }
+      // measured through the EQ against the plain sweep, so the EQ is part of the result; levelled to the target in
+      // the middle (200 Hz – 5 kHz) the same way the room was, so only the shape is compared
       const corr = rcMicCorr();
-      const after = m.loud.mic.map((v, i) => v - rc.lastOut[i] - corr[i]);
+      const after = m.db.map((v, i) => v - corr[i]);
       const sm = after.map((v, i) => { let w = 0.5, t = v * 0.5; for (const j of [i - 1, i + 1]) if (after[j] != null && isFinite(after[j])) { t += after[j] * 0.25; w += 0.25; } return t / w; });
-      const afterDev = sm.map(v => v - r.ref);
+      const amid = sm.map((v, i) => v - r.tc[i]).filter((v, i) => r.ok[i] && F[i] >= 200 && F[i] <= 5000).sort((a, b) => a - b);
+      const aref = amid.length ? amid[Math.floor(amid.length / 2)] : 0;
+      const afterDev = sm.map(v => v - aref);
       const before = r.dev, aSpread = r.spread(afterDev);
       S.settings.geqCal = { at: Date.now(), seats: rc.seats.length, mic: E.micLabel(), micProfile: (micProfileFor(E.micLabel()) || {}).name || '', before: before.map(v => v == null ? null : Math.round(v * 10) / 10), after: afterDev.map((v, i) => r.ok[i] ? Math.round(v * 10) / 10 : null),
         lo: r.lo, hi: r.hi, beforeDev: r.beforeDev, afterDev: aSpread, ok: r.ok.slice(), target: S.settings.geqTarget, seatNames: rcUsed().map(s => s.name) };
@@ -3386,7 +3386,7 @@
   on('rcGo', 'click', rcMeasureSeat);
   on('rcApply', 'click', rcApply);
   on('rcReset', 'click', () => { rc.seats = []; $('rcGo').textContent = 'Measure this seat'; $('rcApply').hidden = true; $('rcReset').hidden = true; drawCurves($('rcCurve'), []); rcShowSeats(); $('rcMsg').textContent = 'Measurements cleared.'; });
-  on('rcStop', 'click', () => { if (rc.running) { rc.abort = true; } E.testStop(); });
+  on('rcStop', 'click', () => { if (rc.running) { rc.abort = true; } E.sweepStop(); E.testStop(); });
   function renderRoomCal() {
     fillTargetSelect($('rcTarget'));
     const c = S.settings.geqCal;

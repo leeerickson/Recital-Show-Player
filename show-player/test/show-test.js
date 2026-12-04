@@ -1144,14 +1144,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => { window.confirm = window.__confirm; document.querySelectorAll('.banner').forEach(b => b.remove()); });
 
   // 32-band EQ and room calibration, in a pretend room (+8 dB boom at 100 Hz, -6 dB dip at 2.5 kHz) heard by a pretend mic
-  await sp(() => { SP.stopNow(false); SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }]); });
+  await sp(() => { SP.stopNow(false); SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }], { gainDb: -25 }); }); // the mic hears it 25 dB down, as in a real room
   await sp(() => SP.openSettings('tone')); await sleep(300);
   ok((await win.$$('#sGeq input[type=range]')).length === 32 && !(await win.isChecked('#sGeqOn')), 'Settings → EQ has a 32-band EQ (off until used)');
   await win.keyboard.press('Escape');
   await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]');
   await sp(() => document.getElementById('rcGo').click());
   await waitFor(() => !document.getElementById('rcApply').hidden || /Stopped|barely|Couldn/.test(document.getElementById('rcMsg').textContent), null, 40000).catch(() => {});
-  ok(await sp(() => !document.getElementById('rcApply').hidden && SP.rc.seats.length === 1), `room calibration measures a seat with pink noise (${(await win.textContent('#rcMsg')).slice(0, 70)})`);
+  ok(await sp(() => !document.getElementById('rcApply').hidden && SP.rc.seats.length === 1), `room calibration measures a seat with a sine sweep (${(await win.textContent('#rcMsg')).slice(0, 70)})`);
   await sp(() => document.getElementById('rcApply').click());
   await waitFor(() => /Done|didn't show|Stopped/.test(document.getElementById('rcMsg').textContent), null, 40000).catch(() => {});
   const rcr = await sp(() => {
@@ -1201,6 +1201,29 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => SP.S.settings.geq.every(v => v === 0)), 'and Flat takes it off again');
   await win.keyboard.press('Escape');
   await sp(() => { SP.E.simulateRoom(null); SP.S.settings.geqOn = false; SP.applySettings(); });
+
+  // Accuracy in a harder pretend room: 25 ms of delay, background noise and a late echo (a hall reflection).
+  // Measured with the sweep, the result should match the room's own filters: the echo is left out of the treble
+  // (an EQ can't fix reverb) and the noise is rejected.
+  {
+    await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]'); await sleep(200);
+    await sp(() => { SP.rc.seats = []; SP.S.settings.micProfile = 'none'; SP.E.simulateRoom([{ f: 100, gain: 8, q: 1.4 }, { f: 2500, gain: -6, q: 1.4 }, { f: 9000, gain: -4, q: 1 }], { delayMs: 25, echo: { ms: 140, db: -6 }, noiseDb: -40 }); document.getElementById('rcGo').click(); });
+    await waitFor(() => SP.rc.seats.length === 1 || /Stopped|barely|Couldn|overloaded/.test(document.getElementById('rcMsg').textContent), null, 40000).catch(() => {});
+    const acc = await sp(() => {
+      const F = SP.E.GEQ_FREQS, s = SP.rc.seats[0]; if (!s) return { msg: document.getElementById('rcMsg').textContent };
+      const truth = SP.E.simRoomResponse(F), mid = i => F[i] >= 200 && F[i] <= 5000;
+      const off = s.resp.map((v, i) => v - truth[i]), m = off.filter((v, i) => mid(i)).sort((a, b) => a - b)[Math.floor(off.filter((v, i) => mid(i)).length / 2)];
+      const err = off.map(v => v - m);
+      const band = (a, b) => Math.max(...err.filter((v, i) => F[i] >= a && F[i] <= b).map(Math.abs));
+      return { hi: band(250, 16000), lo: band(40, 250), at100: err[F.findIndex(f => f >= 100)], okN: s.okN };
+    });
+    ok(acc.hi < 1.0 && acc.okN >= 28, `with delay, an echo and background noise the sweep measures the room within ${acc.hi && acc.hi.toFixed(2)} dB from 250 Hz to 16 kHz (${acc.okN} of 32 bands clear)${acc.msg ? ' ' + acc.msg : ''}`);
+    ok(acc.lo < 3.5 && Math.abs(acc.at100) < 2, `and within ${acc.lo && acc.lo.toFixed(1)} dB in the bass, where the echo is part of the room (100 Hz boom off by ${acc.at100 && acc.at100.toFixed(1)} dB)`);
+    const fast = await sp(() => { const sr = 48000, n = sr * 3, mic = new Float32Array(n), ref = new Float32Array(n); for (let i = 0; i < n; i++) ref[i] = (Math.random() * 2 - 1) * 0.3; for (let i = 480; i < n; i++) mic[i] = ref[i - 480] * 0.5; const t0 = performance.now(); const r = SP.E.sweepAnalyse(mic, ref, sr, SP.E.GEQ_FREQS, { sweepSec: 1 }); return { ms: performance.now() - t0, delay: r.delayMs }; });
+    ok(Math.abs(fast.delay - 10) < 0.1, `it finds the delay to the mic (${fast.delay.toFixed(2)} ms for a 10 ms delay; worked out in ${Math.round(fast.ms)} ms)`);
+    await sp(() => { SP.rc.seats = []; SP.S.settings.micProfile = 'auto'; SP.E.simulateRoom(null); document.getElementById('rcReset').click(); });
+    await win.keyboard.press('Escape');
+  }
 
   // Several seats, averaged: name them, untick one to leave it out, remove one
   {
