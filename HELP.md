@@ -370,7 +370,8 @@ Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the r
 
 - **EQ** (5 bands): for taste, on top of everything else. **Cut rumble below 60 Hz** removes stage thumps and wind noise.
 - **Room EQ:** the room correction from Part 3, with the same screen: **On**, the **Speakers** preset, **Target**, **Extra bass**, **Strength** and **Align speakers**. **Measure the room…** opens the measurement; **Clear correction** takes it off.
-- **32-band EQ** (your adjustments): drag a band up or down, on top of the Room EQ. **Reset to flat (0 dB)** clears it. **Saved rooms** keeps each venue's settings: the Room EQ, this EQ, master, balance and trims.
+- **Saved rooms:** type a name and click **Save room** to keep this venue's settings: the Room EQ, the 32-band EQ, master, balance and trims. Pick it from the pulldown next time.
+- **Fine-tune by hand: 32-band EQ** (folded away; most shows don't need it): click it to open, then drag a band up or down, on top of the Room EQ. **Reset to flat (0 dB)** clears it. It opens by itself when you've set it.
 
 ## Audio Fixer
 
