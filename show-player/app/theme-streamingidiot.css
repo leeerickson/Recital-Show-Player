@@ -1,0 +1,51 @@
+/* StreamingIdiot theme: the look of the StreamingIdiot plugins (si-vst-plugins common/UiKit.hpp).
+   Indigo night with neon accents from the logo: orange -> magenta glow, purple / blue / teal / gold bands. */
+:root[data-ui-theme="streamingidiot"]{
+  --si-plate:#28254c; --si-well:#373366; --si-deep:#46417e; --si-quiet:#58519e; --si-knob:#504992;
+  --si-ink:#f1eeff; --si-soft:#bebae2; --si-orange:#ff8a3d; --si-magenta:#e23ea0; --si-onair:#ff4d6a;
+  --si-purple:#b266ff; --si-blue:#4d7cff; --si-teal:#22d3b0; --si-gold:#ffc23d; --si-cyan:#3fd3f5;
+  --bg:#1f1d3d; --surface:rgba(55,51,102,.72); --surface-2:#46417e; --ink:var(--si-ink); --muted:var(--si-soft); --line:rgba(255,255,255,.12);
+  --accent:var(--si-orange); --accent-ink:#14122b; --go:#2ee28c; --go-ink:#06170e; --warn:var(--si-onair); --warn-bg:#4a1f3a; --amber:var(--si-gold); --ok:var(--si-teal);
+  --tape-1:var(--si-gold); --tape-2:var(--si-magenta); --tape-3:var(--si-cyan); --tape-4:var(--si-teal); --tape-5:var(--si-orange); --tape-6:var(--si-purple);
+  --c-light:var(--si-gold); --c-prop:var(--si-orange); --c-spot:var(--si-cyan); --c-sound:var(--si-purple); --c-stage:var(--si-teal); --c-note:var(--si-soft);
+  --f-display:"Bai Jamjuree",system-ui,sans-serif; --f-body:"Bai Jamjuree",system-ui,sans-serif;
+  color-scheme:dark;
+}
+/* the plugins' background wash: diagonal indigo, lit orange from the top right, magenta from the bottom left */
+:root[data-ui-theme="streamingidiot"] body{
+  background:
+    radial-gradient(60% 70% at 100% -10%, rgba(255,138,61,.22), transparent 70%),
+    radial-gradient(55% 65% at 0% 110%, rgba(226,62,160,.16), transparent 70%),
+    linear-gradient(160deg, #2c2953, #1a1834) fixed;
+}
+:root[data-ui-theme="streamingidiot"] .top{
+  background:linear-gradient(180deg, rgba(55,51,102,.85), rgba(40,37,76,.85)); border-bottom:1px solid rgba(255,255,255,.08);
+  box-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 6px 18px rgba(0,0,0,.3);
+}
+:root[data-ui-theme="streamingidiot"] .brand-name{font-family:"Yellowtail",cursive; font-size:24px; font-weight:400; letter-spacing:0; background:linear-gradient(90deg, var(--si-orange), var(--si-magenta)); -webkit-background-clip:text; background-clip:text; color:transparent}
+:root[data-ui-theme="streamingidiot"] .panel{
+  background:linear-gradient(170deg, rgba(62,58,114,.78), rgba(46,43,88,.78)); border:1px solid rgba(255,255,255,.08); border-radius:14px;
+  box-shadow:0 1px 0 rgba(255,255,255,.07) inset, 0 8px 22px rgba(0,0,0,.32);
+}
+:root[data-ui-theme="streamingidiot"] .label,
+:root[data-ui-theme="streamingidiot"] h3,
+:root[data-ui-theme="streamingidiot"] legend{color:var(--si-soft); letter-spacing:.1em}
+:root[data-ui-theme="streamingidiot"] .btn{background:var(--si-quiet); color:var(--si-ink); border:1px solid rgba(255,255,255,.12); border-radius:10px; box-shadow:0 2px 0 rgba(0,0,0,.25), 0 1px 0 rgba(255,255,255,.08) inset}
+:root[data-ui-theme="streamingidiot"] .btn:hover{background:#6a62b4}
+:root[data-ui-theme="streamingidiot"] .btn.primary{background:linear-gradient(135deg, var(--si-orange), var(--si-magenta)); color:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(226,62,160,.35)}
+:root[data-ui-theme="streamingidiot"] .btn.danger{color:#ff8a9c}
+:root[data-ui-theme="streamingidiot"] .btn.on,
+:root[data-ui-theme="streamingidiot"] .top .btn.on{background:color-mix(in srgb, var(--si-orange) 35%, var(--si-deep)); border-color:var(--si-orange); color:#fff}
+:root[data-ui-theme="streamingidiot"] .tab[aria-selected="true"]{color:#fff; border-bottom-color:var(--si-orange)}
+:root[data-ui-theme="streamingidiot"] .go{background:linear-gradient(160deg, #3cf29c, #18b870); box-shadow:0 6px 22px rgba(46,226,140,.35), 0 1px 0 rgba(255,255,255,.35) inset}
+:root[data-ui-theme="streamingidiot"] input[type=range],
+:root[data-ui-theme="streamingidiot"] input[type=checkbox],
+:root[data-ui-theme="streamingidiot"] input[type=radio]{accent-color:var(--si-orange)}
+:root[data-ui-theme="streamingidiot"] input[type="text"],:root[data-ui-theme="streamingidiot"] input[type="password"],
+:root[data-ui-theme="streamingidiot"] input[type="number"],:root[data-ui-theme="streamingidiot"] select,:root[data-ui-theme="streamingidiot"] textarea{background:rgba(20,18,43,.45); border-color:rgba(255,255,255,.14); color:var(--si-ink)}
+:root[data-ui-theme="streamingidiot"] select option{background:var(--si-plate)}
+:root[data-ui-theme="streamingidiot"] .dlg{background:linear-gradient(160deg, #2e2b58, #1f1d3d); border:1px solid rgba(255,255,255,.1)}
+:root[data-ui-theme="streamingidiot"] .toast{background:var(--si-well); color:var(--si-ink); border-left:3px solid var(--si-orange); box-shadow:0 10px 30px rgba(0,0,0,.5)}
+:root[data-ui-theme="streamingidiot"] ::-webkit-scrollbar{width:9px; height:9px}
+:root[data-ui-theme="streamingidiot"] ::-webkit-scrollbar-thumb{background:var(--si-quiet); border-radius:999px}
+:root[data-ui-theme="streamingidiot"] ::-webkit-scrollbar-track{background:transparent}

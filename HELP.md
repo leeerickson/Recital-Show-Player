@@ -345,7 +345,7 @@ If the internet drops, the stream reconnects by itself. If it can't keep up, it 
 
 # Part 8 — The Settings screens
 
-Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the recommended value for each sound setting. **Use recommended sound** puts them all back, except master, balance and trims (which suit your room). The **Theme** and **Big buttons (touch screen)** options are under the list of sections.
+Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the recommended value for each sound setting. **Use recommended sound** puts them all back, except master, balance and trims (which suit your room). The **Theme** and **Big buttons (touch screen)** options are under the list of sections. **StreamingIdiot** gives the whole app the look of the StreamingIdiot plugins.
 
 ## Output & level
 
