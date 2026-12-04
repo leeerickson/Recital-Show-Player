@@ -1213,6 +1213,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await win.click('#rcReset'); await sleep(200);
     const m4 = await measure();
     ok(/^Done/.test(m4) && /\(L only\)/.test(await win.textContent('#rcSpots')) && (await win.textContent('#rqTest [data-rq=notes]')).includes('Only the left speaker was heard'), `with only one speaker connected, it uses that speaker's correction on both sides (${m4.slice(0, 40)})`);
+    // a speaker wired backwards, in a room that can't be rewired: the note says which, and one click flips it here
+    await room({ right: { invert: true } }); await win.click('#rcReset'); await sleep(200);
+    const m7 = await measure();
+    const polNote = await win.textContent('#rqTest [data-rq=notes]');
+    ok(/^Done/.test(m7) && /right speaker seems wired backwards/.test(polNote) && await win.isVisible('#rqTest .rq-fix'), 'a speaker wired backwards is found, named (right), with a button to flip it');
+    await win.click('#rqTest .rq-fix'); await sleep(300);
+    ok(await sp(() => SP.rq().flip[1] && !SP.rq().flip[0] && SP.E.flipInfo()[1] && !SP.E.flipInfo()[0] && !SP.rqPolarity(SP.rq()).mismatch) && await win.inputValue('#rqTest [data-rq=flip]') === 'R' && /right speaker is flipped here/.test(await win.textContent('#rqTest [data-rq=notes]')), 'Flip the right speaker flips its polarity in the app (Polarity: Flip right), and the warning goes');
+    const m8 = await measure();
+    ok(/spots averaged/.test(m8) && await sp(() => !SP.rqPolarity(SP.rq()).mismatch), 'measuring again with the flip on confirms both speakers now match');
+    await win.selectOption('#rqTest [data-rq=flip]', 'none'); await sleep(200);
+    ok(await sp(() => !SP.rq().flip[1] && !SP.E.flipInfo()[1] && SP.rqPolarity(SP.rq()).mismatch), 'Polarity back to Normal undoes it (and the warning is back)');
     // too loud at the mic
     await room({ gainDb: 30 }); await win.click('#rcReset'); await sleep(200);
     const m5 = await measure();

@@ -2720,7 +2720,10 @@
     add(S.settings.normalize ? 'ok' : 'warn', S.settings.normalize ? `Song volumes evened out to ${S.settings.targetLufs} LUFS` : 'Volume evening-out is off');
     { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
       else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
-      else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } }); }
+      else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } });
+      const pol = rqPolarity(r);
+      if (pol.mismatch) add('warn', `The ${pol.wrong ? 'right' : 'left'} speaker seems wired backwards`, 'The two speakers cancel each other in the bass. Swap its + and − wires, or flip it in Settings → EQ → Room EQ → Polarity.', { label: 'Flip it', fn: () => { rqFlip(pol.wrong); runPreflight(); } });
+      else if (r.flip[0] || r.flip[1]) add('ok', `Polarity: ${r.flip[0] && r.flip[1] ? 'both speakers are' : r.flip[0] ? 'the left speaker is' : 'the right speaker is'} flipped in the app`, 'To make up for backwards wiring. Saved with the room.'); }
     if (S.settings.geqOn) { const m = geqMarkText(); add('ok', `32-band EQ is on${m.text ? `: ${m.text}` : ''}`); }
     // Files
     group('Show playlist');
@@ -3239,11 +3242,12 @@
     { id: 'cuts', name: 'Cuts only', about: 'never boosts, safest', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 0, maxCut: 12, amount: 100, bassShelf: 0 } },
     { id: 'gentle', name: 'Gentle touch', about: 'light correction', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 3, maxCut: 8, amount: 60, bassShelf: 0 } }
   ];
-  const RQ_DEFAULT = { on: false, preset: 'pa', ...RQ_PRESETS[0].v, align: true, spots: [], checks: [], fit: null, at: 0, mic: '', notes: null };
+  const RQ_DEFAULT = { on: false, preset: 'pa', ...RQ_PRESETS[0].v, align: true, flip: [false, false], spots: [], checks: [], fit: null, at: 0, mic: '', notes: null };
   const RQ_PRESET_KEYS = ['target', 'lowLimit', 'highLimit', 'maxBoost', 'maxCut', 'amount', 'bassShelf'];
   function rq() {
     const r = S.settings.room && typeof S.settings.room === 'object' ? S.settings.room : (S.settings.room = {});
-    for (const [k, v] of Object.entries(RQ_DEFAULT)) if (r[k] === undefined) r[k] = Array.isArray(v) ? [] : v;
+    for (const [k, v] of Object.entries(RQ_DEFAULT)) if (r[k] === undefined) r[k] = Array.isArray(v) ? v.slice() : v;
+    if (!Array.isArray(r.flip) || r.flip.length !== 2) r.flip = [false, false];
     return r;
   }
   const rqs = { running: false, abort: false, res: null, resKey: '', view: 'both', grid: null, sec: 5, fitting: null };
@@ -3327,7 +3331,7 @@
         const g = okL ? 0 : 1, b = 1 - g; mono = g ? 'R' : 'L';
         for (const k of ['db', 'arrivalMs', 'polarity', 'thdPct', 'snrDb']) spot[k][b] = Array.isArray(spot[k][g]) ? spot[k][g].slice() : spot[k][g];
       }
-      const keep = { db: spot.db.map(d => d.map(r2)), arrivalMs: spot.arrivalMs.map(v => Math.round(v * 1000) / 1000), polarity: spot.polarity, thdPct: spot.thdPct.map(r2), snrDb: spot.snrDb.map(v => Math.round(v * 10) / 10), mono, at: Date.now() };
+      const keep = { db: spot.db.map(d => d.map(r2)), arrivalMs: spot.arrivalMs.map(v => Math.round(v * 1000) / 1000), polarity: spot.polarity, thdPct: spot.thdPct.map(r2), snrDb: spot.snrDb.map(v => Math.round(v * 10) / 10), mono, flip: r.flip.map(Boolean), at: Date.now() };
       if (kind === 'check') {
         r.checks.push(keep);
         await rqRefit({ apply: false });
@@ -3349,7 +3353,7 @@
     }
   }
   function rqStartOver() { const r = rq(); r.spots = []; r.checks = []; saveSettings(); rqs.res = null; rqRender(); rqMsg(r.fit ? 'Spots cleared. The correction stays on until you measure again (or clear it in Settings → EQ).' : 'Spots cleared.'); }
-  function rqClear() { const r = rq(); Object.assign(r, { on: false, fit: null, spots: [], checks: [], at: 0 }); rqs.res = null; roomChanged(); applySettings(); saveSettings(); rqRender(); }
+  function rqClear() { const r = rq(); Object.assign(r, { on: false, fit: null, spots: [], checks: [], at: 0, flip: [false, false] }); rqs.res = null; roomChanged(); applySettings(); saveSettings(); rqRender(); }
   function rqOpenMeasure() { if ($('dlgSettings').open) $('dlgSettings').close(); openTest(); setTimeout(() => $('rcBox').scrollIntoView({ block: 'start' }), 50); }
   function rqStateText() {
     const r = rq();
@@ -3372,6 +3376,22 @@
     });
   }
   const hz = f => f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`;
+  // Polarity: is one speaker backwards as the speakers play now (with any flip set here)? From each spot's measured
+  // polarity, undoing the flip that was on when it was measured and applying today's. Mono-PA spots don't count.
+  function rqPolarity(r) {
+    const sp = r.spots.filter(s => !s.mono && Array.isArray(s.polarity));
+    if (!sp.length) return { mismatch: false, wrong: -1 };
+    const eff = sp.map(s => [0, 1].map(c => (s.polarity[c] < 0 ? -1 : 1) * ((s.flip && s.flip[c]) ? -1 : 1) * (r.flip[c] ? -1 : 1)));
+    const bad = eff.filter(e => e[0] !== e[1]);
+    if (bad.length * 2 <= eff.length) return { mismatch: false, wrong: -1 };
+    // the backwards one is the speaker that's upside down against the signal (the other plays it the right way up)
+    const neg = [0, 1].map(c => bad.filter(e => e[c] < 0).length);
+    return { mismatch: true, wrong: neg[1] >= neg[0] ? 1 : 0 };
+  }
+  function rqFlip(c) {
+    const r = rq(); r.flip[c] = !r.flip[c]; applySettings(); saveSettings(); rqRender();
+    toast(r.flip[c] ? `The ${c ? 'right' : 'left'} speaker's polarity is flipped (as if its + and − were swapped back).` : `The ${c ? 'right' : 'left'} speaker's polarity is back to normal.`, 4500);
+  }
   // What the measurement noticed, in plain words
   function rqNotes(res, r) {
     const out = [], fit = r.fit;
@@ -3381,7 +3401,9 @@
     const mono = r.spots.find(s => s.mono);
     if (mono) out.push({ t: `Only the ${mono.mono === 'L' ? 'left' : 'right'} speaker was heard (a mono PA?), so both sides get its correction.`, cls: 'info' });
     if (!res) return out;
-    if (res.polarityMismatch && !mono) out.push({ t: 'One speaker seems wired backwards (+ and − swapped). Check its cable.', cls: 'bad' });
+    const pol = rqPolarity(r), flipped = [0, 1].filter(c => r.flip[c]);
+    if (pol.mismatch && !mono) out.push({ t: `The ${side(pol.wrong)} speaker seems wired backwards (+ and − swapped), so the two speakers cancel each other in the bass. Swap its wires, or if you can't rewire this room, flip it here.`, cls: 'bad', btn: { label: `Flip the ${side(pol.wrong)} speaker`, fn: () => rqFlip(pol.wrong) } });
+    else if (flipped.length) out.push({ t: `${flipped.length === 2 ? 'Both speakers are' : `The ${side(flipped[0])} speaker is`} flipped here (Polarity), to make up for wiring that's backwards.`, cls: 'info' });
     const tr = fit.trimDb;
     if (Math.abs(res.balanceDb) >= 0.3 && !mono) out.push({ t: `The ${res.balanceDb > 0 ? 'left' : 'right'} speaker was ${Math.abs(res.balanceDb).toFixed(1)} dB louder (evened out${Math.abs(res.balanceDb) > 6 ? ' by up to 3 dB; check the amplifier levels' : ''}).` });
     const d = res.arrivalDiffMs;
@@ -3471,6 +3493,7 @@
         <label class="rq-sl">Extra bass <input type="range" min="0" max="8" step="0.5" data-rq="bassShelf"><b data-rq="bassShelfV"></b></label>
         <label class="rq-sl">Strength <input type="range" min="0" max="100" step="5" data-rq="amount"><b data-rq="amountV"></b></label>
         <label class="rq-cb" title="Delays the nearer speaker so both arrive at the same time where you measured"><input type="checkbox" data-rq="align"> Align speakers</label>
+        <label title="For a speaker wired backwards (+ and − swapped) when you can't rewire the room: flips it here, like swapping its wires back. Only the speakers; the stream and recordings aren't affected.">Polarity<select data-rq="flip"><option value="none">Normal</option><option value="L">Flip left</option><option value="R">Flip right</option><option value="both">Flip both</option></select></label>
       </div>
       <ul class="rq-notes" data-rq="notes"></ul>
       <div class="afx-foot"><span class="muted" data-rq="when"></span><span class="grow"></span><button class="btn small" type="button" data-rq="measure">Measure the room…</button><button class="btn small danger" type="button" data-rq="clear">Clear correction</button></div>
@@ -3489,6 +3512,7 @@
       q(k).onchange = safe(() => saveSettings());
     }
     q('align').onchange = safe(() => { const r = rq(); r.align = q('align').checked; applySettings(); saveSettings(); rqRefitSoon(); });
+    q('flip').onchange = safe(() => { const r = rq(), v = q('flip').value; r.flip = [v === 'L' || v === 'both', v === 'R' || v === 'both']; applySettings(); saveSettings(); rqRender(); });
     q('measure').onclick = safe(() => rqOpenMeasure());
     q('clear').onclick = safe(async () => { if (!(await ask('Clear the Room EQ correction and its measurement? The speakers then play untouched until you measure again.', 'Clear'))) return; rqClear(); toast('Room EQ correction cleared.'); });
     host.querySelectorAll('.rq-view button').forEach(b => { b.onclick = safe(() => { rqs.view = b.dataset.view; rqRender(); }); });
@@ -3512,7 +3536,8 @@
         host.querySelectorAll('.rq-view button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === rqs.view)));
         q('empty').hidden = !!(res || r.fit);
         q('clear').hidden = !r.fit; q('measure').hidden = host.id === 'rqTest';
-        q('notes').replaceChildren(...rqNotes(res, r).map(n => h('li', { class: n.cls || '' }, n.t)));
+        q('notes').replaceChildren(...rqNotes(res, r).map(n => h('li', { class: n.cls || '' }, n.t, n.btn ? h('button', { class: 'btn small rq-fix', type: 'button', onclick: safe(n.btn.fn) }, n.btn.label) : null)));
+        q('flip').value = r.flip[0] && r.flip[1] ? 'both' : r.flip[0] ? 'L' : r.flip[1] ? 'R' : 'none';
         q('when').textContent = r.fit && r.at ? `Measured ${new Date(r.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${r.mic ? ` with ${r.mic}` : ''}` : '';
       }
       let acc = '';
@@ -4733,7 +4758,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

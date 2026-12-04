@@ -163,7 +163,7 @@ Room EQ measures each speaker in the hall with a microphone and corrects it with
 
 ![Room EQ after measuring and checking](docs/help/img/room-calibration-done.png)
 
-How to read the screen: **orange** is where the room is too loud, **purple** too quiet, the **dashed** line is the target, **blue** is the correction, **green** is the predicted result and **gold** is what the check measured. **Hatched** areas are dips EQ can't fix (moving the speakers or the seats does). The top right says how close it is, for example *Before ±7.1 dB · Predicted ±0.8 dB*. Switch between **Both**, **Left** and **Right**. Underneath, plain notes say what it found: how many filters each speaker got, if one speaker was louder or farther away (it delays the nearer one so both arrive together, with **Align speakers** on), or if a speaker seems wired backwards.
+How to read the screen: **orange** is where the room is too loud, **purple** too quiet, the **dashed** line is the target, **blue** is the correction, **green** is the predicted result and **gold** is what the check measured. **Hatched** areas are dips EQ can't fix (moving the speakers or the seats does). The top right says how close it is, for example *Before ±7.1 dB · Predicted ±0.8 dB*. Switch between **Both**, **Left** and **Right**. Underneath, plain notes say what it found: how many filters each speaker got, if one speaker was louder or farther away (it delays the nearer one so both arrive together, with **Align speakers** on), or if a speaker seems wired backwards. If you can't rewire it, click the **Flip** button under that note (or use **Polarity**): the app flips that speaker for you.
 
 The correction only goes to the speakers: the live stream and recordings don't get it.
 
@@ -369,7 +369,7 @@ Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the r
 ![EQ: the Room EQ and the 32-band EQ](docs/help/img/settings-eq-calibrated.png)
 
 - **EQ** (5 bands): for taste, on top of everything else. **Cut rumble below 60 Hz** removes stage thumps and wind noise.
-- **Room EQ:** the room correction from Part 3, with the same screen: **On**, the **Speakers** preset, **Target**, **Extra bass**, **Strength** and **Align speakers**. **Measure the room…** opens the measurement; **Clear correction** takes it off.
+- **Room EQ:** the room correction from Part 3, with the same screen: **On**, the **Speakers** preset, **Target**, **Extra bass**, **Strength**, **Align speakers** and **Polarity** (flips a speaker that's wired backwards). **Measure the room…** opens the measurement; **Clear correction** takes it off.
 - **Saved rooms:** type a name and click **Save room** to keep this venue's settings: the Room EQ, the 32-band EQ, master, balance and trims. Pick it from the pulldown next time.
 - **Fine-tune by hand: 32-band EQ** (folded away; most shows don't need it): click it to open, then drag a band up or down, on top of the Room EQ. **Reset to flat (0 dB)** clears it. It opens by itself when you've set it.
 
@@ -440,7 +440,7 @@ Where to stream, quality, encoding, the speed test, **Start streaming**, and the
 | The backup laptop can't connect | Both must be on the same network. Check the address and code. On Windows, allow Recital Show Player on the network. |
 | Room EQ says "Too quiet" | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |
 | Room EQ says "Too loud: the mic clipped" | Turn the microphone's input gain or the amplifier down a little and measure again. |
-| Room EQ says a speaker seems wired backwards | Check that speaker's cable: + and − are swapped somewhere. |
+| Room EQ says a speaker seems wired backwards | Its + and − are swapped somewhere. Swap them back if you can. If you can't rewire the room, click **Flip the right (or left) speaker** under the note, or set **Polarity** in the Room EQ panel. It flips that speaker in the app instead, for the speakers only (not the stream), and is saved with the room. |
 | The app closed during the show | Open it again: it stands by on the song that was playing. If the page crashes it reloads and carries on by itself. |
 | Something else | **File → Show log folder** has a record of everything. Send the latest log to whoever supports you. |
 
