@@ -187,7 +187,10 @@ const Engine = (() => {
   spkLim.threshold.value = -0.3; spkLim.knee.value = 0; spkLim.ratio.value = 20; spkLim.attack.value = 0.001; spkLim.release.value = 0.1;
   // Chromium's compressor adds make-up gain ((1/gain at 0 dBFS)^0.6); this takes it back off, so below the threshold nothing changes
   const spkMakeup = gain(db2g(-0.6 * (0.3 - 0.3 / 20)));
-  roomSum.connect(spkLim); spkLim.connect(spkMakeup);
+  // Polarity per speaker (Room EQ: "Flip polarity"), for a speaker wired backwards that can't be rewired. Always in, like the wiring.
+  const flipSplit = ctx.createChannelSplitter(2), flipJoin = ctx.createChannelMerger(2), flipG = [gain(1), gain(1)];
+  roomSum.connect(flipSplit); flipG.forEach((g, c) => { flipSplit.connect(g, c); g.connect(flipJoin, 0, c); });
+  flipJoin.connect(spkLim); spkLim.connect(spkMakeup);
   const spkOut = gain(); spkMakeup.connect(spkOut); spkOut.connect(ctx.destination);
   let roomCur = null, roomKey = '', roomBypassed = false;
   // One complete correction: { pk: [[{f,g,q}…], […]], trimDb: [l, r], delayMs: [l, r] }, scaled by amount (0..1)
@@ -223,6 +226,14 @@ const Engine = (() => {
       setTimeout(() => { try { roomIn.disconnect(old.nodes[0]); } catch (_) {} old.nodes.forEach(n => { try { n.disconnect(); } catch (_) {} }); }, 200);
     }
   }
+  // f: [left, right] true = flipped. The gain glides through zero in 20 ms, so there's no click.
+  let flipNow = [false, false];
+  function speakerFlip(f) {
+    const nf = [!!(f && f[0]), !!(f && f[1])]; if (nf[0] === flipNow[0] && nf[1] === flipNow[1]) return;
+    flipNow = nf; const t = now();
+    flipG.forEach((g, c) => { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(nf[c] ? -1 : 1, t + 0.02); });
+  }
+  const flipInfo = () => flipG.map(g => g.gain.value < 0);
   let roomLast = null;
   function roomApply(r) { roomLast = r; roomSet(r); }
   // Takes the correction out (for measuring the room as it is) and puts it back.
@@ -451,6 +462,7 @@ const Engine = (() => {
       let last = null; const link = n => { if (last) last.connect(n); else split.connect(n, c); last = n; extra.push(n); };
       list.forEach(link);
       if (c === 1 && R.delayMs) { const d = ctx.createDelay(0.1); d.delayTime.value = smp(R.delayMs); link(d); }
+      if (c === 1 && R.invert) link(gain(-1)); // a speaker wired backwards
       link(gain(db2g(c === 1 ? R.gainDb || 0 : 0)));
       last.connect(sum);
     });
@@ -570,6 +582,7 @@ const Engine = (() => {
     updateDuck();
     const rm = s.room;
     roomApply(rm && rm.fit ? { on: !!rm.on, fit: rm.fit, amount: (rm.amount == null ? 100 : +rm.amount) / 100, align: rm.align !== false } : null);
+    speakerFlip(rm && rm.flip);
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
   const FX_DEFAULT = { on: false, glue: 0.5, tone: 0, width: 1, weight: 0, air: 0, xover: [120, 1000, 6000], weightSrc: 120, airSrc: 5000, bassCentre: true,
@@ -681,5 +694,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
 })();
