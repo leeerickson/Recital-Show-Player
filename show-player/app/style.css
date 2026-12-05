@@ -919,3 +919,9 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .lp-map{display:grid; gap:4px; margin-top:6px; font-size:12.5px}
 .lp-row{display:grid; grid-template-columns:90px 1fr; gap:10px; padding:5px 8px; border-radius:7px; background:var(--surface-2)}
 .lp-row b{font-weight:600}
+
+/* Launchpad button in the top bar: lights up with the beat in beat mode */
+.lp-pill{transition:box-shadow .12s ease-out, filter .12s ease-out}
+#bLp.lp-pill[aria-pressed="true"]{background:linear-gradient(90deg, color-mix(in srgb, #e848c8 30%, transparent), color-mix(in srgb, #9b5cff 30%, transparent)); border-color:#b266ff}
+#bLp.lp-pill.beat{box-shadow:0 0 0 2px #e848c8, 0 0 16px #e848c8; filter:brightness(1.35)}
+@media (prefers-reduced-motion: reduce){ #bLp.lp-pill.beat{box-shadow:0 0 0 2px #e848c8; filter:none} }

@@ -80,7 +80,7 @@
 
   /* ---------- state ---------- */
   const DEFAULTS = {
-    outputId: '', lpOn: true, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
+    outputId: '', lpOn: true, lpBeat: false, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
     eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), verb: { ...E.VERB_DEFAULT }, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     videoDisplay: null, trimNew: true,
@@ -4131,9 +4131,28 @@
     fillerToggle: () => fillerState.playing && !fillerState.fading ? fillerFadeOut(3) : fillerPlay(), fillerNext: () => fillerState.playing ? fillerNext() : fillerPlay(),
     master: d => { S.settings.masterDb = clamp((+S.settings.masterDb || 0) + d, -30, 12); applySettings(); saveSettings(); syncMaster(); toast(`Master ${dbTxt(S.settings.masterDb)}`, 1200); },
     go: () => go(), fadeToNext: () => fadeToNext(), pause: () => pause(), restart: () => restart(), fadeOut: () => fadeOut(), stop: () => stopNow(true),
-    toast: (m, ms) => toast(m, ms), log: (...a) => log(...a), changed: () => renderLp()
+    toast: (m, ms) => toast(m, ms), log: (...a) => log(...a), changed: () => renderLp(),
+    beatOn: () => !!S.settings.lpBeat, beatToggle: () => lpBeatToggle(), beatFlux: () => E.beatFlux(), onBeat: hit => { const b = $('bLp'); if (b) b.classList.toggle('beat', hit); }
   });
-  function renderLp() { if ($('lpStatus')) $('lpStatus').textContent = S.settings.lpOn === false ? 'Off. The Launchpad is left alone.' : lp.status; if ($('sLpOn')) $('sLpOn').checked = S.settings.lpOn !== false; }
+  function renderLp() {
+    if ($('lpStatus')) $('lpStatus').textContent = S.settings.lpOn === false ? 'Off. The Launchpad is left alone.' : lp.status;
+    if ($('sLpOn')) $('sLpOn').checked = S.settings.lpOn !== false;
+    // top bar: shows once a Launchpad has been plugged in; click for the beat light show
+    const b = $('bLp'); if (!b) return;
+    const on = S.settings.lpOn !== false, here = lp.devices.length > 0, beat = !!S.settings.lpBeat;
+    b.hidden = !on || !(here || lp.seen);
+    b.setAttribute('aria-pressed', String(beat && here));
+    $('lpDot').className = 'dot ' + (here ? 'ok' : 'bad');
+    $('lpText').textContent = !here ? 'Launchpad unplugged' : beat ? 'Launchpad: beat' : 'Launchpad';
+    b.title = !here ? 'The Launchpad was unplugged. Plug it back in and it carries on.' : beat ? `${lp.devices.join(' and ')} connected. The pads flash and pulse to the beat while music plays. Click to go back to plain lights.` : `${lp.devices.join(' and ')} connected. Click to make the pads flash and pulse to the beat of the music.`;
+    if (!beat || !here) b.classList.remove('beat');
+  }
+  function lpBeatToggle() {
+    S.settings.lpBeat = !S.settings.lpBeat; saveSettings(); lp.draw(); renderLp();
+    const playing = S.live.state === 'playing';
+    toast(S.settings.lpBeat ? (playing ? 'Launchpad: the pads follow the beat.' : 'Launchpad: the pads will follow the beat when the music plays.') : 'Launchpad: plain lights again.', 2500);
+  }
+  on('bLp', 'click', () => { if (lp.devices.length) lpBeatToggle(); else toast('The Launchpad is unplugged. Plug it back in with its USB cable.', 3000); });
   on('sLpOn', 'change', () => { S.settings.lpOn = $('sLpOn').checked; saveSettings(); if (S.settings.lpOn) lp.start(); lp.draw(); renderLp(); });
 
   /* ---------- use recommended sound settings ---------- */

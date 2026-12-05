@@ -230,7 +230,9 @@ Plug a Novation **Launchpad Mini** (MK3, or an older Mini) or a **Launchpad X** 
 | **Row 7** | Lobby music play/fade out, lobby music next song, and (on the right) master volume −1 dB and +1 dB. |
 | **Bottom row** | **GO** (the two left pads), Fade to next, Pause, Restart, Fade out, and **Stop** on the far right. |
 | **▲ ▼ (top buttons)** | Scroll the songs for shows with more than 40. The pads follow the show again when the next song starts. |
+| **Top button, far right** | Beat mode on or off (the same as the **Launchpad** button in the top bar). |
 
+- **The Launchpad button.** Once a Launchpad is plugged in, a **Launchpad** button shows in the top bar with a green dot (red and "Launchpad unplugged" if it's pulled out). Click it for **beat mode**: while music plays, the song pads, the side lights and the logo flash and pulse to the beat in changing colours, and the button glows in time. The app listens to the music to find the beat, so it works with any song. The playing song's pad stays green and the next song's pad keeps flashing amber, and every pad still works as normal. When the music stops the pads go back to plain lights. Click the button again to turn beat mode off.
 - **Stop** must be **held for half a second**, so a brush of the hand can't stop a dance. GO can't skip a song if it's pressed twice.
 - Turn it off in **Settings → Playback → Launchpad**. Unplugging it mid-show is fine: the app says so and carries on.
 

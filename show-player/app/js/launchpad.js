@@ -9,14 +9,18 @@
 //   row 7          pre-show music play / fade out, next pre-show song; master volume -1 / +1 dB
 //   row 8          GO GO, Fade to next, Pause, Restart, Fade out, -, Stop (hold half a second)
 //   top ▲ ▼        scroll the numbers a row at a time (it follows the show again when the song changes)
+//   top, far right beat mode on/off (also the Launchpad button in the top bar): while music plays, the song pads
+//                  and the side lights flash and pulse to the beat. The playing and next songs keep their colours.
 'use strict';
 (function () {
   // logical colours -> [MK3/X palette index, old Mini velocity (12 + red + 16 * green)]
   const COL = {
     off: [0, 12], white: [3, 63], dim: [1, 29], red: [5, 15], dimred: [7, 13], orange: [9, 31], amber: [13, 63], yellow: [13, 62],
-    green: [21, 60], dimgreen: [23, 28], cyan: [37, 28], blue: [45, 29], purple: [53, 13], pink: [57, 47], dimcyan: [39, 28], dimpurple: [55, 13]
+    green: [21, 60], dimgreen: [23, 28], cyan: [37, 28], blue: [45, 29], purple: [53, 13], pink: [57, 47], dimcyan: [39, 28], dimpurple: [55, 13],
+    dimpink: [59, 14], dimorange: [11, 30], dimblue: [47, 29]
   };
   const TAPE = ['amber', 'pink', 'cyan', 'green', 'orange', 'purple']; // the hot sounds' tape colours 1-6
+  const BEAT = [['pink', 'dimpink'], ['cyan', 'dimcyan'], ['purple', 'dimpurple'], ['orange', 'dimorange'], ['green', 'dimgreen'], ['blue', 'dimblue']]; // light show colours, bright on the beat then a glow
   // the models: how to recognise them, their Programmer mode SysEx and how pads are numbered
   const MODELS = [
     { id: 'mk3', name: 'Launchpad Mini MK3', match: /LPMiniMK3|Launchpad Mini MK3/i, dev: 0x0D },
@@ -51,7 +55,8 @@
   }
 
   window.Launchpad = function (api) {
-    const st = { access: null, devs: [], scroll: 0, scrollKey: '', last: new Map(), holdStop: 0, lastPress: new Map(), timer: 0, status: 'Looking for a Launchpad…', test: null };
+    const st = { access: null, devs: [], scroll: 0, scrollKey: '', last: new Map(), holdStop: 0, lastPress: new Map(), timer: 0, status: 'Looking for a Launchpad…', test: null, seen: false,
+      beat: { active: false, hist: [], last: 0, lastReal: 0, ivs: [], period: 0, n: 0, phase: '' } };
     const enabledOn = () => api.enabled();
 
     // ---- what each pad does and how it looks ----
@@ -92,8 +97,19 @@
       set('grid', 7, 7, st.holdStop ? 'red' : playing ? 'red' : 'dimred', st.holdStop ? 'flash' : 'static');
       const canUp = w0 > 0, canDown = w0 + 40 < list.length;
       set('top', 0, 0, canUp ? 'white' : 'off'); set('top', 0, 1, canDown ? 'white' : 'off');
-      for (let c = 2; c < 8; c++) set('top', 0, c, 'off');
+      for (let c = 2; c < 7; c++) set('top', 0, c, 'off');
+      set('top', 0, 7, api.beatOn() ? 'purple' : 'dimpurple', api.beatOn() && !st.beat.active ? 'pulse' : 'static');
       for (let r = 0; r < 8; r++) set('side', r, 0, 'off');
+      const b = st.beat;
+      if (b.active && b.phase) { // the light show: song pads (not the playing or next song) and the side lights
+        const pair = BEAT[b.n % BEAT.length], col = b.phase === 'hit' ? pair[0] : pair[1];
+        for (let r = 1; r <= 5; r++) for (let c = 0; c < 8; c++) {
+          const k = `grid:${r}:${c}`, s = out.get(k); if (s && (s.col === 'green' || s.col === 'amber')) continue;
+          const gap = b.n % 2 && (r + c) % 2 && b.phase === 'hit'; // every other beat a checkerboard
+          set('grid', r, c, gap ? pair[1] : col);
+        }
+        for (let r = 0; r < 8; r++) set('side', r, 0, b.phase === 'hit' && b.n % 4 === 0 ? 'white' : col);
+      }
       return { out, list, w0 };
     }
     function press(p) {
@@ -101,7 +117,7 @@
       if (now - (st.lastPress.get(k) || 0) < 120) return; // one press (both of the Launchpad's ports, or a bounce)
       st.lastPress.set(k, now);
       const { list, w0 } = layout();
-      if (p.kind === 'top') { if (p.c === 0 && w0 > 0) st.scroll--; else if (p.c === 1 && w0 + 40 < list.length) st.scroll++; return draw(); }
+      if (p.kind === 'top') { if (p.c === 0 && w0 > 0) st.scroll--; else if (p.c === 1 && w0 + 40 < list.length) st.scroll++; else if (p.c === 7) api.beatToggle(); return draw(); }
       if (p.kind !== 'grid') return;
       if (p.r === 0) { const hc = api.hots()[p.c]; if (hc) api.fireHot(p.c); }
       else if (p.r >= 1 && p.r <= 5) { const t = list[w0 + (p.r - 1) * 8 + p.c]; if (t && t.id !== api.live().currentId) api.cueNext(t.id); }
@@ -118,6 +134,32 @@
       setTimeout(draw, 30);
     }
     function release(p) { if (p.kind === 'grid' && p.r === 7 && p.c === 7 && st.holdStop) { st.holdStop = 0; api.toast('Hold Stop for half a second to stop.'); draw(); } }
+
+    // ---- beat mode: flash on each beat the music makes ----
+    // An onset is a jump in the music's energy well above its recent average. Once a tempo is heard the lights keep
+    // time through a quiet bar or two (a little late, so a real beat always wins and keeps them in step).
+    function beatTick() {
+      const b = st.beat, L = api.live();
+      if (!(api.beatOn() && L.state === 'playing' && st.devs.length && enabledOn())) {
+        if (b.active) { b.active = false; b.phase = ''; b.hist = []; b.ivs = []; b.period = 0; api.onBeat(false); draw(); }
+        return;
+      }
+      if (!b.active) { b.active = true; b.last = 0; }
+      const f = +api.beatFlux() || 0, now = performance.now();
+      b.hist.push(f); if (b.hist.length > 50) b.hist.shift(); // the last second
+      const mean = b.hist.reduce((a, x) => a + x, 0) / b.hist.length;
+      const sd = Math.sqrt(b.hist.reduce((a, x) => a + (x - mean) * (x - mean), 0) / b.hist.length);
+      const gap = now - b.last;
+      let hit = b.hist.length > 10 && f > mean + 1.5 * sd && f > 1e-4 && gap > 260;
+      if (hit) {
+        if (gap > 280 && gap < 1100) { b.ivs.push(gap); if (b.ivs.length > 12) b.ivs.shift(); }
+        if (b.ivs.length >= 4) { const v = b.ivs.slice().sort((x, y) => x - y); b.period = v[v.length >> 1]; }
+        b.lastReal = now;
+      } else if (b.period && gap >= b.period * 1.08 && now - b.lastReal < 4000) hit = true; // keep time
+      if (hit) { b.last = now; b.n++; b.phase = 'hit'; api.onBeat(true); draw(); }
+      else if (b.phase === 'hit' && gap > 100) { b.phase = 'glow'; api.onBeat(false); draw(); }
+    }
+    function beatInfo() { const b = st.beat; return { active: b.active, beats: b.n, bpm: b.period ? Math.round(60000 / b.period) : 0 }; }
 
     // ---- sending the lights ----
     function send(dev, bytes) { try { dev.out.forEach(o => o.send(bytes)); } catch (_) {} }
@@ -138,13 +180,14 @@
           dev.lit.set(k, sig); light(dev, addr(dev.model, s.kind, s.r, s.c), s.col, s.mode);
         }
         if (!on && !dev.cleared) { clear(dev); dev.cleared = true; } else if (on) dev.cleared = false;
-        if (dev.model.id !== 'old' && dev.logo !== on) { dev.logo = on; send(dev, [0xB0, 99, on ? 9 : 0]); } // the logo glows orange while the app has it
+        const logo = !on ? 0 : st.beat.active && st.beat.phase ? COL[BEAT[st.beat.n % BEAT.length][st.beat.phase === 'hit' ? 0 : 1]][0] : 9;
+        if (dev.model.id !== 'old' && dev.logo !== logo) { dev.logo = logo; send(dev, [0xB0, 99, logo]); } // the logo glows orange while the app has it (and follows the beat)
       }
     }
     function clear(dev) {
       if (dev.model.id === 'old') send(dev, [0xB0, 0, 0]);
       else { for (let r = 0; r < 8; r++) { for (let c = 0; c < 8; c++) send(dev, [0x90, (8 - r) * 10 + c + 1, 0]); send(dev, [0xB0, (8 - r) * 10 + 9, 0]); } for (let c = 0; c < 8; c++) send(dev, [0xB0, 91 + c, 0]); send(dev, [0xB0, 99, 0]); }
-      dev.lit.clear(); dev.logo = false;
+      dev.lit.clear(); dev.logo = 0;
     }
     function programmer(dev, on) { if (dev.model.dev != null) send(dev, [0xF0, 0x00, 0x20, 0x29, 0x02, dev.model.dev, 0x0E, on ? 1 : 0, 0xF7]); }
 
@@ -169,6 +212,7 @@
       st.devs = now.map(d => ({ ...d, lit: new Map(), logo: null }));
       for (const dev of st.devs) { dev.in.forEach(p => { p.onmidimessage = e => onMessage(dev, e); }); programmer(dev, true); if (dev.model.id === 'old') send(dev, [0xB0, 0, 0]); }
       const names = st.devs.map(d => d.name).join(',');
+      if (st.devs.length) st.seen = true;
       st.status = st.devs.length ? `${st.devs.map(d => d.name).join(' and ')} connected: the pads run the show.` : 'No Launchpad connected. Plug one in with its USB cable.';
       if (names !== before) { api.log('launchpad', names || 'none'); if (names) api.toast(`${names} connected: the pads run the show.`, 4000); else if (before) api.toast('The Launchpad was unplugged. The show carries on; use the keyboard or mouse.', 5000); api.changed(); }
       setTimeout(draw, 150);
@@ -180,6 +224,7 @@
       st.access.onstatechange = () => { clearTimeout(st.rescan); st.rescan = setTimeout(scan, 300); };
       scan();
       st.timer = setInterval(draw, 120);
+      if (!st.beatTimer) st.beatTimer = setInterval(beatTick, 20);
     }
     function stop() { for (const dev of st.devs) { clear(dev); programmer(dev, false); } }
     window.addEventListener('beforeunload', stop);
@@ -188,13 +233,13 @@
     function attachTest(name) {
       const m = modelOf(name), sent = [], listeners = [];
       const dev = { model: m, name: m.name, in: [], out: [{ send: b => sent.push(Array.from(b)) }], lit: new Map(), logo: null };
-      st.devs = [dev]; programmer(dev, true); st.status = `${m.name} connected: the pads run the show.`; draw();
+      st.devs = [dev]; st.seen = true; if (!st.beatTimer) st.beatTimer = setInterval(beatTick, 20); programmer(dev, true); st.status = `${m.name} connected: the pads run the show.`; draw(); api.changed();
       return {
         sent, press: (kind, r, c) => { const a = addr(m, kind, r, c); onMessage(dev, { data: [a.cc ? 0xB0 : 0x90, a.n, 127] }); },
         release: (kind, r, c) => { const a = addr(m, kind, r, c); onMessage(dev, { data: [a.cc ? 0xB0 : 0x90, a.n, 0] }); },
-        lit: (kind, r, c) => dev.lit.get(`${kind}:${r}:${c}`) || '', addr: (kind, r, c) => addr(m, kind, r, c), detach: () => { st.devs = []; }, listeners
+        lit: (kind, r, c) => dev.lit.get(`${kind}:${r}:${c}`) || '', addr: (kind, r, c) => addr(m, kind, r, c), detach: () => { st.devs = []; api.changed(); }, listeners
       };
     }
-    return { start, stop, draw, scan, attachTest, get status() { return st.status; }, get devices() { return st.devs.map(d => d.name); }, modelOf };
+    return { start, stop, draw, scan, attachTest, beatInfo, get seen() { return st.seen; }, get status() { return st.status; }, get devices() { return st.devs.map(d => d.name); }, modelOf };
   };
 })();
