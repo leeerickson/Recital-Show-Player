@@ -183,8 +183,7 @@
     <div class="desk" id="desk" aria-label="Desk">
       <div class="panel meters">
         <span class="label">Output</span>
-        <div class="meter"><span>L</span><div class="bar"><i id="mL"></i><s id="hL"></s></div></div>
-        <div class="meter"><span>R</span><div class="bar"><i id="mR"></i><s id="hR"></s></div></div>
+        <canvas class="vu" id="meterCv" role="img" aria-label="Output level, left and right" title="Output level. Bright: the average level; dim: the peaks; the mark holds the highest peak. The light on the right turns red if the sound clips."></canvas>
         <div class="muted mono" id="meterTxt">–</div>
         <div class="spec" id="specBox" title="Live frequency response: what is going to the speakers, 20 Hz to 20 kHz. Click to hide or show.">
           <canvas id="spec" width="600" height="120" aria-label="Live frequency response of the output"></canvas>

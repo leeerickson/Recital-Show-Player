@@ -1055,37 +1055,142 @@
   }));
   on(wave, 'dblclick', e => { if (cueAt(e)) return; const w = waveTime(e); if (w) addCue(w.t, w.at); });
 
-  // Live frequency response: 32 bars (the room EQ's bands) of what is going to the speakers, with peak marks.
-  const spec = { peak: new Array(32).fill(-120), peakT: new Array(32).fill(0), last: null, drawn: 0 };
+  // ---- the Output panel's pictures: level meters and the live frequency display (canvas, in the theme's colours) ----
+  // Canvas pixels follow the element's size on screen (and the screen's sharpness), so they stay crisp at any width.
+  function fitCanvas(c) {
+    const r = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
+    if (!w || !h) return 0;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return r;
+  }
+  const vizCol = n => themeCss.getPropertyValue(n).trim() || '';
+  // Three colours for the frequency display. A theme can set --viz-1/2/3; otherwise they're made from its accent,
+  // turned round the colour wheel (purple -> pink -> orange in the standard look).
+  const hueCache = new Map();
+  function hueTurn(css, deg, light = 0) {
+    const k = css + '|' + deg + '|' + light; if (hueCache.has(k)) return hueCache.get(k);
+    const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#888'; x.fillStyle = css;
+    const m = /^#([0-9a-f]{6})$/i.exec(x.fillStyle) || [0, '8a7bff'], v = parseInt(m[1], 16);
+    let r = (v >> 16) / 255, g = ((v >> 8) & 255) / 255, b = (v & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    let h = 0, sat = 0;
+    if (d) { sat = d / (1 - Math.abs(2 * l - 1)); h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; }
+    const out = `hsl(${Math.round((h + deg + 360) % 360)} ${Math.round(Math.max(sat, 0.55) * 100)}% ${Math.round(clamp(l + light, 0.35, 0.8) * 100)}%)`;
+    hueCache.set(k, out); return out;
+  }
+  function vizColours() {
+    const acc = vizCol('--accent') || '#8a7bff';
+    return [vizCol('--viz-1') || acc, vizCol('--viz-2') || hueTurn(acc, 60, 0.04), vizCol('--viz-3') || hueTurn(acc, 125, 0.08)];
+  }
+
+  // Live frequency response: 32 bars (the room EQ's bands) of what is going to the speakers. The bars rise fast and
+  // fall gently, peak caps hang for a moment and then drop, and a glowing line joins the tops.
+  const spec = { peak: new Array(32).fill(-120), peakT: new Array(32).fill(0), fall: new Array(32).fill(0), sm: new Array(32).fill(-120), last: null, drawn: 0 };
   function drawSpectrum() {
     const c = $('spec'); if (!c || !S.settings.specOn) return;
-    const W = c.width, H = c.height, g = c.getContext('2d');
     const b = E.spectrum(E.GEQ_FREQS); spec.last = b;
-    const lo = -84, hi = -6, y = db => H - clamp((db - lo) / (hi - lo), 0, 1) * (H - 4);
-    const col = n => themeCss.getPropertyValue(n).trim() || '#888';
-    g.clearRect(0, 0, W, H);
-    g.strokeStyle = col('--line'); g.lineWidth = 1; g.globalAlpha = 0.6;
-    for (const d of [-72, -48, -24]) { g.beginPath(); g.moveTo(0, y(d)); g.lineTo(W, y(d)); g.stroke(); }
-    g.globalAlpha = 1;
-    const n = b.length, bw = W / n, now = performance.now(), acc = col('--accent'), pk = col('--text'), hot = col('--warn');
+    const r = fitCanvas(c); if (!r) return;
+    const W = c.width, H = c.height, g = c.getContext('2d'), n = b.length, now = performance.now();
+    const lo = -80, hi = -14, top = 4 * r, y = db => H - clamp((db - lo) / (hi - lo), 0, 1) * (H - top);
+    const [c1, c2, c3] = vizColours(), line = vizCol('--line') || '#444', ink = vizCol('--text') || vizCol('--ink') || '#fff', mute = vizCol('--muted') || '#888';
     for (let i = 0; i < n; i++) {
-      const v = b[i], top = y(v);
-      if (v > spec.peak[i] || now - spec.peakT[i] > 1500) { spec.peak[i] = Math.max(v, spec.peak[i] - (now - spec.peakT[i] > 1500 ? 1.5 : 0)); if (v >= spec.peak[i]) spec.peakT[i] = now; }
-      g.fillStyle = v > -12 ? hot : acc; g.globalAlpha = 0.85;
-      g.fillRect(i * bw + 1, top, Math.max(1, bw - 2), H - top);
-      g.globalAlpha = 1; g.fillStyle = pk;
-      if (spec.peak[i] > lo) g.fillRect(i * bw + 1, y(spec.peak[i]) - 1, Math.max(1, bw - 2), 2);
+      const v = Math.max(lo - 6, b[i]), sm = spec.sm[i];
+      spec.sm[i] = v > sm ? sm + (v - sm) * 0.65 : Math.max(v, sm - 2.4);
+      const s = spec.sm[i];
+      if (s >= spec.peak[i]) { spec.peak[i] = s; spec.peakT[i] = now; spec.fall[i] = 0; }
+      else if (now - spec.peakT[i] > 700) { spec.fall[i] += 0.25; spec.peak[i] = Math.max(s, spec.peak[i] - spec.fall[i]); }
     }
+    g.clearRect(0, 0, W, H);
+    // grid, with its levels written small on the left
+    g.font = `${Math.round(7.5 * r)}px ${vizCol('--f-mono') || 'monospace'}`; g.textBaseline = 'bottom';
+    for (const d of [-24, -48, -72]) {
+      const yy = Math.round(y(d)) + 0.5;
+      g.strokeStyle = line; g.globalAlpha = 0.5; g.lineWidth = 1; g.setLineDash([2 * r, 3 * r]);
+      g.beginPath(); g.moveTo(0, yy); g.lineTo(W, yy); g.stroke(); g.setLineDash([]);
+      g.globalAlpha = 0.55; g.fillStyle = mute; g.fillText(String(d), 2 * r, yy - 1);
+    }
+    const bw = W / n, gap = Math.max(1, Math.round(bw * 0.22)), grad = g.createLinearGradient(0, H, 0, top);
+    grad.addColorStop(0, c1); grad.addColorStop(0.55, c2); grad.addColorStop(1, c3);
+    // soft glow under the bars
+    g.globalAlpha = 0.22; g.fillStyle = grad;
+    for (let i = 0; i < n; i++) { const t = y(spec.sm[i]); g.fillRect(i * bw - gap, t - 2 * r, bw + 2 * gap, H - t + 2 * r); }
+    // the bars, cut into LED steps
+    g.globalAlpha = 1;
+    for (let i = 0; i < n; i++) { const t = y(spec.sm[i]); if (t < H - 0.5) g.fillRect(i * bw + gap / 2, t, bw - gap, H - t); }
+    g.globalCompositeOperation = 'destination-out';
+    const step = Math.max(3, Math.round(3 * r)), cut = Math.max(1, Math.round(r));
+    for (let yy = H - step; yy > 0; yy -= step) g.fillRect(0, yy, W, cut);
+    g.globalCompositeOperation = 'source-over';
+    // a glowing line over the tops
+    const pts = spec.sm.map((v, i) => [i * bw + bw / 2, y(v)]);
+    const path = () => { g.beginPath(); g.moveTo(0, pts[0][1]); for (let i = 0; i < n - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; g.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); } g.lineTo(W, pts[n - 1][1]); };
+    g.lineJoin = 'round'; g.strokeStyle = c3;
+    path(); g.globalAlpha = 0.28; g.lineWidth = 5 * r; g.stroke();
+    path(); g.globalAlpha = 0.9; g.lineWidth = 1.2 * r; g.strokeStyle = hueTurn(c3, 0, 0.18); g.stroke();
+    // peak caps
+    for (let i = 0; i < n; i++) {
+      if (spec.peak[i] <= lo) continue;
+      const py = Math.round(y(spec.peak[i])) - 2 * r;
+      g.globalAlpha = 0.3; g.fillStyle = c3; g.fillRect(i * bw + gap / 2 - r, py - r, bw - gap + 2 * r, 4 * r);
+      g.globalAlpha = 0.9; g.fillStyle = spec.peak[i] > -18 ? (vizCol('--warn') || c3) : ink; g.fillRect(i * bw + gap / 2, py, bw - gap, Math.max(1, 1.5 * r));
+    }
+    g.globalAlpha = 1;
     spec.drawn++;
   }
   function renderSpecToggle() { $('specBox').classList.toggle('off', !S.settings.specOn); if (!S.settings.specOn) { const c = $('spec'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } }
   on('specBox', 'click', () => { S.settings.specOn = !S.settings.specOn; saveSettings(); renderSpecToggle(); });
+
+  // Level meters: LED segments, green to amber to red. The bright part is the average (what the ear hears), the
+  // dimmer part above it the peaks; a glowing mark holds the highest peak, and the light on the right shows a clip.
+  const vu = { rms: [-90, -90], clipT: [0, 0], drawn: 0 };
+  const vuPos = db => Math.pow(clamp((db + 60) / 60, 0, 1), 1.6); // more room near the top, where it matters
   function drawMeters() {
     const m = E.meters();
-    const pct = db => Math.round(clamp((db + 60) / 60 * 100, 0, 100) * 2) / 2 + '%';
-    const st = (id, prop, v) => { const el = $(id); if (el._v !== v) { el._v = v; el.style[prop] = v; } };
-    st('mL', 'width', pct(m.peakL)); st('mR', 'width', pct(m.peakR)); st('hL', 'left', pct(m.holdL)); st('hR', 'left', pct(m.holdR));
     if (frameN % 12 === 0) $('meterTxt').textContent = `Peak ${Math.max(m.holdL, m.holdR).toFixed(1)} dBFS · limiter ${m.gr < -0.1 ? m.gr.toFixed(1) + ' dB' : 'idle'}${E.duckGain.gain.value < 0.95 ? ' · ducked' : ''}`;
+    const c = $('meterCv'); if (!c) return;
+    const r = fitCanvas(c); if (!r) return;
+    const W = c.width, H = c.height, g = c.getContext('2d'), now = performance.now();
+    const ok = vizCol('--ok') || '#3c9', amb = vizCol('--amber') || '#fb3', hot = vizCol('--warn') || '#f45', ink = vizCol('--text') || vizCol('--ink') || '#fff', mute = vizCol('--muted') || '#888';
+    const font = vizCol('--f-mono') || 'monospace';
+    g.clearRect(0, 0, W, H);
+    const lx = 13 * r, led = 9 * r, bwid = W - lx - led - 6 * r, rowH = Math.round(8 * r), rowGap = Math.round(5 * r), y0 = Math.round(2 * r);
+    const seg = Math.max(2, Math.round(2.6 * r)), sgap = Math.max(1, Math.round(1.2 * r)), stepW = seg + sgap, nSeg = Math.floor(bwid / stepW), full = nSeg * stepW;
+    const grad = g.createLinearGradient(lx, 0, lx + full, 0);
+    grad.addColorStop(0, ok); grad.addColorStop(vuPos(-18), ok); grad.addColorStop(vuPos(-9), amb); grad.addColorStop(vuPos(-3), hot); grad.addColorStop(1, hot);
+    const segs = (yy, k) => { g.beginPath(); for (let i = 0; i < k; i++) g.rect(lx + i * stepW, yy, seg, rowH); g.fill(); };
+    g.font = `700 ${Math.round(9 * r)}px ${font}`; g.textBaseline = 'middle';
+    const peaks = [m.peakL, m.peakR], rms = [m.rmsL, m.rmsR], holds = [m.holdL, m.holdR];
+    for (let ch = 0; ch < 2; ch++) {
+      const yy = y0 + ch * (rowH + rowGap), mid = yy + rowH / 2;
+      vu.rms[ch] = rms[ch] > vu.rms[ch] ? rms[ch] : Math.max(rms[ch], vu.rms[ch] - 0.9);
+      const pk = Math.round(vuPos(peaks[ch]) * nSeg), av = Math.min(pk, Math.round(vuPos(vu.rms[ch] + 3) * nSeg));
+      g.fillStyle = mute; g.globalAlpha = 0.8; g.fillText(ch ? 'R' : 'L', 0, mid);
+      g.fillStyle = grad;
+      g.globalAlpha = 0.12; segs(yy, nSeg);                       // unlit
+      if (av > 0) { g.globalAlpha = 0.2; g.fillRect(lx - r, yy - 2 * r, av * stepW + r, rowH + 4 * r); } // glow
+      g.globalAlpha = 0.5; segs(yy, pk);                          // peaks
+      g.globalAlpha = 1; segs(yy, av);                            // average
+      if (holds[ch] > -59) {                                      // peak hold
+        const hx = lx + Math.round(vuPos(holds[ch]) * nSeg) * stepW - sgap;
+        g.fillStyle = holds[ch] > -3 ? hot : ink;
+        g.globalAlpha = 0.3; g.fillRect(hx - 2 * r, yy - 2 * r, 5 * r, rowH + 4 * r);
+        g.globalAlpha = 1; g.fillRect(hx, yy - r, Math.max(2, Math.round(1.6 * r)), rowH + 2 * r);
+      }
+      if (holds[ch] >= -0.5) vu.clipT[ch] = now;                  // clip light, on for 2 s
+      const lit = now - vu.clipT[ch] < 2000, cx = W - led / 2 - r, rad = 3.2 * r;
+      if (lit) { g.globalAlpha = 0.35; g.fillStyle = hot; g.beginPath(); g.arc(cx, mid, rad * 2, 0, 7); g.fill(); }
+      g.globalAlpha = lit ? 1 : 0.22; g.fillStyle = lit ? hot : mute; g.beginPath(); g.arc(cx, mid, rad, 0, 7); g.fill();
+    }
+    // scale
+    const sy = y0 + 2 * rowH + rowGap + Math.round(3 * r);
+    g.globalAlpha = 0.75; g.fillStyle = mute; g.font = `${Math.round(7.5 * r)}px ${font}`; g.textBaseline = 'top'; g.textAlign = 'center';
+    for (const d of [-48, -24, -12, -6, -3, 0]) {
+      const x = lx + vuPos(d) * full;
+      g.fillRect(Math.round(x) - 0.5 * r, sy, Math.max(1, r), 2 * r);
+      g.fillText(d === 0 ? '0' : String(-d), Math.min(x, W - led - 4 * r), sy + 2.5 * r);
+    }
+    g.textAlign = 'left'; g.globalAlpha = 1;
+    vu.drawn++;
   }
 
   /* ---------- system utilisation ---------- */
@@ -5401,7 +5506,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 

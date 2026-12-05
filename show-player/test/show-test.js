@@ -291,7 +291,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(rsHead === '%PDF-' && fs.statSync(rsPath).size > 5000 && /LX 40 sunrise/.test(rsHtml) && /Two chairs DSL/.test(rsHtml) && /Intermission<\/b> · 15 min/.test(rsHtml) && /running time \d+:\d\d/.test(rsHtml), `the Run sheet button saves a PDF of the running order with cues, props and the intermission (${fs.existsSync(rsPath) ? Math.round(fs.statSync(rsPath).size / 1024) + ' KB' : 'no file'})`);
   await sp(() => { const t = SP.S.show.tracks.filter(t => t.enabled)[0]; t.cues = t._keepCues; t.props = t._keepProps; delete t._keepCues; delete t._keepProps; SP.removeBreak(SP.S.show.breaks[0]); });
   // The boxes in the right-hand column fold down to their heading, and remember it
-  const foldState = () => win.evaluate(() => ({ meter: document.getElementById('mL').offsetParent !== null, chatHead: document.querySelector('#chatBox .chat-head').offsetParent !== null, chatList: document.getElementById('chatList').offsetParent !== null, details: document.getElementById('inspBody').offsetParent !== null || document.getElementById('inspEmpty').offsetParent !== null }));
+  const foldState = () => win.evaluate(() => ({ meter: document.getElementById('meterCv').offsetParent !== null, chatHead: document.querySelector('#chatBox .chat-head').offsetParent !== null, chatList: document.getElementById('chatList').offsetParent !== null, details: document.getElementById('inspBody').offsetParent !== null || document.getElementById('inspEmpty').offsetParent !== null }));
   await win.click('.fold[data-fold="meters"]');
   await win.click('#chatBox .chat-head .label');
   await win.click('.fold[data-fold="details"]');
@@ -1411,7 +1411,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // A Stream Deck plugged straight in over USB (pretend decks: they record the reports the app sends)
   await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.cueNext(SP.S.show.tracks.filter(t => t.enabled)[1].id); window.__sd = SP.sdu.attachTest(0x0080); });
-  await sleep(2500);
+  // A slow computer can take several seconds to draw all 15 pictures, so wait for them rather than a fixed time.
+  await waitFor(() => new Set(__sd.sent.map(r => r.d[1])).size >= 15, null, 20000).catch(() => {});
   const usb = await sp(() => ({ feats: __sd.feats.map(f => [f.id, f.d[0], f.d[1]]), keys: [...new Set(__sd.sent.map(r => r.d[1]))].length, hdr: __sd.sent[0].d.slice(0, 9), status: SP.sdu.status }));
   ok(JSON.stringify(usb.feats.slice(0, 2)) === '[[3,2,0],[3,8,70]]' && usb.keys === 15 && usb.hdr[0] === 7 && usb.hdr[7] === 0xff && usb.hdr[8] === 0xd8 && /connected over USB/.test(usb.status), `a Stream Deck MK.2 over USB is reset, set to 70% brightness and all 15 keys get their pictures (JPEG): ${JSON.stringify(usb)}`);
   await sp(() => __sd.keys([1])); await sleep(100); await sp(() => __sd.keys([])); // key 2: GO in the standard layout
@@ -1429,12 +1430,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.click('#sdLayoutReset'); await sleep(300);
   ok(await sp(() => !SP.S.settings.sdLayouts.mk2), 'Standard layout puts it back');
   await win.keyboard.press('Escape'); await sleep(200);
-  const mini = await sp(async () => { __sd.detach(); const d = SP.sdu.attachTest(0x0063); await new Promise(r => setTimeout(r, 2500)); const r = { feats: d.feats.map(f => [f.id, f.d[0]]), len: d.sent[0] && d.sent[0].d.length, hdr: d.sent[0] && d.sent[0].d.slice(0, 5), bm: d.sent[0] && [d.sent[0].d[15], d.sent[0].d[16]], keys: [...new Set(d.sent.map(x => x.d[4]))].length }; d.detach(); return r; });
+  const mini = await sp(async () => { __sd.detach(); const d = SP.sdu.attachTest(0x0063); for (let i = 0; i < 200 && new Set(d.sent.map(x => x.d[4])).size < 6; i++) await new Promise(r => setTimeout(r, 100)); const r = { feats: d.feats.map(f => [f.id, f.d[0]]), len: d.sent[0] && d.sent[0].d.length, hdr: d.sent[0] && d.sent[0].d.slice(0, 5), bm: d.sent[0] && [d.sent[0].d[15], d.sent[0].d[16]], keys: [...new Set(d.sent.map(x => x.d[4]))].length }; d.detach(); return r; });
   ok(mini.feats[0][0] === 0x0b && mini.feats[1][0] === 0x05 && mini.len === 1023 && mini.hdr[0] === 1 && mini.bm[0] === 0x42 && mini.bm[1] === 0x4d && mini.keys === 6, `a Stream Deck Mini gets its own format (BMP pictures in 1 KB pages, keys numbered from 1): ${JSON.stringify(mini)}`);
-  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); await new Promise(r => setTimeout(r, 2500)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
+  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); for (let i = 0; i < 200 && !d.sent.some(x => x.d[0] === 0x0c); i++) await new Promise(r => setTimeout(r, 100)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
   ok(plus.lcd && Math.abs(plus.d - 1) < 0.01, 'a Stream Deck+ gets its touch strip drawn, and turning dial 1 two clicks turns the master up 1 dB');
   const neo = await sp(async () => {
-    const d = SP.sdu.attachTest(0x009a); await new Promise(r => setTimeout(r, 2500));
+    const d = SP.sdu.attachTest(0x009a);
+    for (let i = 0; i < 200 && !d.sent.some(x => x.d[0] === 0x0b && x.d[2] === 1); i++) await new Promise(r => setTimeout(r, 100)); // until the info screen's last piece is sent
     const info = d.sent.filter(x => x.d[0] === 0x0b), snap = SP.sdSnapshot();
     const svg = SP.sdu.infoSvg(snap), clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const len = info.reduce((n, x) => n + (x.d[3] | (x.d[4] << 8)), 0), jpg = info.length ? info[0].d.slice(7, 9) : [];

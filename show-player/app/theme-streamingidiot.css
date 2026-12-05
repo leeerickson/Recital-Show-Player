@@ -6,6 +6,7 @@
   --si-purple:#b266ff; --si-blue:#4d7cff; --si-teal:#22d3b0; --si-gold:#ffc23d; --si-cyan:#3fd3f5;
   --bg:#1f1d3d; --surface:rgba(55,51,102,.72); --surface-2:#46417e; --ink:var(--si-ink); --muted:var(--si-soft); --line:rgba(255,255,255,.12);
   --accent:var(--si-orange); --accent-ink:#14122b; --go:#2ee28c; --go-ink:#06170e; --warn:var(--si-onair); --warn-bg:#4a1f3a; --amber:var(--si-gold); --ok:var(--si-teal);
+  --viz-1:var(--si-purple); --viz-2:var(--si-magenta); --viz-3:var(--si-orange);
   --tape-1:var(--si-gold); --tape-2:var(--si-magenta); --tape-3:var(--si-cyan); --tape-4:var(--si-teal); --tape-5:var(--si-orange); --tape-6:var(--si-purple);
   --c-light:var(--si-gold); --c-prop:var(--si-orange); --c-spot:var(--si-cyan); --c-sound:var(--si-purple); --c-stage:var(--si-teal); --c-note:var(--si-soft);
   --f-display:"Bai Jamjuree",system-ui,sans-serif; --f-body:"Bai Jamjuree",system-ui,sans-serif;
