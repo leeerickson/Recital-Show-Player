@@ -381,7 +381,7 @@ The studio owner can build the whole show in WordPress and the desk downloads it
 **On the website** (Recital Live → the show → **Playlist for the show player**):
 
 1. **Show details:** date, start time, doors, venue and notes for the booth.
-2. **Add songs…** (or drop music and video files on the list). Each file becomes a song named from the file, for example *03_Rise_Up.mp3* becomes *Rise Up*. Big files upload in small pieces with a progress bar, so videos work even on hosts with a small upload limit, and a dropped connection picks up where it stopped. **Add from Media Library** uses music already on the site.
+2. **Add songs…** (or drop music and video files on the list). Each file becomes a song named from the file, for example *03_Rise_Up.mp3* becomes *Rise Up*. Big files upload in small pieces with a progress bar, so videos work even on hosts with a small upload limit, and a dropped connection picks up where it stopped. **Add from Media Library** uses music already on the site. To check that a song has the right music, click the **▶** button beside its file name: it plays in the browser, the bar shows where you are (click the bar to jump ahead), and **▶** again stops it. It works for lobby music and hot sounds too.
 3. Type each song's **dance** and **class or teacher**, and choose what happens after it: **Wait for GO**, **Play straight on** or **Crossfade**. Drag the ⋮⋮ handle (or use ↑ ↓) to change the order.
 4. **More** opens the notes for the crew, props (one per line), whether props show on crew phones, **In the show**, and **cues** (time as minutes:seconds from the start of the music file, the kind of cue and what happens).
 5. **Add intermission** where it goes, with its length and a message for phones.
