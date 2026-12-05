@@ -9,6 +9,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/rundown.php';
+
 add_action(
 	'add_meta_boxes_recital_show',
 	function () {
@@ -59,6 +61,7 @@ function recital_live_playlist_config( $post ) {
 		'chunk'   => RECITAL_LIVE_CHUNK,
 		'upload'  => current_user_can( 'upload_files' ),
 		'library' => function_exists( 'wp_enqueue_media' ) && current_user_can( 'upload_files' ),
+		'rundown' => recital_live_rundown_url( $post->ID ),
 	);
 }
 

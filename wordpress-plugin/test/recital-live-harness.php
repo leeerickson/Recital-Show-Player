@@ -255,6 +255,9 @@ function get_bloginfo( $k ) { return 'Studio test site'; }
 function current_user_can( $c, ...$a ) { return true; }
 function is_wp_error( $v ) { return $v instanceof WP_Error; }
 function __return_true() { return true; }
+function admin_url( $p = '' ) { return '/wp-admin/' . ltrim( $p, '/' ); }
+function absint( $v ) { return abs( (int) $v ); }
+function wp_die( $m = '', $t = '', $a = array() ) { http_response_code( $a['response'] ?? 500 ); echo $m; exit; }
 function shortcode_atts( $pairs, $atts, $sc = '' ) { $atts = (array) $atts; $out = array(); foreach ( $pairs as $k => $v ) { $out[ $k ] = array_key_exists( $k, $atts ) ? $atts[ $k ] : $v; } return $out; }
 function add_shortcode( $tag, $f ) { $GLOBALS['rl_shortcodes'][ $tag ] = $f; }
 function register_rest_route( $ns, $route, $args ) { $GLOBALS['rl_routes'][] = array( '/' . $ns . $route, $args ); }
@@ -448,6 +451,12 @@ if ( '/__admin' === $rl_path ) {
 	echo '<script>window.recitalLivePl=' . json_encode( $rl_cfg ) . ';</script>';
 	echo '<script src="' . esc_attr( plugins_url( 'assets/playlist.js', '' ) ) . '"></script>';
 	echo '</body></html>';
+	return true;
+}
+// The printable rundown, as /wp-admin/admin-post.php?action=recital_live_rundown would send it.
+if ( '/wp-admin/admin-post.php' === $rl_path && 'recital_live_rundown' === ( $_GET['action'] ?? '' ) ) {
+	require RL_PLUGIN_DIR . '/includes/admin.php';
+	do_action( 'admin_post_recital_live_rundown' );
 	return true;
 }
 if ( '/__save' === $rl_path ) {

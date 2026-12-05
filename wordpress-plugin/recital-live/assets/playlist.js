@@ -428,7 +428,15 @@
 		var up = Object.keys(uploads).filter(function (k) { return !uploads[k].error; }).length;
 		bits.push(el('span', { 'class': 'rl-save' + (saving.error ? ' rl-bad' : ''), text: saving.error ? 'Couldn\'t save: ' + saving.error : up ? 'Uploading ' + up + ' file' + (up > 1 ? 's' : '') + '…' : (saving.busy || saving.timer) ? 'Saving…' : 'Draft saved' }));
 		var pub = el('button', { type: 'button', 'class': 'button button-primary rl-publish', disabled: up ? true : null, onclick: publish }, ['Publish to the show player']);
-		statusEl.replaceChildren(el('div', { 'class': 'rl-status-line' }, bits), pub);
+		var prn = cfg.rundown ? el('button', { type: 'button', 'class': 'button rl-print', onclick: printRundown, title: 'Opens a page to print for the crew: one page per number, big type for a dark room' }, ['Print rundown']) : null;
+		statusEl.replaceChildren(el('div', { 'class': 'rl-status-line' }, bits), el('div', { 'class': 'rl-acts' }, prn ? [prn, pub] : [pub]));
+	}
+	// The rundown is printed from the saved draft, so anything still waiting to save goes first.
+	function printRundown() {
+		var w = window.open('', '_blank');
+		if (w) try { w.document.title = 'Rundown'; w.document.body.textContent = 'Getting the rundown ready…'; } catch (e) {}
+		var go = function () { if (w) w.location.href = cfg.rundown; else window.location.href = cfg.rundown; };
+		if (saving.timer || saving.busy) Promise.resolve(save()).then(go, go); else go();
 	}
 	function publish() {
 		resultEl.replaceChildren(el('p', { text: 'Publishing…' }));

@@ -4,7 +4,7 @@ Tags: dance, recital, live, show, theatre
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.4.2
+Stable tag: 0.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,6 +48,9 @@ If the link for phones says "not found", go to **Settings → Permalinks** and c
 Recital Live doesn't use cookies or track visitors. A crew code typed on a phone is remembered on that phone only.
 
 == Changelog ==
+
+= 0.4.3 =
+* Print rundown: a rundown for the crew, for reading in the dark. A cover with the running order, then one page per number with the cues always in the same place, props, crew notes and what's next. A number never runs onto a second page.
 
 = 0.4.2 =
 * Listen to the uploaded music: a play button beside each song, lobby song and hot sound, with a bar to jump through it, so you can check that the right file was uploaded.

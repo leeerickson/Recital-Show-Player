@@ -528,6 +528,27 @@ async function editorTests(base) {
   ok(/Published version 1/.test(res) && /no music yet/.test(res), `editor: Publish shows the new version and warns about songs without music (${res.replace(/\s+/g, ' ').slice(0, 160)})`);
   ok(await page.locator('.rl-pub').filter({ hasText: 'Published: version 1' }).isVisible() && !(await page.locator('.rl-dirty').count()), 'editor: the status line says version 1 and no unpublished changes');
 
+  // Print rundown: a cover, then one page per number (and per intermission), each fitting on its page.
+  const [rd] = await Promise.all([page.waitForEvent('popup'), page.click('.rl-print')]);
+  await rd.waitForURL(/admin-post\.php\?action=recital_live_rundown/, { timeout: 8000 });
+  await rd.locator('.sheet').first().waitFor();
+  await rd.waitForTimeout(300);
+  const rdi = await rd.evaluate(() => ({
+    sheets: [...document.querySelectorAll('.sheet')].map(s => ({ num: s.dataset.num || '', over: s.scrollHeight > s.clientHeight + 1, text: s.innerText })),
+    title: document.title, warn: !!document.querySelector('.bar .warn'),
+  }));
+  const rdNums = rdi.sheets.map(s => s.num).filter(Boolean).join(',');
+  ok(rdi.sheets.length === 4 && rdNums === '1,2' && /INTERMISSION/.test(rdi.sheets[3].text) && /^Rundown: \S/.test(rdi.title), `rundown: a cover, a page for each number and one for the intermission (${rdi.sheets.length} pages, numbers ${rdNums})`);
+  ok(rdi.sheets.every(s => !s.over), 'rundown: no page runs over (a number never spills onto a second page)');
+  ok(/1:05\.5/.test(rdi.sheets[1].text) && /LX 5 go/.test(rdi.sheets[1].text) && /NEXT UP[\s\S]*Shake It Off/.test(rdi.sheets[1].text) && !rdi.warn, 'rundown: the cue time and text, and what comes next, are on the number\'s page; no "unpublished" warning right after publishing');
+  await rd.emulateMedia({ media: 'print' });
+  const pdf = await rd.pdf({ preferCSSPageSize: true, printBackground: true });
+  const pdfPages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  ok(pdfPages === 4, `rundown: printed, every number starts on a new page and nothing spills (${pdfPages} printed pages for 4 sheets)`);
+  await rd.close();
+  const denied = await fetch(base + '/wp-admin/admin-post.php?action=recital_live_rundown&show=1&_wpnonce=nope');
+  ok(denied.status === 403, `rundown: a link without the right nonce is refused (${denied.status})`);
+
   // Typing then clicking Update straight away still keeps the change (the JSON rides along with the form).
   await page.locator('.rl-track').nth(1).locator('.rl-dance').fill('Junior Hip Hop');
   await Promise.all([page.waitForNavigation(), page.click('#update')]);
