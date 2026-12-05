@@ -32,7 +32,7 @@ Everything you need to run a dance recital's music, video and phone updates from
 - **Top bar:** the show name, **New / Open / Save**, then icon buttons for **Preflight**, **Test & calibrate**, **Video output**, **Settings** and **Show mode** (hover over one to see its name). **Stream** and **Phones** light up green when they're live. The small graph shows how hard the computer is working, with "All systems OK" or a warning. The clock is on the right.
 - **Left: the playlist.** The **Show** tab is the running order. **Pre-show & intermission** holds the lobby music.
 - **Centre: the show.** What's playing now, with big timers (**Played**, **Left in song**, **Left in show**, **Ends about**), **Cue now** and **Next cue**, the waveform, the big **GO** button and the transport buttons, **Hot sounds**, **Up next** and **This number**.
-- **Right: the Desk and Song details.** **Output** meters and the **Master** volume, **Pre-show / intermission** controls, **Message to phones**, **Crew chat**, and below them the details of the song you clicked.
+- **Right: the Desk and Song details.** **Output** meters (bright = the average level, dim = the peaks, the mark holds the highest peak, and the light on the right turns red if the sound clips), the live frequency display (click it to hide it) and the **Master** volume, **Pre-show / intermission** controls, **Message to phones**, **Crew chat**, and below them the details of the song you clicked.
 
 The colours tell you the state: green means playing, amber means standing by (ready for GO), purple means paused.
 
