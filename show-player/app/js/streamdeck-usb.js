@@ -11,7 +11,7 @@
   const MK2 = { id: 'mk2', name: 'Stream Deck', cols: 5, rows: 3, px: 72, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024 };
   const XL = { id: 'xl', name: 'Stream Deck XL', cols: 8, rows: 4, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024 };
   const PLUS = { id: 'plus', name: 'Stream Deck+', cols: 4, rows: 2, px: 120, fmt: 'jpeg', tf: 'none', gen: 2, report: 1024, dials: 4, lcd: { w: 800, h: 100 } };
-  const NEO = { id: 'neo', name: 'Stream Deck Neo', cols: 4, rows: 2, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024 };
+  const NEO = { id: 'neo', name: 'Stream Deck Neo', cols: 4, rows: 2, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024, info: { w: 248, h: 58 } };
   const PEDAL = { id: 'pedal', name: 'Stream Deck Pedal', cols: 3, rows: 1, px: 0, gen: 2, report: 1024 };
   const MODELS = {
     0x0060: ORIGINAL, 0x0063: MINI, 0x0090: MINI, 0x00b3: MINI, 0x00b8: MINI,
@@ -39,15 +39,15 @@
 
   // ---- pictures: SVG -> the key's format ----
   const imgCache = new Map();
-  function svgToCanvas(svg, px, tf) {
+  function svgToCanvas(svg, px, tf, h = px) { // keys are square; the screens are wide (px wide, h high)
     return new Promise((resolve, reject) => {
       const im = new Image();
       im.onload = () => {
-        const cv = document.createElement('canvas'); cv.width = cv.height = px;
+        const cv = document.createElement('canvas'); cv.width = px; cv.height = h;
         const g = cv.getContext('2d');
-        if (tf === 'rot180') g.setTransform(-1, 0, 0, -1, px, px);
+        if (tf === 'rot180') g.setTransform(-1, 0, 0, -1, px, h);
         else if (tf === 'transpose') g.setTransform(0, 1, 1, 0, 0, 0);
-        g.drawImage(im, 0, 0, px, px);
+        g.drawImage(im, 0, 0, px, h);
         resolve(cv);
       };
       im.onerror = () => reject(new Error('key picture failed'));
@@ -62,8 +62,8 @@
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = ((h - 1 - y) * w + x) * 4, d = 54 + y * row + x * 3; out[d] = px[s + 2]; out[d + 1] = px[s + 1]; out[d + 2] = px[s]; }
     return out;
   }
-  async function encode(svg, m, px = m.px, tf = m.tf, fmt = m.fmt) {
-    const cv = await svgToCanvas(svg, px, tf);
+  async function encode(svg, m, px = m.px, tf = m.tf, fmt = m.fmt, h = px) {
+    const cv = await svgToCanvas(svg, px, tf, h);
     if (fmt === 'bmp') return bmp(cv);
     const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
     return new Uint8Array(await blob.arrayBuffer());
@@ -101,6 +101,16 @@
         }
       });
     }
+    function sendInfo(dev, img) { // Stream Deck Neo info screen (bottom centre, between the two touch points), 248 x 58
+      return queue(dev, async () => {
+        const room = dev.m.report - 8;
+        for (let page = 0, sent = 0; sent < img.length; page++) {
+          const n = Math.min(room, img.length - sent), last = sent + n >= img.length;
+          const d = new Uint8Array(dev.m.report - 1); d.set([0x0b, 0, last ? 1 : 0, n & 255, n >> 8, page & 255, page >> 8]); d.set(img.subarray(sent, sent + n), 7);
+          await dev.hid.sendReport(0x02, d); sent += n;
+        }
+      });
+    }
     function sendLcd(dev, img) { // Stream Deck+ touch strip, 800 x 100
       const m = dev.m;
       return queue(dev, async () => {
@@ -122,7 +132,7 @@
         if (dev.busy || !dev.m.px) continue;
         dev.busy = true;
         try {
-          if (!on) { if (!dev.blank) { dev.blank = true; dev.last = []; await reset(dev); } continue; }
+          if (!on) { if (!dev.blank) { dev.blank = true; dev.last = []; dev.lastLcd = dev.lastInfo = null; await reset(dev); } continue; }
           if (dev.blank) { dev.blank = false; await brightness(dev, api.brightness()); }
           if (dev.bright !== api.brightness()) { dev.bright = api.brightness(); brightness(dev, dev.bright); }
           const lay = layoutOf(dev.m);
@@ -136,6 +146,7 @@
             await sendKeyImage(dev, k, img);
           }
           if (dev.m.lcd) await drawLcd(dev, show);
+          if (dev.m.info) await drawInfo(dev, show);
         } catch (err) { api.log('stream deck usb draw failed', String(err && err.message || err)); }
         finally { dev.busy = false; }
       }
@@ -151,7 +162,21 @@
         seg(600, 'CUE', '◀  ▶', 'turn to cue', '#2236a8') + `</svg>`;
       if (dev.lastLcd === svg) return;
       dev.lastLcd = svg;
-      await sendLcd(dev, await encode(svg, dev.m, 800, 'none', 'jpeg').catch(() => new Uint8Array(0)));
+      await sendLcd(dev, await encode(svg, dev.m, 800, 'none', 'jpeg', 100).catch(() => new Uint8Array(0)));
+    }
+    // the Neo's info screen: the time of day, and when the show should end (the same estimate as "Ends about" in the app)
+    function infoSvg(s) {
+      const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const now = (s && s.clock) || new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const half = (x, w, top, big, col) => `<g transform="translate(${x},0)"><text x="${w / 2}" y="17" font-size="12" font-weight="700" fill="${col}" text-anchor="middle">${esc(top)}</text><text x="${w / 2}" y="47" font-size="25" font-weight="800" fill="#fff" text-anchor="middle">${esc(big)}</text></g>`;
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="248" height="58" font-family="'Bai Jamjuree','Segoe UI',Arial,sans-serif"><rect width="248" height="58" fill="#0b0a10"/>` +
+        (s && s.ends ? half(0, 124, 'TIME', now, '#b9a6ff') + `<rect x="123" y="8" width="2" height="42" fill="#2a2840"/>` + half(124, 124, 'SHOW ENDS ~', s.ends, '#6fe0a4') : half(0, 248, 'TIME', now, '#b9a6ff')) + `</svg>`;
+    }
+    async function drawInfo(dev, s) {
+      const svg = infoSvg(s);
+      if (dev.lastInfo === svg) return;
+      dev.lastInfo = svg;
+      await sendInfo(dev, await encode(svg, dev.m, 248, dev.m.tf, 'jpeg', 58).catch(() => new Uint8Array(0)));
     }
 
     // ---- reading the keys ----
@@ -244,6 +269,6 @@
       };
       return { sent, feats, keys, input, dev, detach: () => { const d = dev(); if (d) { d.gone = true; st.devs = st.devs.filter(x => x !== d); setStatus(); api.changed(); } } };
     }
-    return { start, find, draw, attachTest, layoutOf, LAYOUTS, JOBS, MODELS, encode, get status() { return st.status; }, get seen() { return st.seen; }, get devices() { return st.devs.map(d => ({ name: d.m.name, id: d.m.id, cols: d.m.cols, rows: d.m.rows })); } };
+    return { start, find, draw, attachTest, infoSvg, layoutOf, LAYOUTS, JOBS, MODELS, encode, get status() { return st.status; }, get seen() { return st.seen; }, get devices() { return st.devs.map(d => ({ name: d.m.name, id: d.m.id, cols: d.m.cols, rows: d.m.rows })); } };
   };
 })();

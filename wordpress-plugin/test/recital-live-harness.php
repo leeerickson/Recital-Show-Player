@@ -443,7 +443,9 @@ if ( '/__admin' === $rl_path ) {
 	echo '<h2>Live show settings</h2>';
 	recital_live_meta_box( $rl_post );
 	echo '<p><button type="submit" id="update">Update</button></p></form>';
-	echo '<script>window.recitalLivePl=' . json_encode( recital_live_playlist_config( $rl_post ) ) . ';</script>';
+	// Like wp_localize_script(): every value reaches the page as text (true → "1", false → "").
+	$rl_cfg = array_map( function ( $v ) { return is_bool( $v ) ? ( $v ? '1' : '' ) : (string) $v; }, recital_live_playlist_config( $rl_post ) );
+	echo '<script>window.recitalLivePl=' . json_encode( $rl_cfg ) . ';</script>';
 	echo '<script src="' . esc_attr( plugins_url( 'assets/playlist.js', '' ) ) . '"></script>';
 	echo '</body></html>';
 	return true;

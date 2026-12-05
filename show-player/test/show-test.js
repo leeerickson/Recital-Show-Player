@@ -1433,6 +1433,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(mini.feats[0][0] === 0x0b && mini.feats[1][0] === 0x05 && mini.len === 1023 && mini.hdr[0] === 1 && mini.bm[0] === 0x42 && mini.bm[1] === 0x4d && mini.keys === 6, `a Stream Deck Mini gets its own format (BMP pictures in 1 KB pages, keys numbered from 1): ${JSON.stringify(mini)}`);
   const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); await new Promise(r => setTimeout(r, 2500)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
   ok(plus.lcd && Math.abs(plus.d - 1) < 0.01, 'a Stream Deck+ gets its touch strip drawn, and turning dial 1 two clicks turns the master up 1 dB');
+  const neo = await sp(async () => {
+    const d = SP.sdu.attachTest(0x009a); await new Promise(r => setTimeout(r, 2500));
+    const info = d.sent.filter(x => x.d[0] === 0x0b), snap = SP.sdSnapshot();
+    const svg = SP.sdu.infoSvg(snap), clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const len = info.reduce((n, x) => n + (x.d[3] | (x.d[4] << 8)), 0), jpg = info.length ? info[0].d.slice(7, 9) : [];
+    const plusImg = await SP.sdu.encode('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="100"/>', { px: 120, tf: 'none', fmt: 'jpeg' }, 800, 'none', 'jpeg', 100);
+    let w = 0, h = 0; for (let i = 2; i < plusImg.length - 9; i++) if (plusImg[i] === 0xff && plusImg[i + 1] === 0xc0) { h = (plusImg[i + 5] << 8) | plusImg[i + 6]; w = (plusImg[i + 7] << 8) | plusImg[i + 8]; break; }
+    d.detach();
+    return { n: info.length, last: info.length && info[info.length - 1].d[2] === 1, len, jpg, snapClock: snap.clock, clock, ends: snap.ends, hasEnds: svg.includes('SHOW ENDS') && svg.includes(snap.ends), hasTime: svg.includes(clock), off: SP.sdu.infoSvg(null).includes(clock) && !SP.sdu.infoSvg(null).includes('ENDS'), w, h };
+  });
+  ok(neo.n > 0 && neo.last && neo.len > 500 && neo.jpg[0] === 0xff && neo.jpg[1] === 0xd8, `a Stream Deck Neo gets a picture on its info screen (${neo.n} reports, ${neo.len} bytes of JPEG)`);
+  ok(neo.snapClock === neo.clock && /\d:\d\d/.test(neo.ends) && neo.hasEnds && neo.hasTime && neo.off, `the Neo info screen shows the time (${neo.clock}) and when the show should end (${neo.ends}); with the deck switched off from the app it shows just the time`);
+  ok(neo.w === 800 && neo.h === 100, `the Stream Deck+ touch strip picture is 800 x 100 (got ${neo.w} x ${neo.h})`);
   ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
 
 

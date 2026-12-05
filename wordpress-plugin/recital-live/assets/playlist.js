@@ -5,6 +5,9 @@
 (function () {
 	'use strict';
 	var cfg = window.recitalLivePl || {};
+	// Settings arrive as text from wp_localize_script(): "1" for yes, "" for no.
+	var yes = function (v) { return v === true || v === 1 || v === '1'; };
+	var canUpload = cfg.upload === undefined || yes(cfg.upload), canLibrary = yes(cfg.library);
 	var box = document.getElementById('rl-pl');
 	var stateEl = document.getElementById('rl-pl-state');
 	var hidden = document.getElementById('rl_pl_json');
@@ -145,8 +148,10 @@
 		}).then(function () { upBusy = false; renderStatus(); pump(); });
 	}
 	function sendFile(job) {
-		var f = job.file, chunk = cfg.chunk || 2097152, id = uid().slice(1) + uid().slice(1), tries = 0;
+		// wp_localize_script() hands every setting over as text, so turn the piece size back into a number.
+		var f = job.file, chunk = Math.max(65536, parseInt(cfg.chunk, 10) || 2097152), id = uid().slice(1) + uid().slice(1), tries = 0;
 		function piece(offset) {
+			offset = +offset;
 			var body = f.slice(offset, Math.min(f.size, offset + chunk));
 			return api('admin/upload?show=' + cfg.show, {
 				method: 'POST', body: body,
@@ -209,8 +214,8 @@
 			} else if (!up) {
 				kids.push(el('span', { 'class': 'rl-nofile', text: 'No music yet' }));
 			}
-			if (cfg.upload !== false) kids.push(el('button', { type: 'button', 'class': 'button button-small', 'data-a': 'upload', onclick: function () { pickFiles(false, function (l) { if (l[0]) upload(l[0], key, function (inf) { set(inf.id); changed(); render(); }); }); } }, [id ? 'Replace' : 'Upload']));
-			if (cfg.library && window.wp && wp.media) kids.push(el('button', { type: 'button', 'class': 'button button-small', onclick: function () { pickLibrary(false, function (l) { if (l[0]) { set(l[0].id); changed(); render(); } }); } }, ['Library']));
+			if (canUpload) kids.push(el('button', { type: 'button', 'class': 'button button-small', 'data-a': 'upload', onclick: function () { pickFiles(false, function (l) { if (l[0]) upload(l[0], key, function (inf) { set(inf.id); changed(); render(); }); }); } }, [id ? 'Replace' : 'Upload']));
+			if (canLibrary && window.wp && wp.media) kids.push(el('button', { type: 'button', 'class': 'button button-small', onclick: function () { pickLibrary(false, function (l) { if (l[0]) { set(l[0].id); changed(); render(); } }); } }, ['Library']));
 			if (id) kids.push(el('button', { type: 'button', 'class': 'button-link rl-x', 'aria-label': 'Remove the music', title: 'Remove the music', onclick: function () { set(0); changed(); render(); } }, ['×']));
 		}
 		var chip = el('span', { 'class': 'rl-chip', 'data-up': key }, kids);
@@ -426,8 +431,8 @@
 		var order = section('Running order', [
 			el('p', { 'class': 'rl-totals', text: totals() }),
 			el('div', { 'class': 'rl-tools' }, [
-				cfg.upload !== false ? el('button', { type: 'button', 'class': 'button', 'data-a': 'add-songs', onclick: function () { pickFiles(true, addSongs); } }, ['Add songs…']) : null,
-				cfg.library && window.wp && wp.media ? el('button', { type: 'button', 'class': 'button', onclick: function () {
+				canUpload ? el('button', { type: 'button', 'class': 'button', 'data-a': 'add-songs', onclick: function () { pickFiles(true, addSongs); } }, ['Add songs…']) : null,
+				canLibrary && window.wp && wp.media ? el('button', { type: 'button', 'class': 'button', onclick: function () {
 					pickLibrary(true, function (l) { l.forEach(function (f) { var it = newTrack(titleFrom(f.name)); it.file = f.id; pl.items.push(it); }); changed(); render(); });
 				} }, ['Add from Media Library']) : null,
 				el('button', { type: 'button', 'class': 'button', 'data-a': 'add-song', onclick: function () { var it = newTrack(''); pl.items.push(it); changed(); render(); var r = box.querySelector('[data-id="' + it.id + '"] .rl-title'); if (r) r.focus(); } }, ['Add a song without music']),
@@ -457,10 +462,10 @@
 			el('p', { 'class': 'description', text: 'Plays before the show and during intermissions.' }),
 			lobbyList,
 			el('div', { 'class': 'rl-tools' }, [
-				cfg.upload !== false ? el('button', { type: 'button', 'class': 'button', 'data-a': 'add-lobby', onclick: function () {
+				canUpload ? el('button', { type: 'button', 'class': 'button', 'data-a': 'add-lobby', onclick: function () {
 					pickFiles(true, function (l) { l.forEach(function (f) { var it = { id: uid(), title: titleFrom(f.name), file: 0 }; pl.lobby.push(it); upload(f, 'l' + it.id, function (inf) { it.file = inf.id; changed(); render(); }); }); render(); });
 				} }, ['Add lobby music…']) : null,
-				cfg.library && window.wp && wp.media ? el('button', { type: 'button', 'class': 'button', onclick: function () {
+				canLibrary && window.wp && wp.media ? el('button', { type: 'button', 'class': 'button', onclick: function () {
 					pickLibrary(true, function (l) { l.forEach(function (f) { pl.lobby.push({ id: uid(), title: titleFrom(f.name), file: f.id }); }); changed(); render(); });
 				} }, ['From Media Library']) : null
 			])

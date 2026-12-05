@@ -4,7 +4,7 @@ Tags: dance, recital, live, show, theatre
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,6 +48,9 @@ If the link for phones says "not found", go to **Settings → Permalinks** and c
 Recital Live doesn't use cookies or track visitors. A crew code typed on a phone is remembered on that phone only.
 
 == Changelog ==
+
+= 0.4.1 =
+* Fix: uploads of songs bigger than about 4 MB failed with "That piece of the upload is too big".
 
 = 0.4.0 =
 * Build the show's playlist on the website: show details, running order, music and video, dances, classes, notes, props, cues, intermissions, lobby music and hot sounds. Uploads go in 2 MB pieces and resume after a dropped connection.
