@@ -4137,6 +4137,7 @@
   function renderLp() {
     if ($('lpStatus')) $('lpStatus').textContent = S.settings.lpOn === false ? 'Off. The Launchpad is left alone.' : lp.status;
     if ($('sLpOn')) $('sLpOn').checked = S.settings.lpOn !== false;
+    if ($('lpDiag')) { const d = S.settings.lpOn === false ? [] : lp.diag(); $('lpDiag').replaceChildren(...d.map(t => { const e = document.createElement('div'); e.textContent = t; return e; })); $('lpDiag').hidden = !d.length; }
     // top bar: shows once a Launchpad has been plugged in; click for the beat light show
     const b = $('bLp'); if (!b) return;
     const on = S.settings.lpOn !== false, here = lp.devices.length > 0, beat = !!S.settings.lpBeat;

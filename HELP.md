@@ -234,6 +234,8 @@ Plug a Novation **Launchpad Mini** (MK3, or an older Mini) or a **Launchpad X** 
 
 - **The Launchpad button.** Once a Launchpad is plugged in, a **Launchpad** button shows in the top bar with a green dot (red and "Launchpad unplugged" if it's pulled out). Click it for **beat mode**: while music plays, the song pads, the side lights and the logo flash and pulse to the beat in changing colours, and the button glows in time. The app listens to the music to find the beat, so it works with any song. The playing song's pad stays green and the next song's pad keeps flashing amber, and every pad still works as normal. When the music stops the pads go back to plain lights. Click the button again to turn beat mode off.
 - **Stop** must be **held for half a second**, so a brush of the hand can't stop a dance. GO can't skip a song if it's pressed twice.
+- Every press flashes its pad white for a moment, which shows the app got it.
+- **Pads light up but pressing does nothing?** Open **Settings → Playback → Launchpad**, press a pad and look at the grey box. It lists the Launchpad's ports and the last thing it sent. If nothing arrives, another program has the Launchpad's input: close Ableton Live, Novation Components or any other music app, then unplug the Launchpad and plug it back in. If it says "couldn't open", that's the same cause.
 - Turn it off in **Settings → Playback → Launchpad**. Unplugging it mid-show is fine: the app says so and carries on.
 
 ## Intermission

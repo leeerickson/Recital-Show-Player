@@ -55,7 +55,7 @@
   }
 
   window.Launchpad = function (api) {
-    const st = { access: null, devs: [], scroll: 0, scrollKey: '', last: new Map(), holdStop: 0, lastPress: new Map(), timer: 0, status: 'Looking for a Launchpad…', test: null, seen: false,
+    const st = { access: null, devs: [], scroll: 0, scrollKey: '', last: new Map(), holdStop: 0, lastPress: new Map(), timer: 0, status: 'Looking for a Launchpad…', test: null, seen: false, rx: { count: 0, last: '', ports: null, openErr: '' }, blink: new Map(),
       beat: { active: false, hist: [], last: 0, lastReal: 0, ivs: [], period: 0, n: 0, phase: '' } };
     const enabledOn = () => api.enabled();
 
@@ -110,6 +110,8 @@
         }
         for (let r = 0; r < 8; r++) set('side', r, 0, b.phase === 'hit' && b.n % 4 === 0 ? 'white' : col);
       }
+      const now = Date.now();
+      for (const [k, until] of st.blink) { if (until < now) { st.blink.delete(k); continue; } const s = out.get(k); if (s) out.set(k, { ...s, col: 'white', mode: 'static' }); }
       return { out, list, w0 };
     }
     function press(p) {
@@ -192,13 +194,30 @@
     function programmer(dev, on) { if (dev.model.dev != null) send(dev, [0xF0, 0x00, 0x20, 0x29, 0x02, dev.model.dev, 0x0E, on ? 1 : 0, 0xF7]); }
 
     // ---- finding the Launchpad (and when it's plugged in or out) ----
-    function onMessage(dev, e) {
-      const d = e.data; if (!d || d.length < 3 || !enabledOn()) return;
-      const s = d[0] & 0xF0; if (s !== 0x90 && s !== 0x80 && s !== 0xB0) return;
-      const p = decode(dev.model, d[0], d[1]); if (!p) return;
-      const down = s !== 0x80 && d[2] > 0;
-      if (down) press(p); else release(p);
+    // What came in from the Launchpad, for Settings (so a press that does nothing can be told apart from one that never arrived)
+    const hex = d => Array.from(d.slice(0, 3), b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+    function heard(port, d, what) {
+      st.rx.count++; st.rx.last = `${hex(d)} from ${port ? port.name : '?'}: ${what}`;
+      if (st.rx.count <= 20) api.log('launchpad in', st.rx.last);
+      clearTimeout(st.rx.t); st.rx.t = setTimeout(() => api.changed(), 60);
     }
+    function onMessage(dev, e, port) {
+      const d = e.data; if (!d || !d.length || d[0] === 0xF8 || d[0] === 0xFE) return; // clock and active sensing
+      if (d.length < 3) return heard(port, d, 'ignored');
+      const s = d[0] & 0xF0;
+      if (s !== 0x90 && s !== 0x80 && s !== 0xB0) return heard(port, d, 'ignored (not a pad)');
+      let p = decode(dev.model, d[0], d[1]);
+      if (!p && dev.model.id === 'old') { const alt = decode(MODELS[0], d[0], d[1]); if (alt) { p = alt; dev.model = MODELS[0]; dev.lit.clear(); api.log('launchpad', 'pads look like a Mini MK3: switching'); } }
+      const down = s !== 0x80 && d[2] > 0;
+      if (!p) return heard(port, d, 'not a pad the app uses');
+      const where = p.kind === 'grid' ? `row ${p.r + 1}, pad ${p.c + 1}` : p.kind === 'top' ? `top button ${p.c + 1}` : `side button ${p.r + 1}`;
+      if (!enabledOn()) return heard(port, d, `${where} (the Launchpad is turned off in Settings)`);
+      heard(port, d, `${where} ${down ? 'pressed' : 'released'}`);
+      if (down) { blink(p); press(p); } else release(p);
+    }
+    // every press flashes its pad white for a moment, so it's clear the app got it
+    function blink(p) { st.blink.set(`${p.kind}:${p.r || 0}:${p.c || 0}`, Date.now() + 150); draw(); setTimeout(draw, 160); }
+    function portName(p) { return `${p.name}${p.connection === 'open' ? '' : p.connection === 'pending' ? ' (waiting)' : ' (not open)'}`; }
     function scan() {
       const a = st.access; if (!a) return;
       const ins = [...a.inputs.values()], outs = [...a.outputs.values()], found = new Map();
@@ -210,7 +229,16 @@
       const before = st.devs.map(d => d.name).join(','), now = [...found.values()];
       st.devs.forEach(d => d.in.forEach(p => { p.onmidimessage = null; }));
       st.devs = now.map(d => ({ ...d, lit: new Map(), logo: null }));
-      for (const dev of st.devs) { dev.in.forEach(p => { p.onmidimessage = e => onMessage(dev, e); }); programmer(dev, true); if (dev.model.id === 'old') send(dev, [0xB0, 0, 0]); }
+      // a Launchpad's input and output can show up with different maker names: then it's one Launchpad, not two
+      if (st.devs.length > 1) { const byModel = new Map(); for (const d of st.devs) { const k = d.model.id, m = byModel.get(k); if (m) { m.in.push(...d.in); m.out.push(...d.out); } else byModel.set(k, d); } st.devs = [...byModel.values()]; }
+      for (const dev of st.devs) {
+        // open the ports outright (setting onmidimessage is meant to, but say so if another program has them)
+        dev.in.forEach(p => { p.onmidimessage = e => onMessage(dev, e, p); if (p.open) p.open().catch(err => { st.rx.openErr = `${p.name}: ${err.message || err}`; api.log('launchpad open failed', st.rx.openErr); api.changed(); }); });
+        dev.out.forEach(p => { if (p.open) p.open().catch(() => {}); });
+        programmer(dev, true); if (dev.model.id === 'old') send(dev, [0xB0, 0, 0]);
+      }
+      st.rx.ports = { in: ins.filter(p => modelOf(p.name)), out: outs.filter(p => modelOf(p.name)), other: [...ins, ...outs].filter(p => !modelOf(p.name)).map(p => p.name) };
+      if (st.devs.length) api.log('launchpad ports', 'in: ' + st.rx.ports.in.map(p => p.name).join(', '), 'out: ' + st.rx.ports.out.map(p => p.name).join(', '));
       const names = st.devs.map(d => d.name).join(',');
       if (st.devs.length) st.seen = true;
       st.status = st.devs.length ? `${st.devs.map(d => d.name).join(' and ')} connected: the pads run the show.` : 'No Launchpad connected. Plug one in with its USB cable.';
@@ -235,11 +263,19 @@
       const dev = { model: m, name: m.name, in: [], out: [{ send: b => sent.push(Array.from(b)) }], lit: new Map(), logo: null };
       st.devs = [dev]; st.seen = true; if (!st.beatTimer) st.beatTimer = setInterval(beatTick, 20); programmer(dev, true); st.status = `${m.name} connected: the pads run the show.`; draw(); api.changed();
       return {
-        sent, press: (kind, r, c) => { const a = addr(m, kind, r, c); onMessage(dev, { data: [a.cc ? 0xB0 : 0x90, a.n, 127] }); },
+        sent, raw: bytes => onMessage(dev, { data: Uint8Array.from(bytes) }, { name: 'Test port', connection: 'open' }), press: (kind, r, c) => { const a = addr(m, kind, r, c); onMessage(dev, { data: [a.cc ? 0xB0 : 0x90, a.n, 127] }); },
         release: (kind, r, c) => { const a = addr(m, kind, r, c); onMessage(dev, { data: [a.cc ? 0xB0 : 0x90, a.n, 0] }); },
         lit: (kind, r, c) => dev.lit.get(`${kind}:${r}:${c}`) || '', addr: (kind, r, c) => addr(m, kind, r, c), detach: () => { st.devs = []; api.changed(); }, listeners
       };
     }
-    return { start, stop, draw, scan, attachTest, beatInfo, get seen() { return st.seen; }, get status() { return st.status; }, get devices() { return st.devs.map(d => d.name); }, modelOf };
+    function diag() {
+      const r = st.rx, P = r.ports, out = [];
+      if (P && (P.in.length || P.out.length)) out.push(`Launchpad ports: in ${P.in.map(portName).join(', ') || 'none'} · out ${P.out.map(portName).join(', ') || 'none'}`);
+      if (P && P.other.length) out.push(`Other MIDI devices: ${P.other.join(', ')}`);
+      if (r.openErr) out.push(`Couldn't open ${r.openErr}. Another program may be using the Launchpad: close Ableton Live, Novation Components or any other music app, then unplug it and plug it back in.`);
+      if (st.devs.length) out.push(r.count ? `Last received (${r.count}): ${r.last}` : 'Nothing received from the Launchpad yet: press a pad. If this stays empty, another program has the Launchpad\'s input. Close other music apps, then unplug it and plug it back in.');
+      return out;
+    }
+    return { start, stop, draw, scan, attachTest, beatInfo, diag, get seen() { return st.seen; }, get status() { return st.status; }, get devices() { return st.devs.map(d => d.name); }, modelOf };
   };
 })();
