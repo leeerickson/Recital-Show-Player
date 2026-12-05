@@ -97,6 +97,8 @@
     xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10, fillerAuto: true, autoResume: true, trimNew: true };
   const ROOM_KEYS = ['masterDb', 'balance', 'trimL', 'trimR'];
   const fx = { knobs: {}, view: 'simple', raf: 0 };
+  // Show from the website: what the desk knows about the website's playlist (see the section further down).
+  const web = { known: 0, dismissed: 0, busy: false, doc: null, rows: null, undo: null, lastPoll: 0, prog: null, error: '' };
   const newShow = () => ({ id: uid(), name: 'Recital', tracks: [], breaks: [], filler: [], fillerOpts: { loop: true, shuffle: false, levelDb: -6 }, hotCues: Array(8).fill(null) });
   const S = {
     settings: { ...DEFAULTS, geq: Array(32).fill(0) }, show: newShow(), filePath: null, dirty: false, selectedId: null,
@@ -1945,6 +1947,7 @@
     [...S.show.tracks, ...S.show.filler].forEach(t => queueAnalysis(t));
     S.show.hotCues.filter(Boolean).forEach(hc => queueAnalysis(hc, { buffer: true }));
     changed({ quiet: true }); pushProgram();
+    web.known = S.show.wp ? S.show.wp.rev || 0 : 0; web.dismissed = 0; web.lastPoll = 0; web.undo = null; unbanner('web'); webPaint();
   }
   on('bNew', 'click', async () => { if (await confirmLoseChanges()) { loadShow(newShow(), null, false); } });
   on('bOpen', 'click', () => openShow());
@@ -1955,7 +1958,7 @@
   desk.onIncomingShow(safe(p => openShow(p)));
   desk.onMenu(safe(name => {
     const acts = { new: () => $('bNew').click(), open: () => openShow(), save: () => save(), saveas: () => save(true), add: () => $('bAdd').click(),
-      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), showmode: () => setShowMode(), keys: () => $('dlgKeys').showModal() };
+      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), website: () => openWeb(), showmode: () => setShowMode(), keys: () => $('dlgKeys').showModal() };
     (acts[name] || (() => {}))();
   }));
 
@@ -2605,6 +2608,492 @@
   });
   on('intScreen', 'change', () => { S.settings.intScreen = $('intScreen').checked; saveSettings(); updateOutTimes(); });
 
+  /* ---------- show from the website (Recital Live playlist) ----------
+     The studio builds the show in WordPress and publishes it; the desk downloads it. The website owns the show's
+     content (order, names, notes, props, music, intermissions, lobby music, hot sounds); the desk owns the sound
+     (levels, trims, fades, EQ). Cues can be changed in both places. A linked show keeps
+     S.show.wp = { code, rev, base, info }, where base is the website version last applied here, so a three-way
+     comparison can tell website changes from changes made at the desk. Nothing is ever applied by itself. */
+  function webLinked() { return !!(S.show.wp && S.show.wp.code && S.show.wp.base); }
+  function webCfg() { return webLinked() ? parseWpCode(S.show.wp.code) : null; }
+  const WEB_FIELDS = ['title', 'dance', 'class', 'notes', 'transition', 'xfade', 'enabled', 'show_props', 'props'];
+  const WEB_WORDS = { title: 'song title', dance: 'dance', class: 'class', notes: 'notes', transition: 'what happens after it', xfade: 'crossfade length', enabled: 'in or out of the show', show_props: 'props on phones', props: 'props' };
+  const same = (a, b) => JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b);
+  const r1 = n => Math.round((+n || 0) * 10) / 10;
+  const shaOf = (doc, id) => id && doc.files && doc.files[id] ? doc.files[id].sha256 : '';
+  const cueSnap = c => ({ id: c.id, t: r1(c.t), type: c.type, text: c.text || '' });
+  // A published playlist reduced to what's compared: file fingerprints instead of file ids.
+  function webSnap(doc) {
+    const item = it => it.kind === 'break' ? { id: it.id, kind: 'break', minutes: it.minutes, message: it.message || '' }
+      : { id: it.id, kind: 'track', title: it.title || '', dance: it.dance || '', class: it.class || '', notes: it.notes || '', transition: it.transition, xfade: it.xfade, enabled: it.enabled !== false, show_props: it.show_props !== false, props: (it.props || []).slice(), cues: (it.cues || []).map(cueSnap), sha: shaOf(doc, it.file) };
+    return { show: { ...(doc.show || {}) }, items: (doc.items || []).map(item), lobby: (doc.lobby || []).map(l => ({ id: l.id, title: l.title || '', sha: shaOf(doc, l.file) })),
+      hots: Array.from({ length: 8 }, (_, i) => { const hc = (doc.hots || [])[i]; return hc ? { id: hc.id, label: hc.label || '', color: hc.color || 1, sha: shaOf(doc, hc.file) } : null; }) };
+  }
+  // The same view of the show as it is here.
+  const fileSha = x => x.wp ? (x.wp.path === x.path ? x.wp.sha : 'here:' + x.path) : '';
+  function webOurs() {
+    const items = [];
+    for (const t of S.show.tracks) {
+      items.push({ id: t.id, kind: 'track', title: t.title || '', dance: t.dance || '', class: t.cls || '', notes: t.notes || '', transition: t.transition, xfade: r1(t.xfade), enabled: t.enabled !== false, show_props: t.showProps !== false,
+        props: t.props.map(p => p.text).filter(Boolean), cues: t.cues.slice().sort((a, b) => a.t - b.t).map(cueSnap), sha: fileSha(t), here: !t.wp });
+      const b = breakAfter(t.id); if (b) items.push({ id: b.id, kind: 'break', minutes: b.minutes, message: b.message || '' });
+    }
+    return { show: { ...((S.show.wp && S.show.wp.info) || {}), title: S.show.name }, items, lobby: S.show.filler.map(f => ({ id: f.id, title: f.title || '', sha: fileSha(f), here: !f.wp })),
+      hots: S.show.hotCues.map(hc => hc ? { id: hc.id, label: hc.label || '', color: hc.color || 1, sha: fileSha(hc), here: !hc.wp } : null) };
+  }
+  const tracksOf = snap => snap.items.filter(i => i.kind === 'track');
+  const nameOf = (it, n) => `${n ? `#${n} ` : ''}${it.title || 'Untitled song'}${it.dance ? ` (${it.dance})` : ''}`;
+  const numIn = (snap, id) => { let n = 0; for (const it of snap.items) { if (it.kind === 'track' && it.enabled) n++; if (it.id === id) return it.enabled ? n : 0; } return 0; };
+  const show1 = v => v === true ? 'yes' : v === false ? 'no' : Array.isArray(v) ? (v.join(', ') || 'none') : (v === '' || v == null ? 'empty' : String(v).length > 60 ? String(v).slice(0, 57) + '…' : String(v));
+
+  // Turns website item fields into the desk's track fields.
+  function webApplyFields(t, it, fields) {
+    for (const f of fields) {
+      if (f === 'class') t.cls = it.class;
+      else if (f === 'show_props') t.showProps = it.show_props;
+      else if (f === 'props') { const old = t.props; t.props = it.props.map(text => old.find(p => p.text === text) || { id: uid(), text }); }
+      else t[f] = it[f];
+    }
+  }
+  // The three-way comparison: one row per change, each with what it does if ticked.
+  function webRows(base, theirs, ours) {
+    const rows = [], L = S.live, live = L.state === 'playing' || L.state === 'paused' || (L.state === 'standby' && L.played.size > 0);
+    const busyIds = new Set([L.currentId, L.standbyId, active && active.track ? active.track.id : null].filter(Boolean));
+    const B = new Map(base.items.map(i => [i.id, i])), T = new Map(theirs.items.map(i => [i.id, i])), O = new Map(ours.items.map(i => [i.id, i]));
+    const lockIf = id => live && busyIds.has(id) ? 'Playing or standing by now. Apply this after the song.' : '';
+    // Show details
+    const infoKeys = ['title', 'date', 'time', 'doors', 'venue', 'notes'];
+    const infoChanged = infoKeys.filter(k => !same(base.show[k] || '', theirs.show[k] || ''));
+    if (infoChanged.length) {
+      const nameClash = infoChanged.includes('title') && S.show.name !== (base.show.title || '') && S.show.name !== theirs.show.title;
+      rows.push({ key: 'info', label: 'Show details changed', detail: infoChanged.map(k => `${k === 'title' ? 'show name' : k}: ${show1(base.show[k])} → ${show1(theirs.show[k])}`).join('\n'),
+        conflict: nameClash ? `The show is called “${S.show.name}” here.` : '', apply: (ctx, useMine) => {
+          S.show.wp.info = { date: theirs.show.date || '', time: theirs.show.time || '', doors: theirs.show.doors || '', venue: theirs.show.venue || '', notes: theirs.show.notes || '' };
+          if (infoChanged.includes('title') && !(nameClash && useMine)) S.show.name = theirs.show.title;
+        } });
+    }
+    // Songs added, changed and removed on the website
+    for (const it of tracksOf(theirs)) {
+      const b = B.get(it.id), o = O.get(it.id), n = numIn(theirs, it.id);
+      if (!b && !o) { rows.push({ key: 'add:' + it.id, kind: 'add', id: it.id, label: `Added ${nameOf(it, n)}`, detail: it.sha ? '' : 'No music on the website yet.', file: it.sha, apply: ctx => ctx.add(it) }); continue; }
+      if (!b && o) continue; // already here
+      if (b && !o) {
+        if (!same(b, it)) rows.push({ key: 'readd:' + it.id, kind: 'add', id: it.id, off: true, label: `Changed on the website: ${nameOf(it, n)}`, detail: 'It was removed here. Tick to add it back.', file: it.sha, apply: ctx => ctx.add(it) });
+        continue;
+      }
+      // Fields
+      const take = [], clash = [];
+      for (const f of WEB_FIELDS) {
+        if (same(it[f], b[f]) || same(o[f], it[f])) continue;
+        (same(o[f], b[f]) ? take : clash).push(f);
+      }
+      if (take.length || clash.length) {
+        rows.push({ key: 'edit:' + it.id, id: it.id, label: `Changed ${nameOf(it, n)}: ${[...take, ...clash].map(f => WEB_WORDS[f]).join(', ')}`,
+          detail: [...take, ...clash].map(f => `${WEB_WORDS[f]}: ${show1(b[f])} → ${show1(it[f])}${clash.includes(f) ? `   (here: ${show1(o[f])})` : ''}`).join('\n'),
+          conflict: clash.length ? `Also changed here: ${clash.map(f => WEB_WORDS[f]).join(', ')}.` : '',
+          apply: (ctx, useMine) => { const t = byId(it.id); if (t) webApplyFields(t, it, useMine ? take : [...take, ...clash]); } });
+      }
+      // Music
+      if (it.sha !== b.sha) {
+        const mine = o.sha !== b.sha;
+        rows.push({ key: 'music:' + it.id, id: it.id, label: it.sha ? `New music for ${nameOf(it, n)}` : `Music removed from ${nameOf(it, n)} on the website`, file: it.sha,
+          detail: it.sha ? 'Downloaded before anything changes. Trims and the loudness measurement start fresh.' : 'The song stays here with its current music.',
+          conflict: mine ? 'The music was also replaced here.' : '', locked: lockIf(it.id),
+          apply: (ctx, useMine) => { if (mine && useMine) return; const t = byId(it.id); if (t && it.sha) ctx.music(t, it.sha); } });
+      }
+      // Cues: compared one by one, so cues added here are kept.
+      const bc = new Map(b.cues.map(c => [c.id, c])), tc = new Map(it.cues.map(c => [c.id, c])), oc = new Map(o.cues.map(c => [c.id, c]));
+      const cueTake = [], cueClash = [];
+      let added = 0, changedN = 0, removed = 0;
+      for (const c of it.cues) {
+        const was = bc.get(c.id), here = oc.get(c.id);
+        if (!was) { if (!here) { cueTake.push({ op: 'add', c }); added++; } else if (!same(here, c)) cueClash.push({ op: 'set', c }); continue; }
+        if (same(was, c)) continue;
+        if (!here) continue; // deleted here: stays deleted
+        if (same(here, was)) { cueTake.push({ op: 'set', c }); changedN++; } else if (!same(here, c)) cueClash.push({ op: 'set', c });
+      }
+      for (const c of b.cues) {
+        if (tc.has(c.id)) continue;
+        const here = oc.get(c.id); if (!here) continue;
+        if (same(here, c)) { cueTake.push({ op: 'del', c }); removed++; } else cueClash.push({ op: 'del', c });
+      }
+      if (cueTake.length || cueClash.length) {
+        const parts = [added && `${added} added`, changedN && `${changedN} changed`, removed && `${removed} removed`, cueClash.length && `${cueClash.length} also changed here`].filter(Boolean);
+        rows.push({ key: 'cues:' + it.id, id: it.id, label: `Cues for ${nameOf(it, n)}: ${parts.join(', ')}`,
+          detail: [...cueTake, ...cueClash].slice(0, 8).map(x => `${x.op === 'del' ? 'remove' : x.op === 'add' ? 'add' : 'change'} ${fmt(x.c.t, true)} ${x.c.type}: ${x.c.text}`).join('\n') + (cueTake.length + cueClash.length > 8 ? '\n…' : ''),
+          conflict: cueClash.length ? 'Some of these cues were also changed here.' : '', locked: lockIf(it.id),
+          apply: (ctx, useMine) => {
+            const t = byId(it.id); if (!t) return;
+            for (const x of useMine ? cueTake : [...cueTake, ...cueClash]) {
+              const i = t.cues.findIndex(c => c.id === x.c.id);
+              if (x.op === 'del') { if (i >= 0) t.cues.splice(i, 1); }
+              else if (i >= 0) Object.assign(t.cues[i], { t: x.c.t, type: x.c.type, text: x.c.text });
+              else t.cues.push({ id: x.c.id, t: x.c.t, type: x.c.type, text: x.c.text });
+            }
+            t.cues.sort((a, c) => a.t - c.t);
+          } });
+      }
+    }
+    for (const b of tracksOf(base)) {
+      if (T.has(b.id) || !O.has(b.id)) continue;
+      rows.push({ key: 'del:' + b.id, id: b.id, label: `Removed ${nameOf(O.get(b.id), numIn(ours, b.id))}`, detail: 'Its music stays in the show folder.', locked: lockIf(b.id),
+        apply: () => { S.show.tracks = S.show.tracks.filter(t => t.id !== b.id); S.show.breaks = (S.show.breaks || []).filter(x => x.afterId !== b.id); if (S.selectedId === b.id) S.selectedId = null; } });
+    }
+    // Running order (songs from the website only; songs added here keep their place)
+    const orderOf = (snap, keep) => tracksOf(snap).map(i => i.id).filter(id => keep(id));
+    const common = id => T.has(id) && B.has(id);
+    if (!same(orderOf(base, common), orderOf(theirs, common))) {
+      const now = S.show.tracks.map(t => t.id), next = webOrder(now, theirs);
+      const watch = [...busyIds].map(id => [now.indexOf(id), now[now.indexOf(id) + 1]]);
+      const moved = live && [...busyIds].some((id, i) => next.indexOf(id) !== watch[i][0] || next[next.indexOf(id) + 1] !== watch[i][1]);
+      rows.push({ key: 'order', kind: 'order', label: 'Running order changed', detail: tracksOf(theirs).filter(i => i.enabled).map((i, k) => `${k + 1}. ${i.title || 'Untitled'}`).slice(0, 30).join('\n'),
+        locked: moved ? 'It would change what plays next. Apply it after this song, or in the intermission.' : '', apply: ctx => { ctx.reorder = true; } });
+    }
+    // Intermissions
+    const brk = snap => snap.items.reduce((acc, it, i) => { if (it.kind === 'break') { const prev = snap.items.slice(0, i).reverse().find(x => x.kind === 'track'); acc.push([prev ? prev.id : '', it.minutes, it.message]); } return acc; }, []);
+    if (!same(brk(base), brk(theirs))) {
+      rows.push({ key: 'breaks', label: 'Intermissions changed', detail: brk(theirs).map(([after, m, msg]) => `${m} min after ${(T.get(after) || {}).title || 'the start'}${msg ? ` · ${msg}` : ''}`).join('\n') || 'No intermissions now.',
+        apply: () => {
+          const fromWeb = new Set(tracksOf(theirs).map(i => i.id));
+          const keep = (S.show.breaks || []).filter(x => !fromWeb.has(x.afterId));
+          S.show.breaks = keep.concat(brk(theirs).filter(([after]) => after && S.show.tracks.some(t => t.id === after)).map(([after, minutes, message], k) => ({ id: theirs.items.filter(i => i.kind === 'break')[k].id, afterId: after, minutes, message: message || '' })));
+        } });
+    }
+    // Lobby music
+    if (!same(base.lobby, theirs.lobby)) {
+      const add = theirs.lobby.filter(l => !base.lobby.some(x => x.id === l.id)).length, gone = base.lobby.filter(l => !theirs.lobby.some(x => x.id === l.id)).length;
+      rows.push({ key: 'lobby', label: `Lobby music changed${add || gone ? `: ${[add && `${add} added`, gone && `${gone} removed`].filter(Boolean).join(', ')}` : ''}`, detail: theirs.lobby.map(l => l.title).slice(0, 12).join('\n'),
+        files: theirs.lobby.map(l => l.sha).filter(Boolean), locked: fillerState.playing && base.lobby.some(l => l.id === fillerState.id && !theirs.lobby.some(x => x.id === l.id && x.sha === l.sha)) ? 'That music is playing now.' : '',
+        apply: ctx => ctx.lobby(theirs.lobby) });
+    }
+    // Hot sounds
+    theirs.hots.forEach((hc, i) => {
+      const b = base.hots[i], o = ours.hots[i];
+      if (same(b, hc) || same(o && { id: o.id, label: o.label, color: o.color, sha: o.sha }, hc)) return;
+      const mine = !same(o && { id: o.id, label: o.label, color: o.color, sha: o.sha }, b);
+      rows.push({ key: 'hot:' + i, label: hc ? `Hot sound ${i + 1}: ${hc.label || 'changed'}` : `Hot sound ${i + 1} removed`, file: hc && hc.sha, conflict: mine ? 'This button was also changed here.' : '',
+        locked: o && E.hotPlaying(o.id) ? 'It is playing now.' : '', apply: (ctx, useMine) => { if (!(mine && useMine)) ctx.hot(i, hc); } });
+    });
+    return rows;
+  }
+  // The new order: songs from the website in its order; songs added here stay after the song they followed.
+  function webOrder(now, theirs) {
+    const want = tracksOf(theirs).map(i => i.id), inWeb = new Set(want);
+    const slots = now.filter(id => inWeb.has(id)), sorted = slots.slice().sort((a, b) => want.indexOf(a) - want.indexOf(b));
+    let k = 0; return now.map(id => inWeb.has(id) ? sorted[k++] : id);
+  }
+
+  // Makes a desk track from a website song.
+  function webTrack(it, info, doc) {
+    const t = makeTrack(info && info.exists ? info : { path: '', name: it.title || 'Untitled', size: 0, mtime: 0 });
+    t.id = it.id;
+    webApplyFields(t, { ...it, props: it.props || [] }, WEB_FIELDS);
+    t.title = it.title || t.title;
+    t.cues = (it.cues || []).map(c => ({ id: c.id, t: c.t, type: c.type, text: c.text }));
+    t.wp = { sha: it.sha || shaOf(doc, it.file) || '', path: t.path };
+    if (!t.wp.sha) delete t.wp.sha;
+    return t;
+  }
+  // Downloads the files a set of fingerprints needs, into the show folder. Returns sha -> media info.
+  async function webFetchFiles(doc, shas, folder) {
+    const want = [...new Set(shas.filter(Boolean))];
+    const list = Object.values(doc.files || {}).filter(f => want.includes(f.sha256));
+    if (!list.length) return { got: {}, errors: [] };
+    web.prog = { done: 0, total: list.length, bytes: 0, totalBytes: list.reduce((a, f) => a + f.size, 0), name: '' }; webPaint();
+    const r = await desk.plDownload(folder, list.map(f => ({ id: f.id, url: f.url, size: f.size, sha256: f.sha256, name: f.name })));
+    web.prog = null;
+    const byId2 = r.files || {}, paths = Object.values(byId2), infos = paths.length ? await desk.statMedia(paths) : [];
+    const got = {}; list.forEach(f => { const p = byId2[f.id]; if (p) got[f.sha256] = infos[paths.indexOf(p)]; });
+    return { got, errors: r.errors || [], cancelled: r.cancelled, error: r.error };
+  }
+  const webFolder = async () => S.filePath ? S.filePath.replace(/[\\/][^\\/]+$/, '') : (await desk.plFolder(S.show.name)).folder;
+
+  // Applies the ticked rows: files first, then everything at once, with a copy of the show kept before.
+  async function webApply(doc, rows) {
+    const theirs = webSnap(doc), picked = rows.filter(r => r.on && !r.locked);
+    const shas = picked.flatMap(r => [r.file, ...(r.files || [])]);
+    web.busy = true; webPaint();
+    try {
+      const { got, errors, cancelled, error } = await webFetchFiles(doc, shas, await webFolder());
+      if (cancelled) { toast('Download cancelled. Nothing was changed.'); return false; }
+      if (error) throw new Error(error);
+      const before = cleanForSave();
+      if (S.filePath) { try { await desk.showBackup(S.filePath, before, `before website version ${doc.rev}`); } catch (err) { log('backup failed', err.message); } }
+      const ctx = {
+        reorder: false,
+        add(it) {
+          if (byId(it.id)) return;
+          const info = got[it.sha || shaOf(doc, it.file)], t = webTrack(it, info, doc);
+          // After the song it follows on the website (or first).
+          const prev = theirs.items.slice(0, theirs.items.findIndex(x => x.id === it.id)).reverse().find(x => x.kind === 'track' && byId(x.id));
+          const at = prev ? S.show.tracks.findIndex(x => x.id === prev.id) + 1 : 0;
+          S.show.tracks.splice(at, 0, t);
+          queueAnalysis(t);
+        },
+        music(t, sha) {
+          const info = got[sha]; if (!info || !info.exists) return;
+          Object.assign(t, { path: info.path, name: info.name, sig: { size: info.size, mtime: info.mtime }, an: null, startAt: 0, endAt: 0, duration: 0, missing: false });
+          t.wp = { ...(t.wp || {}), sha, path: info.path };
+          queueAnalysis(t);
+        },
+        lobby(list) {
+          const old = new Map(S.show.filler.filter(f => f.wp).map(f => [f.id, f]));
+          const made = list.map(l => {
+            const f = old.get(l.id), info = got[l.sha];
+            if (f && f.wp.sha === l.sha) { f.title = l.title || f.title; return f; }
+            if (!info || !info.exists) return f || null;
+            const t = makeTrack(info); t.id = l.id; t.title = l.title || t.title; t.transition = 'straight'; t.wp = { sha: l.sha, path: info.path }; queueAnalysis(t); return t;
+          }).filter(Boolean);
+          S.show.filler = made.concat(S.show.filler.filter(f => !f.wp));
+        },
+        hot(i, hc) {
+          if (!hc) { S.show.hotCues[i] = null; return; }
+          const cur = S.show.hotCues[i], info = got[hc.sha];
+          if (cur && cur.wp && cur.wp.sha === hc.sha) { cur.label = hc.label || cur.label; cur.color = hc.color; return; }
+          if (!info || !info.exists) return;
+          const slot = { id: hc.id, label: hc.label || info.name.replace(/\.[^.]+$/, '').slice(0, 24), color: hc.color || (i % 6) + 1, levelDb: cur ? cur.levelDb || 0 : 0, duck: cur ? cur.duck !== false : true };
+          Object.assign(slot, { path: info.path, name: info.name, sig: { size: info.size, mtime: info.mtime }, an: null, bad: false, wp: { sha: hc.sha, path: info.path } });
+          S.show.hotCues[i] = slot; queueAnalysis(slot, { buffer: true });
+        }
+      };
+      // Adds first (so the order can place them), then the rest, then the order.
+      const firstAdds = picked.filter(r => r.kind === 'add'), rest = picked.filter(r => r.kind !== 'add');
+      firstAdds.forEach(r => r.apply(ctx, false));
+      rest.forEach(r => r.apply(ctx, r.choice === 'mine'));
+      if (ctx.reorder) { const ids = webOrder(S.show.tracks.map(t => t.id), theirs); S.show.tracks = ids.map(id => byId(id)); }
+      // The website version is now the base, whatever was left unticked.
+      S.show.wp.rev = doc.rev; S.show.wp.base = theirs; web.known = Math.max(web.known, doc.rev); web.undo = { show: before, rev: doc.rev };
+      changed(); renderLists(); renderInspector(); renderHots(); pushProgram();
+      if (S.filePath) await save();
+      unbanner('web');
+      const n = picked.length;
+      banner('web-done', `Applied ${n} change${n === 1 ? '' : 's'} from website version ${doc.rev}.${errors.length ? ` ${errors.length} file${errors.length === 1 ? '' : 's'} couldn't be downloaded: ${errors.map(e => e.name).join(', ')}.` : ''}${S.filePath ? ' A copy of the show from before is next to the show file.' : ''}`, errors.length ? 'warn' : 'info', [{ label: 'Undo', fn: webUndo }]);
+      log('website changes applied', { rev: doc.rev, rows: picked.map(r => r.key), errors: errors.length });
+      return true;
+    } catch (err) { toast(`Couldn't apply the website changes: ${err.message}`, 7000); log('website apply failed', err.message); return false; }
+    finally { web.busy = false; webPaint(); }
+  }
+  function webUndo() {
+    if (!web.undo) return;
+    if (S.live.state === 'playing' || S.live.state === 'paused') { toast('Stop the music before undoing the website changes.'); return; }
+    const u = web.undo; web.undo = null;
+    loadShow(u.show, S.filePath, true);
+    unbanner('web-done');
+    toast(`Went back to before website version ${u.rev}. Save to keep it.`, 5000);
+    webCheck(true);
+  }
+
+  // A new show from the website: download everything, build the show, save it in its own folder.
+  async function webImport(doc, code, where) {
+    if (!(await confirmLoseChanges())) return false;
+    const folder = where.folder;
+    web.busy = true; webPaint();
+    try {
+      const snap = webSnap(doc);
+      const shas = [...snap.items.map(i => i.sha), ...snap.lobby.map(l => l.sha), ...snap.hots.map(hc => hc && hc.sha)];
+      const { got, errors, cancelled, error } = await webFetchFiles(doc, shas, folder);
+      if (cancelled) { toast('Download cancelled.'); return false; }
+      if (error) throw new Error(error);
+      const show = newShow();
+      show.name = doc.show.title || 'Recital';
+      for (const it of doc.items) if (it.kind === 'track') show.tracks.push(webTrack(it, got[shaOf(doc, it.file)], doc));
+      doc.items.forEach((it, i) => {
+        if (it.kind !== 'break') return;
+        const prev = doc.items.slice(0, i).reverse().find(x => x.kind === 'track');
+        if (prev && !show.breaks.some(b => b.afterId === prev.id)) show.breaks.push({ id: it.id, afterId: prev.id, minutes: it.minutes, message: it.message || '' });
+      });
+      for (const l of doc.lobby || []) { const info = got[shaOf(doc, l.file)]; if (!info || !info.exists) continue; const t = makeTrack(info); t.id = l.id; t.title = l.title || t.title; t.transition = 'straight'; t.wp = { sha: info && shaOf(doc, l.file), path: info.path }; show.filler.push(t); }
+      (doc.hots || []).forEach((hc, i) => {
+        if (!hc || i > 7) return; const info = got[shaOf(doc, hc.file)]; if (!info || !info.exists) return;
+        show.hotCues[i] = { id: hc.id, label: hc.label || info.name.replace(/\.[^.]+$/, '').slice(0, 24), color: hc.color || (i % 6) + 1, levelDb: 0, duck: true, path: info.path, name: info.name, sig: { size: info.size, mtime: info.mtime }, an: null, wp: { sha: shaOf(doc, hc.file), path: info.path } };
+      });
+      show.wp = { code, rev: doc.rev, base: snap, info: { date: doc.show.date || '', time: doc.show.time || '', doors: doc.show.doors || '', venue: doc.show.venue || '', notes: doc.show.notes || '' } };
+      // Save first, in the show folder, then open it like any show.
+      const r = await desk.saveShow(where.showPath, JSON.parse(JSON.stringify(show, (k, v) => k === '_fresh' ? undefined : v)), false);
+      loadShow(show, r ? r.path : null, !r);
+      web.known = doc.rev; web.dismissed = 0;
+      // Phones can use the same connection code.
+      if (!S.settings.wpCode) { S.settings.wpCode = code; saveSettings(); configureWp(); }
+      const missing = doc.items.filter(it => it.kind === 'track' && it.enabled !== false && !it.file).length;
+      toast(`Downloaded “${show.name}” from the website (version ${doc.rev}).`, 5000);
+      if (errors.length || missing) banner('web-done', [errors.length && `${errors.length} file${errors.length === 1 ? '' : 's'} couldn't be downloaded (${errors.map(e => e.name).join(', ')}). Open Website to try again.`, missing && `${missing} song${missing === 1 ? ' has' : 's have'} no music on the website yet.`].filter(Boolean).join(' '), 'warn', errors.length ? [{ label: 'Try again', fn: webFetchMissing }] : []);
+      log('show from website', { rev: doc.rev, tracks: show.tracks.length, errors: errors.length, folder });
+      return true;
+    } catch (err) { toast(`Couldn't get the show: ${err.message}`, 7000); log('website import failed', err.message); return false; }
+    finally { web.busy = false; webPaint(); }
+  }
+  // Songs of a linked show whose music is missing (a failed download): fetch them again.
+  async function webFetchMissing() {
+    const cfg = webCfg(); if (!cfg) return;
+    const r = await desk.plGet(cfg); if (!r.ok) { toast(r.error, 6000); return; }
+    const all = [...S.show.tracks, ...S.show.filler, ...S.show.hotCues.filter(Boolean)];
+    const st = await desk.statMedia(all.map(t => t.path || ''));
+    const need = all.filter((t, i) => t.wp && t.wp.sha && !st[i].exists);
+    if (!need.length) { toast('No music is missing.'); return; }
+    web.busy = true; webPaint();
+    try {
+      const { got, errors } = await webFetchFiles(r.doc, need.map(t => t.wp.sha), await webFolder());
+      let fixed = 0;
+      for (const t of need) { const info = got[t.wp.sha]; if (!info || !info.exists) continue; Object.assign(t, { path: info.path, name: info.name, sig: { size: info.size, mtime: info.mtime }, missing: false }); t.wp.path = info.path; queueAnalysis(t, S.show.hotCues.includes(t) ? { buffer: true } : {}); fixed++; }
+      changed(); renderLists(); renderHots();
+      if (S.filePath && fixed) await save();
+      unbanner('web-done');
+      toast(errors.length ? `Got ${fixed}; ${errors.length} still couldn't be downloaded.` : `Downloaded ${fixed} missing file${fixed === 1 ? '' : 's'}.`, 5000);
+    } finally { web.busy = false; webPaint(); }
+  }
+
+  // Cues changed at the desk go back to the website (only when the desk has the newest version).
+  function webCueChanges() {
+    if (!webLinked()) return {};
+    const base = new Map(tracksOf(S.show.wp.base).map(i => [i.id, i])), out = {};
+    for (const t of S.show.tracks) {
+      const b = base.get(t.id); if (!b || !t.wp) continue;
+      const mine = t.cues.slice().sort((a, c) => a.t - c.t).map(cueSnap);
+      if (!same(mine, b.cues)) out[t.id] = mine;
+    }
+    return out;
+  }
+  async function webSendCues() {
+    const cfg = webCfg(), items = webCueChanges(), n = Object.keys(items).length;
+    if (!cfg || !n) return;
+    web.busy = true; webPaint();
+    try {
+      const r = await desk.plCues(cfg, S.show.wp.rev, items);
+      if (!r.ok) { if (r.stale) { web.known = Math.max(web.known, r.rev || 0); } toast(r.error, 7000); return; }
+      S.show.wp.rev = r.rev; web.known = Math.max(web.known, r.rev);
+      for (const it of S.show.wp.base.items) if (items[it.id]) it.cues = items[it.id];
+      changed(); if (S.filePath) await save();
+      toast(`Sent the cues for ${n} song${n === 1 ? '' : 's'} to the website (version ${r.rev}).${r.kept && r.kept.length ? ' The studio has unpublished cue edits for some of them, which were kept on the website.' : ''}`, 6000);
+      log('cues sent to website', { rev: r.rev, songs: n });
+    } finally { web.busy = false; webPaint(); }
+  }
+
+  // Is there a newer version on the website? Asked every minute, and told by the phones status reply.
+  async function webCheck(force) {
+    if (!webLinked() || sbS.following || web.busy || (!force && Date.now() - web.lastPoll < 55000)) return;
+    web.lastPoll = Date.now();
+    const r = await desk.plGet(webCfg(), S.show.wp.rev);
+    if (!r.ok) { web.error = r.error; webPaint(); return; }
+    web.error = '';
+    web.known = r.doc.rev;
+    if (r.doc.rev <= S.show.wp.rev) { webPaint(); return; }
+    const rows = webRows(S.show.wp.base, webSnap(r.doc), webOurs());
+    if (!rows.length) {
+      // Nothing to do here (for example the website took the desk's own cues): just move on to that version.
+      S.show.wp.rev = r.doc.rev; S.show.wp.base = webSnap(r.doc); changed({ quiet: true }); webPaint(); return;
+    }
+    web.doc = r.doc;
+    webPaint();
+    if (r.doc.rev > web.dismissed) {
+      const h1 = (r.doc.history || []).filter(x => x.rev > S.show.wp.rev).flatMap(x => x.changes || []);
+      const sum = (h1.length ? h1 : rows.map(x => x.label)).slice(0, 3).join('; ');
+      banner('web', `The show on the website changed (version ${r.doc.rev}): ${sum}${(h1.length || rows.length) > 3 ? '…' : ''}`, 'info', [{ label: 'Review', fn: () => openWeb('review') }]);
+      const b = document.querySelector('.banner[data-id="web"] .btn:last-child');
+      if (b) b.addEventListener('click', () => { web.dismissed = r.doc.rev; });
+    }
+  }
+  setInterval(safe(() => webCheck(false)), 5000);
+  desk.onPlRev(safe(p => {
+    const c = webCfg();
+    if (!c || p.url.replace(/\/+$/, '') !== c.url.replace(/\/+$/, '') || p.show !== c.show) return;
+    if (p.rev > S.show.wp.rev && p.rev !== web.known) { web.known = p.rev; webCheck(true); }
+  }));
+  desk.onPlProgress(safe(p => { web.prog = p; webPaint(); }));
+
+  /* The Website dialog: get a show, or (for a linked show) check for changes, send cues, unlink. */
+  let webMode = 'start', webPreview = null;
+  function openWeb(mode) {
+    webMode = mode || (webLinked() ? 'linked' : 'start');
+    if (!$('dlgWeb').open) $('dlgWeb').showModal();
+    if (webMode === 'review') webReview();
+    else webPaint();
+  }
+  async function webReview() {
+    webMode = 'review'; web.rows = null; webPaint();
+    const r = await desk.plGet(webCfg(), S.show.wp.rev);
+    if (!r.ok) { web.error = r.error; webMode = 'linked'; webPaint(); return; }
+    web.doc = r.doc; web.known = r.doc.rev;
+    web.rows = webRows(S.show.wp.base, webSnap(r.doc), webOurs()).map(x => ({ ...x, on: !x.off && !x.locked, choice: 'web' }));
+    webPaint();
+  }
+  const fmtMb = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
+  function webProgress() {
+    const p = web.prog; if (!p) return null;
+    const pct = p.totalBytes ? Math.min(100, Math.round(100 * p.bytes / p.totalBytes)) : 0;
+    return h('div', { class: 'web-sum', id: 'webProg' }, h('span', null, `Downloading ${Math.min(p.done + 1, p.total)} of ${p.total}: ${p.name || ''}`),
+      h('div', { class: 'web-prog', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${pct}%` })),
+      h('span', { class: 'muted' }, `${fmtMb(p.bytes)} of ${fmtMb(p.totalBytes)}`), h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => desk.plCancel() }, 'Cancel')));
+  }
+  function webPaint() {
+    const dot = $('webDot'); if (dot) dot.hidden = !(webLinked() && web.known > S.show.wp.rev);
+    const dlg = $('dlgWeb'); if (!dlg || !dlg.open) return;
+    if (web.prog && $('webProg')) { $('webProg').replaceWith(webProgress()); return; }
+    const body = $('webBody'), kids = [];
+    $('webTitle').textContent = webMode === 'review' ? 'Changes from the website' : webLinked() && webMode !== 'start' ? 'Show from the website' : 'Get the show from the website';
+    if (web.prog) kids.push(webProgress());
+    if (webMode === 'review') {
+      if (!web.rows) kids.push(h('p', { class: 'muted' }, 'Checking the website…'));
+      else if (!web.rows.length) kids.push(h('p', null, `Nothing to change: the show here already matches website version ${web.doc.rev}.`));
+      else {
+        const L = S.live, live = L.state === 'playing' || L.state === 'paused';
+        kids.push(h('p', { class: 'muted' }, `Website version ${web.doc.rev} (this show has version ${S.show.wp.rev}). Untick anything you don't want. Levels, trims, fades and EQ set here are never changed. A copy of the show is kept before anything changes.${live ? ' The show is running: changes to the song playing and the one standing by wait until they are done.' : ''}`));
+        kids.push(h('ul', { class: 'web-list' }, web.rows.map(row => h('li', { class: (row.locked ? 'locked' : '') + (row.conflict ? ' conflict' : '') },
+          h('label', { class: 'web-main' }, h('input', { type: 'checkbox', 'data-key': row.key, checked: row.on && !row.locked, disabled: !!row.locked || web.busy, onchange: e => { row.on = e.target.checked; } }), row.label),
+          row.detail ? h('div', { class: 'web-detail' }, row.detail) : null,
+          row.conflict ? h('div', { class: 'web-choice' }, h('span', { class: 'web-note', style: 'margin:0' }, row.conflict),
+            h('label', null, h('input', { type: 'radio', name: 'wc-' + row.key, value: 'web', checked: row.choice === 'web', onchange: () => { row.choice = 'web'; } }), ' Use the website\'s'),
+            h('label', null, h('input', { type: 'radio', name: 'wc-' + row.key, value: 'mine', checked: row.choice === 'mine', onchange: () => { row.choice = 'mine'; } }), ' Keep mine')) : null,
+          row.locked ? h('div', { class: 'web-note' }, row.locked) : null))));
+        kids.push(h('div', { class: 'web-row-btns' },
+          h('button', { class: 'btn primary', type: 'button', id: 'webApply', disabled: web.busy, onclick: async () => { if (await webApply(web.doc, web.rows)) { webMode = 'linked'; webPaint(); } } }, 'Apply the ticked changes'),
+          h('button', { class: 'btn', type: 'button', disabled: web.busy, onclick: () => { web.dismissed = web.doc.rev; unbanner('web'); $('dlgWeb').close(); } }, 'Not now')));
+      }
+    } else if (webLinked() && webMode !== 'start') {
+      const c = webCfg(), cueN = Object.keys(webCueChanges()).length, newer = web.known > S.show.wp.rev;
+      kids.push(h('div', { class: 'web-sum' }, h('b', null, S.show.name), h('span', null, `From ${c ? c.url.replace(/^https?:\/\//, '').replace(/\/+$/, '') : 'the website'} · version ${S.show.wp.rev}${newer ? ` · the website has version ${web.known}` : ''}`),
+        S.show.wp.info && (S.show.wp.info.date || S.show.wp.info.venue) ? h('span', { class: 'muted' }, [S.show.wp.info.date, S.show.wp.info.time && `starts ${S.show.wp.info.time}`, S.show.wp.info.doors && `doors ${S.show.wp.info.doors}`, S.show.wp.info.venue].filter(Boolean).join(' · ')) : null));
+      if (web.error) kids.push(h('p', { class: 'web-err' }, web.error));
+      kids.push(h('div', { class: 'web-row-btns' },
+        h('button', { class: 'btn primary', type: 'button', id: 'webCheck', disabled: web.busy, onclick: () => webReview() }, newer ? 'Review the changes' : 'Check for changes'),
+        h('button', { class: 'btn', type: 'button', id: 'webSendCues', disabled: web.busy || !cueN, title: newer ? 'Review the website changes first' : '', onclick: () => webSendCues() }, cueN ? `Send cues to the website (${cueN} song${cueN === 1 ? '' : 's'})` : 'Cues match the website'),
+        h('button', { class: 'btn', type: 'button', disabled: web.busy, onclick: () => webFetchMissing() }, 'Download missing music'),
+        h('button', { class: 'btn', type: 'button', disabled: web.busy, onclick: async () => { if (await ask('Stop following the website for this show? The show and its music stay as they are.', 'Unlink', 'Cancel')) { delete S.show.wp; changed(); webMode = 'start'; webPaint(); } } }, 'Unlink')));
+      kids.push(h('p', { class: 'muted' }, 'The studio changes the show on the website and clicks Publish. The desk then says what changed and asks before applying anything. Cues entered here can be sent back so the website has them too.'));
+      kids.push(h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => { webMode = 'start'; webPreview = null; webPaint(); } }, 'Get a different show…')));
+    } else {
+      const ta = h('textarea', { id: 'webCode', spellcheck: 'false', placeholder: 'Paste the connection code from the show in WordPress (Recital Live → the show → Connection code)' });
+      ta.value = webPreview ? webPreview.code : (S.settings.wpCode || '');
+      kids.push(h('p', { class: 'muted' }, 'The studio builds the show on its website (Recital Live → the show → Playlist) and clicks “Publish to the show player”. Paste the show\'s connection code here to download the music and the running order.'));
+      kids.push(h('label', { class: 'fields' }, h('span', { class: 'wide' }, ta)));
+      if (web.error) kids.push(h('p', { class: 'web-err' }, web.error));
+      if (!webPreview) {
+        kids.push(h('div', { class: 'web-row-btns' }, h('button', { class: 'btn primary', type: 'button', id: 'webLook', disabled: web.busy, onclick: async () => {
+          const code = $('webCode').value.trim(), cfg = parseWpCode(code);
+          if (!cfg) { web.error = "That doesn't look like a connection code. Copy it from the show in WordPress."; webPaint(); return; }
+          web.error = ''; web.busy = true; webPaint();
+          const r = await desk.plGet(cfg); web.busy = false;
+          if (!r.ok) { web.error = r.error; webPaint(); return; }
+          webPreview = { code, doc: r.doc, where: await desk.plFolder(r.doc.show.title || 'Recital') };
+          webPaint();
+        } }, 'Look up the show')));
+      } else {
+        const d = webPreview.doc, songs = d.items.filter(i => i.kind === 'track' && i.enabled !== false), files = Object.values(d.files || {});
+        const breaks = d.items.filter(i => i.kind === 'break').length, noMusic = songs.filter(i => !i.file).length;
+        kids.push(h('div', { class: 'web-sum', id: 'webPreview' }, h('b', null, d.show.title || 'Recital'),
+          h('span', null, `${songs.length} song${songs.length === 1 ? '' : 's'}${breaks ? ` · ${breaks} intermission${breaks === 1 ? '' : 's'}` : ''} · ${files.length} file${files.length === 1 ? '' : 's'} (${fmtMb(files.reduce((a, f) => a + f.size, 0))}) · version ${d.rev}`),
+          [d.show.date, d.show.venue].some(Boolean) ? h('span', { class: 'muted' }, [d.show.date, d.show.time && `starts ${d.show.time}`, d.show.venue].filter(Boolean).join(' · ')) : null,
+          noMusic ? h('span', { class: 'web-note', style: 'margin:0' }, `${noMusic} song${noMusic === 1 ? ' has' : 's have'} no music on the website yet.`) : null,
+          h('span', { class: 'muted' }, `Saves to ${webPreview.where.folder}`), webPreview.where.exists ? h('span', { class: 'web-note', style: 'margin:0' }, 'A show is already saved there; it will be replaced (music already downloaded is reused).') : null));
+        kids.push(h('div', { class: 'web-row-btns' },
+          h('button', { class: 'btn primary', type: 'button', id: 'webGet', disabled: web.busy, onclick: async () => { if (await webImport(webPreview.doc, webPreview.code, webPreview.where)) { webPreview = null; webMode = 'linked'; webPaint(); } } }, 'Download and open'),
+          h('button', { class: 'btn', type: 'button', disabled: web.busy, onclick: async () => { const w = await desk.plFolder(webPreview.doc.show.title || 'Recital', true); if (w) { webPreview.where = w; webPaint(); } } }, 'Choose another folder…'),
+          h('button', { class: 'btn', type: 'button', disabled: web.busy, onclick: () => { webPreview = null; webPaint(); } }, 'Back')));
+      }
+    }
+    body.replaceChildren(...kids.filter(Boolean));
+  }
+  on('bWeb', 'click', () => openWeb());
+
   /* ---------- crash recovery snapshot ---------- */
   function snapshot() {
     if (reh.running) return; // after a crash mid-test, recovery goes back to before the test
@@ -2842,6 +3331,12 @@
     add(maxLag > 200 ? 'warn' : 'ok', maxLag > 200 ? `The app paused for ${Math.round(maxLag)} ms recently` : 'App is responsive');
     // Phones + saved
     group('Phones, streaming and saving');
+    if (webLinked()) {
+      await webCheck(true);
+      if (web.error) add('warn', "Couldn't check the website for changes", web.error, { label: 'Website', fn: () => { $('dlgPreflight').close(); openWeb(); } });
+      else if (web.known > S.show.wp.rev) add('warn', `The show on the website has newer changes (version ${web.known})`, `This show has version ${S.show.wp.rev}. Review them, or leave them for after the show.`, { label: 'Review', fn: () => { $('dlgPreflight').close(); openWeb('review'); } });
+      else add('ok', `Matches the show on the website (version ${S.show.wp.rev})`, Object.keys(webCueChanges()).length ? 'Cues changed here haven\'t been sent to the website yet (optional).' : '');
+    }
     if (streamTarget().ready) {
       const chk = await desk.streamCheck();
       add(chk.ok ? 'ok' : 'bad', chk.ok ? (streamer.want ? `Live on ${streamTarget().name}` : `Live streaming to ${streamTarget().name} is set up (not started)`) : chk.error, chk.ok ? (streamer.want ? (streamHealthText() || streamer.state.stats || '') : 'Start it a few minutes before the show and check it on a phone.') : '');
@@ -4906,7 +5401,8 @@
 
   // for automated tests
   window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
-    fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
+    fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
+    web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
   // of the clock would run every transition check twice.

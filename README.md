@@ -142,6 +142,8 @@ Built for a full audience: each update from the desk is also saved as a small pu
 
 In WordPress, go to **Recital Live → Shows → Add New**. Set the link name and an optional crew code, publish, and copy the **connection code** into the desktop app's Settings.
 
+**Build the show on the website.** The show page also has a **Playlist for the show player** editor: show details, the running order (drag to reorder), music and video uploaded in 2 MB pieces (resumable, so big videos get past the host's upload limit), dances, classes, notes, props, cues, intermissions, lobby music and hot sounds. **Publish to the show player** makes a new version with a list of what changed. In the desktop app, **Website** downloads the show into its own folder (resuming broken downloads and checking each file's SHA-256), then offers each later version as a review: tick boxes per change, conflicts flagged when the desk changed the same thing, the playing and standing-by songs locked during the show, a backup and Undo. The website owns the content; the desk owns the sound (levels, trims, fades, EQ). Cues can be changed in both places and sent back from the desk. See [PROTOCOL.md](show-player/PROTOCOL.md).
+
 ```bash
 node wordpress-plugin/build-recital-live.js
 ```
@@ -154,6 +156,12 @@ To test the real desktop app sending to the plugin, with a phone-sized browser r
 
 ```bash
 node wordpress-plugin/test/recital-live-desk-test.js
+```
+
+To test the playlist built on the website with the real desktop app (import, review and merge, conflicts, cues sent back, show safety, a resumed download and a damaged file):
+
+```bash
+node wordpress-plugin/test/recital-live-playlist-test.js
 ```
 
 The **Recital Live plugin** workflow builds the zip, tests it, tests it again on a real WordPress site in Docker, and publishes a release.

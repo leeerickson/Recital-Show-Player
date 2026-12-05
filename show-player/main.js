@@ -271,6 +271,7 @@ function buildMenu() {
     { label: 'File', submenu: [
       { label: 'New show', accelerator: 'CmdOrCtrl+N', click: cmd('new') },
       { label: 'Open show…', accelerator: 'CmdOrCtrl+O', click: cmd('open') },
+      { label: 'Show from the website…', click: cmd('website') },
       { label: 'Save show', accelerator: 'CmdOrCtrl+S', click: cmd('save') },
       { label: 'Save show as…', accelerator: 'CmdOrCtrl+Shift+S', click: cmd('saveas') },
       { type: 'separator' },
@@ -882,6 +883,8 @@ async function wpPump() {
     const reply = await wpRequest('POST', `/shows/${encodeURIComponent(wp.cfg.show)}/${kind}`, kind === 'status' ? { ...body, chat_after: wp.chatAfter } : body);
     wp.fails = 0; wp.lastOk = Date.now(); wp.lastError = '';
     if (kind === 'status' && reply) wpChatIn(reply.chat, reply.chat_on);
+    // The website's playlist version rides on the same reply: the page offers new changes when it moves on.
+    if (reply && typeof reply.playlist_rev === 'number' && win && !win.isDestroyed()) win.webContents.send('pl:rev', { url: wp.cfg.url, show: wp.cfg.show, rev: reply.playlist_rev });
   } catch (err) {
     if (!wp[kind]) wp[kind] = body; // retry the same data unless newer data arrived
     wp.fails++; wp.lastError = friendly(err);
@@ -916,6 +919,166 @@ ipcMain.handle('wp:test', async (_e, cfg) => {
     return { ok: true, version: ping.version, latency: wp.latency };
   } catch (err) { return { ok: false, error: friendly(err) }; }
   finally { wp.cfg = saved; }
+});
+
+/* ---------- Show from the website (Recital Live playlist) ----------
+   The studio builds the show in WordPress and publishes it. The desk reads the published playlist with the
+   show's desktop key and downloads the music from the site's Media Library into the show folder, resuming
+   broken downloads and checking each file's SHA-256. Files already in the folder with the same fingerprint are
+   reused. Nothing here changes the show; the page decides what to apply. */
+const plDl = { cancel: false, busy: false };
+async function plRequest(cfg, method, route, body, timeout = 15000) {
+  const base = String(cfg.url || '').replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(base)) throw new Error("That doesn't look like a connection code.");
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const res = await net.fetch(`${base}/wp-json/recital-live/v1/shows/${encodeURIComponent(cfg.show)}${route}`, { method, signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Recital-Key': cfg.key || '' }, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch (_) {}
+    return { status: res.status, json };
+  } catch (err) { throw new Error(err.name === 'AbortError' ? 'The website took too long to answer.' : `Couldn't reach the website (${friendly(err)}).`); }
+  finally { clearTimeout(timer); }
+}
+const plWhy = (r, what) => r.status === 403 ? 'The website refused the desktop key. Copy the connection code from the show in WordPress again.'
+  : r.status === 404 ? (r.json && r.json.code === 'recital_no_playlist' ? 'This show has no playlist on the website yet. In WordPress, add songs to the show and click "Publish to the show player".' : 'The website has no show with that name, or Recital Live isn\'t installed or is too old (version 0.4 or newer is needed).')
+  : (r.json && r.json.message) || `The website answered ${r.status} ${what}.`;
+ipcMain.handle('pl:get', async (_e, { cfg, have }) => {
+  try {
+    const r = await plRequest(cfg, 'GET', '/playlist' + (have ? `?have=${+have}` : ''));
+    if (r.status !== 200 || !r.json || r.json.v !== 1) return { ok: false, error: r.status === 200 ? 'The website sent a playlist this version of the app doesn\'t understand. Update the app.' : plWhy(r, 'to the playlist') };
+    return { ok: true, doc: r.json };
+  } catch (err) { return { ok: false, error: friendly(err) }; }
+});
+ipcMain.handle('pl:cues', async (_e, { cfg, rev, items }) => {
+  try {
+    const r = await plRequest(cfg, 'POST', '/playlist/cues', { rev, items });
+    if (r.status === 409) return { ok: false, stale: true, rev: r.json && r.json.rev, error: 'The website has newer changes. Review them first, then send the cues.' };
+    if (r.status !== 200) return { ok: false, error: plWhy(r, 'to the cues') };
+    return { ok: true, ...r.json };
+  } catch (err) { return { ok: false, error: friendly(err) }; }
+});
+const plSafe = s => String(s || 'Recital').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Recital';
+// Where a new show from the website goes: Documents/Recital Shows/<show name>, or a folder the user picks.
+ipcMain.handle('pl:folder', async (_e, { name, pick }) => {
+  let folder = path.join(app.getPath('documents'), 'Recital Shows', plSafe(name));
+  if (process.env.SHOW_PLAYER_PL_DIR) folder = path.join(process.env.SHOW_PLAYER_PL_DIR, plSafe(name));
+  if (pick) {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose where to keep the show and its music', defaultPath: path.dirname(folder), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled) return null;
+    folder = path.join(r.filePaths[0], plSafe(name));
+  }
+  let showPath = path.join(folder, plSafe(name) + '.' + SHOW_EXT);
+  return { folder, showPath, exists: fs.existsSync(showPath) };
+});
+// A copy of the show before website changes are applied, next to the show file.
+ipcMain.handle('show:backup', async (_e, { filePath, show, label }) => {
+  const dir = filePath ? path.dirname(filePath) : path.join(app.getPath('documents'), 'Recital Shows');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const base = filePath ? path.basename(filePath, '.' + SHOW_EXT) : plSafe(show.name);
+  const file = path.join(dir, `${base} (${plSafe(label)}).${SHOW_EXT}`);
+  const rel = t => t && t.path ? { ...t, rel: path.relative(dir, t.path).split(path.sep).join('/') } : t;
+  const out = { ...show, tracks: (show.tracks || []).map(rel), filler: (show.filler || []).map(rel), hotCues: (show.hotCues || []).map(rel) };
+  await writeAtomic(file, JSON.stringify({ app: 'recital-show-player', format: FORMAT, saved: new Date().toISOString(), show: out }, null, 1));
+  log('show backup', file);
+  return { path: file };
+});
+const sha256File = file => new Promise((resolve, reject) => {
+  const h = require('crypto').createHash('sha256');
+  fs.createReadStream(file).on('data', d => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex')));
+});
+async function plFetchFile(f, part, onBytes) {
+  let have = 0; try { have = (await fs.promises.stat(part)).size; } catch (_) {}
+  if (have > f.size) { await fs.promises.rm(part, { force: true }); have = 0; }
+  if (have === f.size && f.size > 0) return;
+  const ctl = new AbortController(); let idle = setTimeout(() => ctl.abort(), 30000);
+  const poke = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 30000); };
+  try {
+    const res = await net.fetch(f.url, { signal: ctl.signal, headers: have ? { Range: `bytes=${have}-` } : {}, cache: 'no-store' });
+    if (res.status === 416) { await fs.promises.rm(part, { force: true }); throw new Error('the file on the website changed size'); }
+    if (res.status !== 200 && res.status !== 206) throw new Error(`the website answered ${res.status}`);
+    if (res.status === 200 && have) { have = 0; } // the server ignored the range: start again
+    onBytes(have, true);
+    const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
+    const done = new Promise((ok, bad) => { out.on('finish', ok); out.on('error', bad); });
+    const reader = res.body.getReader();
+    try {
+      for (;;) {
+        if (plDl.cancel) { ctl.abort(); throw new Error('cancelled'); }
+        const { done: end, value } = await reader.read();
+        if (end) break;
+        poke();
+        if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+        onBytes(value.length, false);
+      }
+    } finally { out.end(); await done; }
+  } catch (err) {
+    if (err.name === 'AbortError' && !plDl.cancel) throw new Error('the download stalled');
+    throw err;
+  } finally { clearTimeout(idle); }
+}
+ipcMain.handle('pl:cancel', () => { plDl.cancel = true; return true; });
+ipcMain.handle('pl:download', async (_e, { folder, files }) => {
+  if (plDl.busy) return { ok: false, error: 'A download is already running.' };
+  plDl.busy = true; plDl.cancel = false;
+  const media = path.join(folder, 'Music');
+  const out = {}, errors = [];
+  const list = (files || []).filter(f => f && /^https?:\/\//i.test(f.url) && /^[0-9a-f]{64}$/.test(f.sha256));
+  const totalBytes = list.reduce((a, f) => a + (+f.size || 0), 0);
+  let doneBytes = 0, doneFiles = 0, lastSent = 0, current = '';
+  const progress = force => {
+    if (!force && Date.now() - lastSent < 150) return; lastSent = Date.now();
+    if (win && !win.isDestroyed()) win.webContents.send('pl:progress', { done: doneFiles, total: list.length, bytes: doneBytes, totalBytes, name: current });
+  };
+  try {
+    await fs.promises.mkdir(media, { recursive: true });
+    const idxFile = path.join(media, '.fingerprints.json');
+    let index = {}; try { index = JSON.parse(await fs.promises.readFile(idxFile, 'utf8')) || {}; } catch (_) {}
+    const taken = new Set(Object.values(index));
+    for (const f of list) {
+      if (plDl.cancel) break;
+      current = f.name; progress(true);
+      // Already here (same fingerprint)? Reuse it.
+      const known = index[f.sha256] && path.join(media, index[f.sha256]);
+      if (known) {
+        try { const st = await fs.promises.stat(known); if (st.size === f.size) { out[f.id] = known; doneBytes += f.size; doneFiles++; continue; } } catch (_) {}
+      }
+      let name = plSafe(f.name).replace(/^\.+/, '') || `file-${f.id}`;
+      const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+      for (let i = 1; ; i++) {
+        const p = path.join(media, name);
+        if (!fs.existsSync(p) && !taken.has(name)) break;
+        // Same name, same file (copied in by hand earlier)? Reuse it.
+        if (fs.existsSync(p)) { try { if ((await fs.promises.stat(p)).size === f.size && await sha256File(p) === f.sha256) break; } catch (_) {} }
+        name = `${stem}-${i}${ext}`;
+      }
+      const target = path.join(media, name), part = target + '.part';
+      if (fs.existsSync(target)) { index[f.sha256] = name; taken.add(name); out[f.id] = target; doneBytes += f.size; doneFiles++; continue; }
+      const startBytes = doneBytes;
+      let got = 0, ok = false, lastErr = '';
+      for (let attempt = 0; attempt < 4 && !ok && !plDl.cancel; attempt++) {
+        try {
+          await plFetchFile(f, part, (n, reset) => { if (reset) got = n; else got += n; doneBytes = startBytes + got; progress(false); });
+          const st = await fs.promises.stat(part);
+          if (st.size !== f.size) { lastErr = 'it arrived incomplete'; continue; }
+          if (await sha256File(part) !== f.sha256) { lastErr = "its fingerprint didn't match (it may have been damaged on the way)"; await fs.promises.rm(part, { force: true }); continue; }
+          await fs.promises.rename(part, target);
+          ok = true;
+        } catch (err) {
+          lastErr = friendly(err);
+          if (plDl.cancel) break;
+          await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+        }
+      }
+      if (ok) { index[f.sha256] = name; taken.add(name); out[f.id] = target; doneFiles++; doneBytes = startBytes + f.size; }
+      else if (!plDl.cancel) { errors.push({ id: f.id, name: f.name, error: lastErr }); doneBytes = startBytes; log('website download failed', f.name, lastErr); }
+      progress(true);
+    }
+    await writeAtomic(idxFile, JSON.stringify(index, null, 1));
+    log('website download', { files: doneFiles, of: list.length, errors: errors.length, cancelled: plDl.cancel });
+    return { ok: !errors.length && !plDl.cancel, cancelled: plDl.cancel, files: out, errors };
+  } catch (err) {
+    return { ok: false, error: friendly(err), files: out, errors };
+  } finally { plDl.busy = false; }
 });
 
 /* ---------- live streaming ----------

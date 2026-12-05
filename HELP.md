@@ -48,6 +48,8 @@ The colours tell you the state: green means playing, amber means standing by (re
 
 The app also saves your work by itself every few moments, with backups, so nothing is lost if the computer restarts.
 
+> **Did the studio build the show on its website?** If the studio uses the Recital Live plugin's playlist (see [Part 6](#build-the-show-on-the-website)), click **Website** in the top bar instead, paste the show's connection code and click **Download and open**. The app downloads all the music, builds the show and saves it in its own folder. You can skip to Step 9 and then set the sound up at the venue.
+
 ## Step 2: Add the music and videos
 
 1. Click **Add music or video**, or drag the files from a folder onto the playlist.
@@ -372,6 +374,38 @@ The page is dark and easy to read in a theatre, can be added to the Home Screen 
 
 Use the shortcode `[recital_live show="spring-2027"]` on a page or post. Options: `height="800"`, `width="480"`.
 
+## Build the show on the website
+
+The studio owner can build the whole show in WordPress and the desk downloads it. The website looks after what's in the show; the desk looks after how it sounds.
+
+**On the website** (Recital Live → the show → **Playlist for the show player**):
+
+1. **Show details:** date, start time, doors, venue and notes for the booth.
+2. **Add songs…** (or drop music and video files on the list). Each file becomes a song named from the file, for example *03_Rise_Up.mp3* becomes *Rise Up*. Big files upload in small pieces with a progress bar, so videos work even on hosts with a small upload limit, and a dropped connection picks up where it stopped. **Add from Media Library** uses music already on the site.
+3. Type each song's **dance** and **class or teacher**, and choose what happens after it: **Wait for GO**, **Play straight on** or **Crossfade**. Drag the ⋮⋮ handle (or use ↑ ↓) to change the order.
+4. **More** opens the notes for the crew, props (one per line), whether props show on crew phones, **In the show**, and **cues** (time as minutes:seconds from the start of the music file, the kind of cue and what happens).
+5. **Add intermission** where it goes, with its length and a message for phones.
+6. Add **lobby music** and up to eight **hot sounds**.
+7. Click **Publish to the show player**. Each publish is a new version with a list of what changed. Edits are saved as you type but the desk only sees them when you publish, so half-finished work never reaches it. The status line says whether the show player has the latest version.
+
+**At the desk:**
+
+1. Click **Website** in the top bar, paste the show's **connection code** and click **Look up the show**. It shows the songs, the number and size of the files and where it will save (Documents/Recital Shows/the show's name; **Choose another folder…** to change it).
+2. Click **Download and open**. Every file is checked against the website's fingerprint (SHA-256), so a damaged download is never used. Music already downloaded is reused. The same connection code is filled in for phones.
+3. Set the sound up as usual: levels, trims, fades and room EQ are kept at the desk and the website never changes them.
+
+**When the studio publishes changes**, the desk shows a banner (*"The show on the website changed (version 4): …"*) and a dot on the **Website** button. Nothing changes until you click **Review**:
+
+- Each change has a tick box: songs added or removed, new music, changed names, notes, props and cues, the running order, intermissions, lobby music and hot sounds.
+- If something was also changed at the desk (for example the song title), it is marked and you choose **Use the website's** or **Keep mine**.
+- Cues added at the desk are always kept.
+- During the show, changes to the song playing and the one standing by are locked until they're done, and a new running order waits if it would change what plays next.
+- **Apply the ticked changes** downloads any new music first, then changes everything at once. A copy of the show from before is saved next to the show file, and the banner offers **Undo**.
+
+**Cues entered at the desk** can go back to the website: open **Website** and click **Send cues to the website**. The studio sees them in the playlist as a version "from the desk". If the studio is in the middle of editing cues for the same song, their unpublished edits are kept.
+
+**Preflight** says whether the show matches the website or the website has newer changes. A backup laptop follows the main laptop as usual and never asks.
+
 > **"Not found"?** In WordPress go to **Settings → Permalinks** and click **Save Changes** once.
 
 ---
@@ -490,6 +524,9 @@ Where to stream, quality, encoding, the speed test, **Start streaming**, and the
 | A video says CAN'T PLAY | The computer can't show HEVC video. In Preflight, click **Convert HEVC videos to H.264**. |
 | The screen flickers or goes black | Tick **Software drawing** in Settings → Reliability and restart the app. |
 | Phones aren't updating | Check the **Phones** pill. In Settings → Phones, click **Test connection**. Check the laptop's internet. The show itself is never affected. |
+| "The website refused the desktop key" | Copy the connection code from the show in WordPress again (someone may have clicked **Make a new key**). |
+| A song from the website has no music | The studio hasn't uploaded it yet, or the download failed. Open **Website** and click **Download missing music**. |
+| "Its fingerprint didn't match" | The file was damaged on the way, or changed on the website after it was published. Ask the studio to publish again, then review. |
 | The phone link says "not found" | In WordPress, **Settings → Permalinks → Save Changes**. |
 | The backup laptop can't connect | Both must be on the same network. Check the address and code. On Windows, allow Recital Show Player on the network. |
 | Room EQ says "Too quiet" | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |

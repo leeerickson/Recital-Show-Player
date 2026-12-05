@@ -30,6 +30,15 @@ if ( 0 === strpos( $rl_path, '/wp-content/uploads/' ) ) {
 	header( 'X-Served: static' );
 	header( 'Accept-Ranges: bytes' );
 	$size = filesize( $file );
+	// Test hooks: a file named "slow" next to the database slows file downloads (so one can be cut off part way),
+	// and every Range request is noted in ranges.log.
+	$rl_dbdir = dirname( getenv( 'RL_DB' ) ?: sys_get_temp_dir() . '/x' );
+	if ( file_exists( $rl_dbdir . '/slow' ) ) {
+		putenv( 'RL_SLOW_FILES=' . (int) file_get_contents( $rl_dbdir . '/slow' ) );
+	}
+	if ( isset( $_SERVER['HTTP_RANGE'] ) ) {
+		file_put_contents( $rl_dbdir . '/ranges.log', basename( $file ) . ' ' . $_SERVER['HTTP_RANGE'] . "\n", FILE_APPEND );
+	}
 	// Ranges, as a real web server does, so the desktop can resume a download.
 	if ( isset( $_SERVER['HTTP_RANGE'] ) && preg_match( '/bytes=(\d+)-(\d*)/', $_SERVER['HTTP_RANGE'], $rm ) ) {
 		$from = (int) $rm[1];

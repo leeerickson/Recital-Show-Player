@@ -25,6 +25,8 @@ The admin page shows a **connection code** to paste into the desktop app. It's b
 | POST | `/shows/{slug}/status` | header `X-Recital-Key` | Status JSON (below). Stored with `received_at` = server time in ms. Returns `{ ok:true, server_now }` |
 | GET  | `/shows/{slug}` | optional header `X-Recital-Code` or `?code=` | `{ show:{slug,title,has_code}, crew:bool, program, status, received_at, server_now }` |
 | GET  | `/shows` | none | `{ shows:[{slug,title,url}] }` (listed, published shows only) |
+| GET  | `/shows/{slug}/playlist` | header `X-Recital-Key` | The published playlist (below). `?have=N` tells the site which version the desk has. 404 `recital_no_playlist` if nothing is published |
+| POST | `/shows/{slug}/playlist/cues` | header `X-Recital-Key` | `{ rev, items:{ "<item id>":[cues] } }`: cues from the desk. 409 `recital_old_rev` unless `rev` is the current version |
 
 - Wrong or missing key → 403 `{ code:"recital_bad_key" }`. Unknown slug → 404.
 - Times are milliseconds. `server_now` lets phones correct their clock: the phone works out
@@ -94,3 +96,59 @@ Only for shows with a crew code. Messages are `{ id, t, from, role, text }` (`ro
 
 - The desk adds `chat_after` (the newest id it has) to each status POST; the reply carries `chat_on` and `chat` (messages newer than that). `chat_after` is not stored.
 - Crew phones get `chat_on:true` and `chat` (last 30) in `GET /shows/{slug}` when they send the crew code. The public file never contains chat.
+
+## Playlist built on the website (plugin 0.4+)
+
+The studio can build the show in WordPress (the show's **Playlist for the show player** box) and publish it.
+Each publish increases the playlist version (`rev`). The status reply (and the program reply) carry
+`playlist_rev`, so the desk knows about a new version within one status round trip without asking again.
+
+### Published playlist (`GET /shows/{slug}/playlist`)
+
+```json
+{
+  "v": 1, "rev": 4, "published_at": 1767225600000,
+  "show": { "title": "Spring Recital 2027", "slug": "spring-2027", "date": "2027-05-15", "time": "18:00", "doors": "17:30", "venue": "Riverside Theatre", "notes": "" },
+  "items": [
+    { "id": "wA1b2C3d4E5", "kind": "track", "title": "Rise Up", "dance": "Senior Jazz", "class": "Jazz 4", "notes": "",
+      "transition": "stop", "xfade": 3, "enabled": true, "show_props": true, "props": ["2 chairs SL"],
+      "cues": [{ "id": "c1", "t": 12, "type": "light", "text": "LX 14 go" }], "file": 1234 },
+    { "id": "wB2", "kind": "break", "minutes": 15, "message": "Snacks in the lobby" }
+  ],
+  "lobby": [{ "id": "l1", "title": "Pre-show mix", "file": 1240 }],
+  "hots": [{ "id": "h1", "label": "Fanfare", "color": 2, "file": 1241 }, null, null, null, null, null, null, null],
+  "files": { "1234": { "id": 1234, "name": "03_Rise_Up.mp3", "url": "https://site/wp-content/uploads/2027/04/03_Rise_Up.mp3", "size": 5123456, "sha256": "…", "mime": "audio/mpeg", "length": 192 } },
+  "history": [{ "rev": 4, "at": 1767225600000, "by": "website", "who": "Studio Owner", "changes": ["Added #5 Finale (Everyone)", "Running order changed"] }]
+}
+```
+
+- Item `id`s never change, so the desk can match songs across versions (the desk uses them as track ids).
+- `transition` is `stop` (wait for GO), `straight` or `crossfade`. Cue `type` is `light`, `spot`, `sound`, `stage`, `prop` or `note`.
+  Cue `t` is seconds from the start of the music file (not from a trim point).
+- `file` is a Media Library attachment id (0 for "no music yet"). `files` gives each file's public address, size and SHA-256.
+  Files are downloaded straight from the Media Library address; the web server's Range support lets the desk resume.
+- `history` is the last 10 publishes, newest first. `by` is `website` or `desk`.
+
+### Who owns what
+
+The website owns the content: order, titles, dances, classes, notes, props, music, intermissions, lobby music and hot sounds.
+The desk owns the sound: levels, loudness, trims, fades, desk settings and room EQ. Cues are shared.
+
+The desk keeps the version it last applied (the base) and compares three ways: base, website and desk. A field changed
+only on the website is offered as a change; one changed in both places is offered as a conflict ("Use the website's" or
+"Keep mine"). Cues are compared one by one by id, so cues added at the desk are always kept.
+
+### Cues from the desk (`POST /shows/{slug}/playlist/cues`)
+
+The desk sends the full cue list for each song whose cues changed. The site writes them into the published playlist as
+a new version (history `by: "desk"`) and into the studio's draft for songs whose cues the studio hasn't changed since the
+last publish. Songs with unpublished studio cue edits are listed in the reply as `kept`. Reply: `{ ok, rev, changed, kept }`.
+
+### Editor endpoints (signed-in WordPress users who can edit the show; cookie + `X-WP-Nonce`, or an application password)
+
+| Method | Path | Body / result |
+| --- | --- | --- |
+| GET  | `/admin/shows/{id}/playlist` | `{ draft, files, rev, published_at, dirty, history, synced_rev }` |
+| POST | `/admin/shows/{id}/playlist` | `{ draft }`: saves the draft (cleaned) and returns the same as GET |
+| POST | `/admin/shows/{id}/publish` | optional `{ draft }`. `{ ok, rev, nothing, changes, warnings, state }` |
+| POST | `/admin/upload?show={id}` | one piece of a file (body = bytes, at most 2 MB). Headers `X-RL-Upload` (16–40 letters/digits chosen by the browser), `X-RL-Offset`, `X-RL-Total`, `X-RL-Name`. 409 `{ received }` if the offset isn't where the site is, so the browser resumes from there. The last piece answers `{ done:true, file:{ id, name, url, length }, sha256 }` |

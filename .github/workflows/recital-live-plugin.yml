@@ -43,6 +43,9 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb
           xvfb-run -a -s "-screen 0 1920x1200x24" node wordpress-plugin/test/recital-live-desk-test.js
         timeout-minutes: 6
+      - name: Test the playlist built on the website with the real desktop app (import, review, conflicts, cues back, show safety, resume, damaged file)
+        run: SHOTS=shots xvfb-run -a -s "-screen 0 1600x1000x24" node wordpress-plugin/test/recital-live-playlist-test.js
+        timeout-minutes: 8
       - name: Start a real WordPress site with the plugin installed (Docker)
         working-directory: wordpress-plugin/test/recital-live-wp-env
         run: npx --yes @wordpress/env@10.29.0 start
@@ -66,6 +69,12 @@ jobs:
           echo "RL_KEY=$KEY" >> "$GITHUB_ENV"
           echo "RL_DRAFT_KEY=$DRAFT_KEY" >> "$GITHUB_ENV"
           echo "PAGE_SHORTCODE=http://localhost:8888/?page_id=$P" >> "$GITHUB_ENV"
+          # An application password, so the test can use the playlist editor's endpoints (uploads, save, publish).
+          APP=$(wp user application-password create admin rl-test --porcelain | grep -E '^[A-Za-z0-9 ]{20,}$' | tail -1 | tr -d ' ')
+          test -n "$APP"
+          echo "::add-mask::$APP"
+          echo "RL_ADMIN_AUTH=admin:$APP" >> "$GITHUB_ENV"
+          echo "RL_SHOW_ID=$S1" >> "$GITHUB_ENV"
       - name: Quick checks with curl
         run: |
           fail=0
@@ -104,6 +113,7 @@ jobs:
           files: |
             dist/recital-live-*.zip
             shots/recital-live-phone.png
+            shots/recital-live-playlist-editor.png
             dist/SHA256SUMS.txt
           body: |
             **Recital Live for WordPress**: parents, teachers and crew follow the recital live on their phones, fed by the Recital Show Player desktop app.

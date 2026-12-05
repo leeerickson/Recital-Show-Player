@@ -4,7 +4,7 @@ Tags: dance, recital, live, show, theatre
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.3.2
+Stable tag: 0.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +26,8 @@ Crew (techs, teachers, prop people) can type a crew code to also see:
 * filters so each department only sees its own cues
 * the props for this number and the next one
 
+Studios can also build the whole show here: show details, the running order, the music and video (uploaded in small pieces, so big files get past the host's upload limit), dances, classes, notes, props, cues, intermissions, lobby music and hot sounds. **Publish to the show player** sends it to the desktop app, which downloads the music and asks before applying any later changes.
+
 The phone page is made for a dark theatre: dark, big and easy to read. It can be added to the Home Screen, keeps the screen on if you ask it to, and keeps showing the last update if the signal drops.
 
 == Using it ==
@@ -46,6 +48,11 @@ If the link for phones says "not found", go to **Settings → Permalinks** and c
 Recital Live doesn't use cookies or track visitors. A crew code typed on a phone is remembered on that phone only.
 
 == Changelog ==
+
+= 0.4.0 =
+* Build the show's playlist on the website: show details, running order, music and video, dances, classes, notes, props, cues, intermissions, lobby music and hot sounds. Uploads go in 2 MB pieces and resume after a dropped connection.
+* "Publish to the show player" makes a new version with a list of what changed, and the show screen says whether the desktop app has it.
+* The desktop app downloads the published playlist and is told about new versions on the status reply. Cues entered at the desk can be sent back.
 
 = 0.3.2 =
 * The show screen now points to the right place in the desktop app for the connection code (Settings → Phones).
