@@ -219,6 +219,23 @@ The correction only goes to the speakers: the live stream and recordings don't g
 - To start a song part-way, stop the music and drag on the waveform: GO shows "From 1:23". **R** goes back to the top.
 - Right-click any song and choose **Play now** to jump to it (it asks first while something is playing).
 
+### Run it from a Launchpad (optional)
+
+Plug a Novation **Launchpad Mini** (MK3, or an older Mini) or a **Launchpad X** into a USB port. The app finds it by itself, its logo lights orange and a message says it's connected. No setup or driver is needed. The keyboard still works alongside it.
+
+| Pads | What they do |
+|---|---|
+| **Top row of the grid** | The 8 hot sounds, in their tape colours (green while playing; press again to stop). |
+| **Next 5 rows** | 40 songs in show order. Press one to stand it by (or, while a song plays, to play it next). It doesn't start it: press GO. Green = playing, flashing amber = standing by or next, blue = still to come, dim = played, red = file missing. |
+| **Row 7** | Lobby music play/fade out, lobby music next song, and (on the right) master volume −1 dB and +1 dB. |
+| **Bottom row** | **GO** (the two left pads), Fade to next, Pause, Restart, Fade out, and **Stop** on the far right. |
+| **▲ ▼ (top buttons)** | Scroll the songs for shows with more than 40. The pads follow the show again when the next song starts. |
+| **Top button, far right** | Beat mode on or off (the same as the **Launchpad** button in the top bar). |
+
+- **The Launchpad button.** Once a Launchpad is plugged in, a **Launchpad** button shows in the top bar with a green dot (red and "Launchpad unplugged" if it's pulled out). Click it for **beat mode**: while music plays, the song pads, the side lights and the logo flash and pulse to the beat in changing colours, and the button glows in time. The app listens to the music to find the beat, so it works with any song. The playing song's pad stays green and the next song's pad keeps flashing amber, and every pad still works as normal. When the music stops the pads go back to plain lights. Click the button again to turn beat mode off.
+- **Stop** must be **held for half a second**, so a brush of the hand can't stop a dance. GO can't skip a song if it's pressed twice.
+- Turn it off in **Settings → Playback → Launchpad**. Unplugging it mid-show is fine: the app says so and carries on.
+
 ## Intermission
 
 When the song before the ☕ marker ends, the intermission starts by itself. Or type minutes in **Message to phones** and click **Start intermission timer**. The countdown shows on the video screen (untick *Show the countdown on the video screen* to hide it) and on phones. Press **GO** to start the second half.
@@ -403,6 +420,7 @@ Drag a knob up or down, scroll on it or use the arrow keys. Double-click puts it
 - **Warn before a cue:** how early the next cue turns amber.
 - **GO fades out pre-show music**, **Skip silence at the start and end of new songs**, and **If the app has to restart mid-song, carry on playing:** keep these on.
 - **Hot sounds:** how much the music ducks, and the hot sound level.
+- **Launchpad:** use a Novation Launchpad Mini or X to run the show (on by default; see "Run it from a Launchpad"). It shows whether one is connected.
 
 ## Phones
 

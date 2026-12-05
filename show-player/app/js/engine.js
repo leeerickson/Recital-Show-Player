@@ -532,6 +532,19 @@ const Engine = (() => {
   }
   // Live spectrum of what is going to the speakers (after every setting, the master and the balance), in the
   // 32 bands of the room EQ. Its own small analyser, made the first time it's asked for.
+  // Beat detection for the Launchpad light show: how much the music's energy jumped since the last look
+  // (spectral flux up to 2.5 kHz, with the kick-drum range counted three times). Its own small analyser.
+  let beatAn = null, beatBuf = null, beatPrev = null;
+  function beatFlux() {
+    if (!beatAn) { beatAn = ctx.createAnalyser(); beatAn.fftSize = 2048; beatAn.smoothingTimeConstant = 0; merger.connect(beatAn); beatBuf = new Float32Array(beatAn.frequencyBinCount); beatPrev = new Float32Array(beatAn.frequencyBinCount); }
+    beatAn.getFloatFrequencyData(beatBuf);
+    const hz = ctx.sampleRate / beatAn.fftSize; let flux = 0;
+    for (let i = 1; i * hz < 2500; i++) {
+      const m = Math.pow(10, Math.max(-120, beatBuf[i]) / 20), d = m - beatPrev[i]; beatPrev[i] = m;
+      if (d > 0) flux += i * hz < 160 ? d * 3 : d;
+    }
+    return flux;
+  }
   let liveAn = null;
   function spectrum(freqs) {
     if (!liveAn) { liveAn = ctx.createAnalyser(); liveAn.fftSize = 8192; liveAn.smoothingTimeConstant = 0.6; merger.connect(liveAn); }
@@ -694,5 +707,5 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
 })();

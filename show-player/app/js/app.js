@@ -80,7 +80,7 @@
 
   /* ---------- state ---------- */
   const DEFAULTS = {
-    outputId: '', normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
+    outputId: '', lpOn: true, lpBeat: false, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
     eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), verb: { ...E.VERB_DEFAULT }, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     videoDisplay: null, trimNew: true,
@@ -2721,6 +2721,7 @@
     { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
       else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
       else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } });
+      if (S.settings.lpOn !== false && lp.devices.length) add('ok', `${lp.devices.join(' and ')} connected`, 'The pads run the show. Stop needs a half-second hold.');
       const pol = rqPolarity(r);
       if (pol.mismatch) add('warn', `The ${pol.wrong ? 'right' : 'left'} speaker seems wired backwards`, 'The two speakers cancel each other in the bass. Swap its + and − wires, or flip it in Settings → EQ → Room EQ → Polarity.', { label: 'Flip it', fn: () => { rqFlip(pol.wrong); runPreflight(); } });
       else if (r.flip[0] || r.flip[1]) add('ok', `Polarity: ${r.flip[0] && r.flip[1] ? 'both speakers are' : r.flip[0] ? 'the left speaker is' : 'the right speaker is'} flipped in the app`, 'To make up for backwards wiring. Saved with the room.'); }
@@ -4121,6 +4122,39 @@
     on('fLevel', 'change', e => e.target.blur());
   }
 
+  /* ---------- Launchpad (USB pad controller) ---------- */
+  const lp = window.Launchpad({
+    enabled: () => S.settings.lpOn !== false,
+    live: () => S.live, tracks: () => enabled(), hots: () => S.show.hotCues, hotPlaying: id => E.hotPlaying(id),
+    filler: () => ({ has: S.show.filler.some(t => !t.missing), playing: fillerState.playing && !fillerState.fading }),
+    fireHot: i => fireHot(i), cueNext: id => cueNext(id),
+    fillerToggle: () => fillerState.playing && !fillerState.fading ? fillerFadeOut(3) : fillerPlay(), fillerNext: () => fillerState.playing ? fillerNext() : fillerPlay(),
+    master: d => { S.settings.masterDb = clamp((+S.settings.masterDb || 0) + d, -30, 12); applySettings(); saveSettings(); syncMaster(); toast(`Master ${dbTxt(S.settings.masterDb)}`, 1200); },
+    go: () => go(), fadeToNext: () => fadeToNext(), pause: () => pause(), restart: () => restart(), fadeOut: () => fadeOut(), stop: () => stopNow(true),
+    toast: (m, ms) => toast(m, ms), log: (...a) => log(...a), changed: () => renderLp(),
+    beatOn: () => !!S.settings.lpBeat, beatToggle: () => lpBeatToggle(), beatFlux: () => E.beatFlux(), onBeat: hit => { const b = $('bLp'); if (b) b.classList.toggle('beat', hit); }
+  });
+  function renderLp() {
+    if ($('lpStatus')) $('lpStatus').textContent = S.settings.lpOn === false ? 'Off. The Launchpad is left alone.' : lp.status;
+    if ($('sLpOn')) $('sLpOn').checked = S.settings.lpOn !== false;
+    // top bar: shows once a Launchpad has been plugged in; click for the beat light show
+    const b = $('bLp'); if (!b) return;
+    const on = S.settings.lpOn !== false, here = lp.devices.length > 0, beat = !!S.settings.lpBeat;
+    b.hidden = !on || !(here || lp.seen);
+    b.setAttribute('aria-pressed', String(beat && here));
+    $('lpDot').className = 'dot ' + (here ? 'ok' : 'bad');
+    $('lpText').textContent = !here ? 'Launchpad unplugged' : beat ? 'Launchpad: beat' : 'Launchpad';
+    b.title = !here ? 'The Launchpad was unplugged. Plug it back in and it carries on.' : beat ? `${lp.devices.join(' and ')} connected. The pads flash and pulse to the beat while music plays. Click to go back to plain lights.` : `${lp.devices.join(' and ')} connected. Click to make the pads flash and pulse to the beat of the music.`;
+    if (!beat || !here) b.classList.remove('beat');
+  }
+  function lpBeatToggle() {
+    S.settings.lpBeat = !S.settings.lpBeat; saveSettings(); lp.draw(); renderLp();
+    const playing = S.live.state === 'playing';
+    toast(S.settings.lpBeat ? (playing ? 'Launchpad: the pads follow the beat.' : 'Launchpad: the pads will follow the beat when the music plays.') : 'Launchpad: plain lights again.', 2500);
+  }
+  on('bLp', 'click', () => { if (lp.devices.length) lpBeatToggle(); else toast('The Launchpad is unplugged. Plug it back in with its USB cable.', 3000); });
+  on('sLpOn', 'change', () => { S.settings.lpOn = $('sLpOn').checked; saveSettings(); if (S.settings.lpOn) lp.start(); lp.draw(); renderLp(); });
+
   /* ---------- use recommended sound settings ---------- */
   on('sRec', 'click', async () => {
     if (!(await ask('Set the sound settings to the recommended values?\n\nMaster level, balance and left/right trims are left as they are, because they are set for your room.', 'Use recommended'))) return;
@@ -4743,7 +4777,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); $('sUpdOn').checked = S.settings.updOn !== false;
+    applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
@@ -4758,7 +4792,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
