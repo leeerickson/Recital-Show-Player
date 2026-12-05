@@ -145,7 +145,7 @@ const rnd = n => Math.floor(Math.random() * n);
     const r = await sp(async () => {
       const wait = ms => new Promise(res => setTimeout(res, ms));
       const acts = ['go', 'go', 'go', 'fadeToNext', 'fadeOut', 'pause', 'stopNow', 'cue', 'restart', 'hot', 'hot', 'hot', 'vol', 'lobby', 'break'];
-      let maxDecks = 0, maxHot = 0, threw = 0; const names = {};
+      let maxDecks = 0, maxHot = 0, threw = 0; const names = {}, why = [];
       const t0 = performance.now();
       for (let i = 0; i < 3000; i++) {
         const a = acts[Math.floor(Math.random() * acts.length)]; names[a] = (names[a] || 0) + 1;
@@ -157,16 +157,16 @@ const rnd = n => Math.floor(Math.random() * n);
           else if (a === 'vol') { SP.S.settings.masterDb = Math.round((Math.random() * 18 - 12) * 2) / 2; SP.syncMaster(); }
           else if (a === 'lobby') document.getElementById(Math.random() < 0.5 ? 'fPlay' : 'fNext').click();
           else if (a === 'break') { if (SP.S.live.inBreak) SP.endBreak(); else if (Math.random() < 0.3) SP.startBreak({ id: 'stress', minutes: 1 }); }
-        } catch (e) { threw++; }
+        } catch (e) { threw++; if (why.length < 5) why.push(`${a}: ${e && e.message} @ ${String(e && e.stack || '').split('\n')[1] || ''}`.trim()); }
         maxDecks = Math.max(maxDecks, SP.decks.filter(d => !d.el.paused).length);
         const hp = SP.S.show.hotCues.filter(h => h && SP.E.hotPlaying(h.id)).length; maxHot = Math.max(maxHot, hp);
         if (i % 7 === 0) await wait(Math.random() * 25);
       }
-      return { ms: performance.now() - t0, maxDecks, maxHot, threw, names };
+      return { ms: performance.now() - t0, maxDecks, maxHot, threw, names, why };
     });
     await sleep(1500);
     note(`3000 controls in ${(r.ms / 1000).toFixed(1)} s: ${Object.entries(r.names).map(([k, v]) => `${k} ${v}`).join(', ')}`);
-    ok(r.threw === 0, `no control threw an error (${r.threw})`);
+    ok(r.threw === 0, `no control threw an error (${r.threw}${r.why.length ? ': ' + r.why.join(' | ') : ''})`);
     ok(r.maxDecks <= 2, `never more than two songs playing at once (most seen: ${r.maxDecks})`);
     ok(r.maxHot <= 8, `hot sounds never stacked up (most at once: ${r.maxHot})`);
     await sp(async () => { SP.stopNow(false); if (SP.S.live.inBreak) SP.endBreak(); await SP.resetShow(); });

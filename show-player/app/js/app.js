@@ -3331,7 +3331,11 @@
     if (!en.length) add('bad', 'The show playlist is empty');
     await findCodec(all.filter(t => t.enabled && isVideo(t.name || t.path) && !t.vcodec));
     if (videoCaps.avc === null) await testVideoCaps();
-    const probes = await Promise.all(all.map((t, i) => t.enabled && stats[i].exists ? probe(t.path).then(p => p, e => ({ error: e.message })) : null));
+    // A few files at a time: opening hundreds at once swamps the media system (slow, and files time out on a slow computer).
+    const probes = new Array(all.length).fill(null); let nextP = 0;
+    await Promise.all(Array.from({ length: Math.min(6, all.length) }, async () => {
+      while (nextP < all.length) { const i = nextP++, t = all[i]; if (t.enabled && stats[i].exists) probes[i] = await probe(t.path).then(p => p, e => ({ error: e.message })); }
+    }));
     all.forEach((t, i) => {
       if (!t.enabled) return;
       const name = `#${numberOf(t)} ${label(t)}`;
