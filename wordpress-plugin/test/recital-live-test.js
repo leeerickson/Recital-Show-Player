@@ -333,12 +333,207 @@ async function pageTests(base) {
   await browser.close();
 }
 
+/* ---------- the playlist built on the website (show player pulls it) ---------- */
+
+// A real WAV (a sine tone), so WordPress accepts it as music. 60 s mono is about 5 MB: three upload pieces.
+function makeWav(seconds, freq = 440) {
+  const rate = 44100, n = Math.round(seconds * rate), buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin(2 * Math.PI * freq * i / rate) * 8000), 44 + i * 2);
+  return buf;
+}
+const sha256 = b => require('crypto').createHash('sha256').update(b).digest('hex');
+
+async function playlistTests(base, harness) {
+  // Signed-in requests: the stand-in lets everything through; a real site needs an application password.
+  const auth = process.env.RL_ADMIN_AUTH ? { Authorization: 'Basic ' + Buffer.from(process.env.RL_ADMIN_AUTH).toString('base64') } : {};
+  const showId = +(process.env.RL_SHOW_ID || 1);
+  if (!harness && !process.env.RL_ADMIN_AUTH) { console.log('SKIP playlist tests (set RL_ADMIN_AUTH and RL_SHOW_ID for a real site)'); return; }
+  const admin = async (p, opts = {}) => {
+    const r = await fetch(api(base) + p, { ...opts, headers: { ...auth, ...(opts.headers || {}) } });
+    let json = null; try { json = await r.json(); } catch (e) { /* not JSON */ }
+    return { status: r.status, json };
+  };
+  const desk = async (p, opts = {}, key = KEY) => {
+    const r = await fetch(api(base) + '/shows/spring-2027' + p, { ...opts, headers: { 'X-Recital-Key': key, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    let json = null; try { json = await r.json(); } catch (e) { /* not JSON */ }
+    return { status: r.status, json };
+  };
+
+  let r = await desk('/playlist');
+  ok(r.status === 404 && r.json && r.json.code === 'recital_no_playlist', 'GET playlist before anything is published → 404 recital_no_playlist');
+  if (!harness) {
+    const anon = await fetch(`${api(base)}/admin/shows/${showId}/playlist`);
+    ok(anon.status === 401 || anon.status === 403, `the editor's playlist needs a signed-in user (${anon.status})`);
+  }
+
+  // Chunked upload: three pieces, one sent twice (409 says where to carry on), then it lands in the Media Library.
+  const wav = makeWav(60), id = 'up' + Date.now() + 'abcdefgh', CH = 2 * 1024 * 1024;
+  const piece = (offset, body, name = 'Rise_Up.wav', uid = id, total = wav.length) => admin(`/admin/upload?show=${showId}`, {
+    method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'X-RL-Upload': uid, 'X-RL-Offset': String(offset), 'X-RL-Total': String(total), 'X-RL-Name': encodeURIComponent(name) } });
+  r = await piece(0, wav.subarray(0, CH));
+  ok(r.status === 200 && r.json.received === CH, 'upload: the first 2 MB piece is kept');
+  r = await piece(0, wav.subarray(0, CH));
+  ok(r.status === 409 && r.json.received === CH, 'upload: a piece sent again gets 409 with how much the site has, so the browser carries on from there');
+  r = await piece(CH, wav.subarray(CH, 2 * CH));
+  r = await piece(2 * CH, wav.subarray(2 * CH));
+  const up = r.json || {};
+  ok(r.status === 200 && up.done === true && up.file && up.file.id > 0 && up.sha256 === sha256(wav), `upload: the last piece makes a Media Library file with the right fingerprint (#${up.file && up.file.id})`);
+  r = await piece(0, Buffer.from('hello'), 'notes.txt', 'txt' + id, 5);
+  ok(r.status === 415, 'upload: a file that isn\'t music or video is refused (415)');
+  r = await piece(0, wav.subarray(0, 10), 'x.wav', 'bad id!');
+  ok(r.status === 400, 'upload: a malformed upload id is refused (400)');
+  const second = await piece(0, makeWav(2, 660), 'Fanfare.wav', 'fan' + id, makeWav(2, 660).length);
+  const fanfare = second.json && second.json.file ? second.json.file.id : 0;
+
+  // The draft, cleaned on the way in.
+  const draft = {
+    show: { date: '2027-05-15', time: '18:00', doors: '17:30', venue: 'Riverside Theatre', notes: 'Hand mic on stand' },
+    items: [
+      { id: 's1', kind: 'track', title: 'Rise Up', dance: 'Senior Jazz', class: 'Jazz 4', notes: 'Ms Kim', transition: 'crossfade', xfade: 4, props: ['2 chairs SL', ''], cues: [{ id: 'c1', t: 12, type: 'light', text: 'LX 14 go' }, { t: 5, type: 'bogus', text: 'House to half' }], file: up.file.id },
+      { id: 'b1', kind: 'break', minutes: 15, message: 'Snacks in the lobby' },
+      { id: 's2', kind: 'track', title: '<b>Moon</b> River', dance: 'Lyrical Duet', transition: 'sideways', file: 0 },
+      { id: 's3', kind: 'track', title: 'Warm-up', enabled: false, file: 0 },
+    ],
+    lobby: [{ id: 'l1', title: 'Pre-show', file: fanfare }, { id: 'l2', title: 'no file' }],
+    hots: [{ id: 'h1', label: 'Fanfare for the finale and bows', color: 9, file: fanfare }, null, null, null, null, null, null, null, { label: 'ninth', file: fanfare }],
+  };
+  r = await admin(`/admin/shows/${showId}/playlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draft }) });
+  const d = r.json && r.json.draft;
+  ok(r.status === 200 && d && d.items.length === 4 && r.json.dirty === true && r.json.rev === 0, 'saving the draft keeps 4 items and says it isn\'t published');
+  ok(d.items[0].cues.length === 2 && d.items[0].cues[0].t === 5 && d.items[0].cues[0].type === 'note' && d.items[0].cues[0].id && d.items[0].props.join('|') === '2 chairs SL', 'cues are sorted by time, get ids, an unknown cue type becomes a note; empty props are dropped');
+  ok(d.items[2].title === 'Moon River' && d.items[2].transition === 'stop' && d.items[3].enabled === false, 'tags are stripped, an unknown transition becomes "wait for GO", "not in the show" is kept');
+  ok(d.lobby.length === 1 && d.hots.length === 8 && d.hots[0].label.length === 24 && d.hots[0].color === 6, 'lobby music without a file is dropped; 8 hot sounds; label cut to 24 characters; colour kept in range');
+  ok(r.json.files[String(up.file.id)] && r.json.files[String(up.file.id)].name.endsWith('.wav'), 'the editor gets the file names it needs');
+
+  // Publish.
+  r = await admin(`/admin/shows/${showId}/publish`, { method: 'POST' });
+  ok(r.status === 200 && r.json.rev === 1 && r.json.changes[0] === 'First version: 2 songs' && r.json.warnings.length === 1 && /#2 Moon River.*no music/.test(r.json.warnings[0]), `publish: version 1, "First version: 2 songs", warns that #2 has no music (${JSON.stringify(r.json.warnings)})`);
+  r = await desk('/playlist', {}, 'wrong-key-wrong-key-wrong-key-00');
+  ok(r.status === 403, 'GET playlist with the wrong key → 403');
+  r = await desk('/playlist?have=1');
+  const doc = r.json || {};
+  const f = doc.files && doc.files[String(up.file.id)];
+  ok(r.status === 200 && doc.v === 1 && doc.rev === 1 && doc.show.title === 'Spring Recital 2027' && doc.show.venue === 'Riverside Theatre' && doc.items.length === 4, 'GET playlist with the key: version 1 with the show details and 4 items');
+  ok(f && f.size === wav.length && f.sha256 === sha256(wav) && /^https?:/.test(f.url) && f.mime.startsWith('audio/'), 'the file list has size, SHA-256, address and type for each file');
+  ok(doc.history && doc.history[0].rev === 1 && doc.history[0].by === 'website', 'the publish history rides along');
+  if (f) {
+    const dl = Buffer.from(await (await fetch(f.url)).arrayBuffer());
+    ok(sha256(dl) === f.sha256, 'downloading the file gives the same fingerprint');
+    const part = await fetch(f.url, { headers: { Range: 'bytes=100-199' } });
+    ok(part.status === 206 && Buffer.from(await part.arrayBuffer()).length === 100, 'the file can be fetched in parts (Range), so a download can resume');
+  }
+  r = await post(base, 'spring-2027', 'status', { state: 'idle', sent_at: Date.now() });
+  ok(r.json && r.json.playlist_rev === 1, 'the status reply tells the desk the playlist version (playlist_rev 1)');
+  r = await admin(`/admin/shows/${showId}/playlist`);
+  ok(r.json && r.json.dirty === false && r.json.synced_rev === 1, 'after publishing there are no unpublished changes, and the editor knows the desk has version 1');
+  r = await admin(`/admin/shows/${showId}/publish`, { method: 'POST' });
+  ok(r.json && r.json.nothing === true && r.json.rev === 1, 'publishing again with no changes makes no new version');
+
+  // Second version: reorder, rename, new cue, remove a song, new music.
+  const d2 = JSON.parse(JSON.stringify(d));
+  d2.items = [d2.items[2], d2.items[1], d2.items[0]];
+  d2.items[2].cues.push({ id: 'c9', t: 40, type: 'spot', text: 'Spot 1 pick up' });
+  d2.items[0].title = 'Moon River (reprise)';
+  d2.items[0].file = fanfare;
+  r = await admin(`/admin/shows/${showId}/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draft: d2 }) });
+  const ch = (r.json && r.json.changes) || [];
+  ok(r.json && r.json.rev === 2 && ch.some(c => /New music for #1 Moon River \(reprise\)/.test(c)) && ch.some(c => /Changed #2 Rise Up.*cues/.test(c)) && ch.some(c => /Removed Warm-up/.test(c)) && ch.includes('Running order changed'), `publish version 2 lists new music, changed cues, the removed song and the new order (${ch.join('; ')})`);
+
+  // Cues from the desk.
+  r = await desk('/playlist/cues', { method: 'POST', body: JSON.stringify({ rev: 1, items: { s1: [] } }) });
+  ok(r.status === 409 && r.json.code === 'recital_old_rev' && r.json.rev === 2, 'desk cues based on an old version → 409, so the desk never overwrites changes it hasn\'t seen');
+  r = await desk('/playlist/cues', { method: 'POST', body: JSON.stringify({ rev: 2, items: { s1: [{ id: 'c1', t: 12, type: 'light', text: 'LX 14 go' }, { id: 'k1', t: 30, type: 'sound', text: 'Thunder' }] } }) }, 'wrong-key-wrong-key-wrong-key-00');
+  ok(r.status === 403, 'desk cues with the wrong key → 403');
+  // The studio is editing the cues of s2 (not published yet); the desk sends cues for s1 and s2.
+  const d3 = (await admin(`/admin/shows/${showId}/playlist`)).json.draft;
+  d3.items.find(x => x.id === 's2').cues = [{ id: 'mine', t: 1, type: 'note', text: 'studio edit' }];
+  await admin(`/admin/shows/${showId}/playlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draft: d3 }) });
+  r = await desk('/playlist/cues', { method: 'POST', body: JSON.stringify({ rev: 2, items: { s1: [{ id: 'c1', t: 12, type: 'light', text: 'LX 14 go' }, { id: 'k1', t: 30, type: 'sound', text: 'Thunder' }], s2: [{ id: 'dk', t: 2, type: 'light', text: 'desk' }] } }) });
+  ok(r.status === 200 && r.json.rev === 3 && r.json.changed.length === 2 && r.json.kept.join() === 's2', 'desk cues make version 3; the studio\'s unpublished cue edits on another song are kept');
+  r = await admin(`/admin/shows/${showId}/playlist`);
+  const s1 = r.json.draft.items.find(x => x.id === 's1'), s2 = r.json.draft.items.find(x => x.id === 's2');
+  ok(s1.cues.some(c => c.text === 'Thunder') && s2.cues[0].text === 'studio edit' && r.json.history[0].by === 'desk' && r.json.synced_rev === 3, 'the draft gets the desk\'s cues where the studio hadn\'t changed them; history says "from the desk"');
+  r = await desk('/playlist');
+  ok(r.json.rev === 3 && r.json.items.find(x => x.id === 's1').cues.length === 2 && r.json.items.find(x => x.id === 's2').cues[0].text === 'desk', 'the published playlist has the desk\'s cues');
+  return { showId, wavFileId: up.file.id };
+}
+
+async function editorTests(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const errors = []; page.on('pageerror', e => errors.push(String(e)));
+  const stateOf = async () => (await (await fetch(`${api(base)}/admin/shows/2/playlist`)).json());
+  await page.goto(base + '/__admin?id=2');
+  await page.locator('#rl-pl .rl-status').waitFor();
+  ok(await page.locator('.rl-pub').filter({ hasText: 'Not published yet' }).isVisible(), 'editor: a new show says "Not published yet"');
+
+  // Add a song by typing, then music by upload (5 MB, three pieces, with a progress bar).
+  await page.click('[data-a="add-song"]');
+  await page.keyboard.type('Shake It Off');
+  await page.locator('.rl-save').filter({ hasText: 'Draft saved' }).waitFor({ timeout: 8000 });
+  let s = await stateOf();
+  ok(s.draft.items.length === 1 && s.draft.items[0].title === 'Shake It Off', 'editor: typing a song title saves the draft by itself');
+  const wavPath = path.join(os.tmpdir(), '02_Twinkle_Toes.wav'); fs.writeFileSync(wavPath, makeWav(60, 520));
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-a="add-songs"]')]);
+  await chooser.setFiles(wavPath);
+  let sawBar = false;
+  try { await page.locator('.rl-up-txt').first().waitFor({ timeout: 3000 }); sawBar = true; } catch (e) { sawBar = false; }
+  await page.locator('.rl-track .rl-fname').filter({ hasText: '02_Twinkle_Toes' }).waitFor({ timeout: 20000 });
+  await page.locator('.rl-save').filter({ hasText: 'Draft saved' }).waitFor({ timeout: 8000 });
+  s = await stateOf();
+  const tw = s.draft.items.find(x => x.title === 'Twinkle Toes');
+  ok(sawBar && tw && tw.file > 0, 'editor: "Add songs…" uploads in pieces with a progress bar and makes a song named from the file ("Twinkle Toes")');
+
+  // Intermission, reorder, cue.
+  await page.click('[data-a="add-break"]');
+  await page.locator('.rl-row').nth(0).locator('[data-a="down"]').click();
+  s = await (async () => { await page.locator('.rl-save').filter({ hasText: 'Draft saved' }).waitFor({ timeout: 8000 }); return stateOf(); })();
+  ok(s.draft.items.map(x => x.kind === 'break' ? 'break' : x.title).join(',') === 'Twinkle Toes,Shake It Off,break', `editor: Move down and Add intermission (${s.draft.items.map(x => x.title || x.kind).join(',')})`);
+  ok((await page.locator('.rl-track .rl-num').allTextContents()).join(',') === '1,2', 'editor: songs are numbered in running order');
+  await page.locator('.rl-track').nth(0).locator('.rl-more').click();
+  await page.locator('.rl-details button', { hasText: 'Add cue' }).click();
+  await page.locator('.rl-cue-text').last().fill('LX 5 go');
+  await page.locator('.rl-cue-t').last().fill('1:05.5');
+  await page.locator('.rl-cue-t').last().press('Tab');
+  await page.locator('.rl-save').filter({ hasText: 'Draft saved' }).waitFor({ timeout: 8000 });
+  s = await stateOf();
+  const c = s.draft.items[0].cues[0];
+  ok(c && c.t === 65.5 && c.text === 'LX 5 go' && c.type === 'light', `editor: a cue typed as 1:05.5 is kept as 65.5 s (${JSON.stringify(c)})`);
+  await page.locator('.rl-chk-enabled').uncheck();
+  await page.locator('.rl-save').filter({ hasText: 'Draft saved' }).waitFor({ timeout: 8000 });
+  ok((await stateOf()).draft.items[0].enabled === false && (await page.locator('.rl-track .rl-num').allTextContents()).join(',') === '–,1', 'editor: "In the show" off takes the song out of the numbering');
+  await page.locator('.rl-chk-enabled').check();
+
+  // Publish.
+  await page.click('.rl-publish');
+  await page.locator('.rl-result .rl-big').waitFor({ timeout: 10000 });
+  const res = await page.locator('.rl-result').innerText();
+  ok(/Published version 1/.test(res) && /no music yet/.test(res), `editor: Publish shows the new version and warns about songs without music (${res.replace(/\s+/g, ' ').slice(0, 160)})`);
+  ok(await page.locator('.rl-pub').filter({ hasText: 'Published: version 1' }).isVisible() && !(await page.locator('.rl-dirty').count()), 'editor: the status line says version 1 and no unpublished changes');
+
+  // Typing then clicking Update straight away still keeps the change (the JSON rides along with the form).
+  await page.locator('.rl-track').nth(1).locator('.rl-dance').fill('Junior Hip Hop');
+  await Promise.all([page.waitForNavigation(), page.click('#update')]);
+  await page.locator('#rl-pl .rl-status').waitFor();
+  s = await stateOf();
+  ok(s.draft.items[1].dance === 'Junior Hip Hop' && s.dirty === true && await page.locator('.rl-dirty').isVisible(), 'editor: Update saves the playlist too, and it then says "Changes not published yet"');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recital-live-playlist-editor.png'), fullPage: true });
+  ok(errors.length === 0, 'editor: no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  fs.rmSync(wavPath, { force: true });
+  await browser.close();
+}
+
 (async () => {
   let h = null, base = process.env.WP_URL;
   if (!base) { h = await startHarness(); base = h.base; }
   try {
     await apiTests(base, !!h);
     await pageTests(base);
+    await playlistTests(base, !!h);
+    if (h) await editorTests(base);
   } finally {
     if (h) {
       h.php.kill();

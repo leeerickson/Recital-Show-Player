@@ -25,8 +25,50 @@ if ( 0 === strpos( $rl_path, '/wp-content/uploads/' ) ) {
 		http_response_code( 404 );
 		return true;
 	}
-	header( 'Content-Type: application/json' );
+	$types = array( 'json' => 'application/json', 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'm4a' => 'audio/mp4', 'mp4' => 'video/mp4', 'ogg' => 'audio/ogg' );
+	header( 'Content-Type: ' . ( $types[ strtolower( pathinfo( $file, PATHINFO_EXTENSION ) ) ] ?? 'application/octet-stream' ) );
 	header( 'X-Served: static' );
+	header( 'Accept-Ranges: bytes' );
+	$size = filesize( $file );
+	// Ranges, as a real web server does, so the desktop can resume a download.
+	if ( isset( $_SERVER['HTTP_RANGE'] ) && preg_match( '/bytes=(\d+)-(\d*)/', $_SERVER['HTTP_RANGE'], $rm ) ) {
+		$from = (int) $rm[1];
+		$to   = '' === $rm[2] ? $size - 1 : min( $size - 1, (int) $rm[2] );
+		if ( $from >= $size ) {
+			http_response_code( 416 );
+			header( 'Content-Range: bytes */' . $size );
+			return true;
+		}
+		http_response_code( 206 );
+		header( 'Content-Range: bytes ' . $from . '-' . $to . '/' . $size );
+		header( 'Content-Length: ' . ( $to - $from + 1 ) );
+		$fh = fopen( $file, 'rb' );
+		fseek( $fh, $from );
+		$left = $to - $from + 1;
+		while ( $left > 0 && ! feof( $fh ) ) {
+			$buf = fread( $fh, min( 65536, $left ) );
+			echo $buf;
+			$left -= strlen( $buf );
+			// Test hook: RL_SLOW_FILES=ms per 64 KB, so a download can be interrupted part way.
+			if ( getenv( 'RL_SLOW_FILES' ) ) {
+				flush();
+				usleep( 1000 * (int) getenv( 'RL_SLOW_FILES' ) );
+			}
+		}
+		fclose( $fh );
+		return true;
+	}
+	header( 'Content-Length: ' . $size );
+	if ( getenv( 'RL_SLOW_FILES' ) ) {
+		$fh = fopen( $file, 'rb' );
+		while ( ! feof( $fh ) ) {
+			echo fread( $fh, 65536 );
+			flush();
+			usleep( 1000 * (int) getenv( 'RL_SLOW_FILES' ) );
+		}
+		fclose( $fh );
+		return true;
+	}
 	readfile( $file );
 	return true;
 }
@@ -80,7 +122,7 @@ $GLOBALS['rl_db'] = rl_db_load();
 /* ---------- WordPress stand-ins ---------- */
 
 class WP_Post {
-	public $ID, $post_name = '', $post_title = '', $post_status = 'publish', $post_type = 'post';
+	public $ID, $post_name = '', $post_title = '', $post_status = 'publish', $post_type = 'post', $post_mime_type = '', $post_parent = 0;
 	public function __construct( $a ) {
 		foreach ( $a as $k => $v ) {
 			$this->$k = $v;
@@ -94,6 +136,7 @@ class WP_Error {
 		$this->message = $message;
 		$this->data    = $data;
 	}
+	public function get_error_message() { return $this->message; }
 }
 class WP_REST_Response {
 	public $data, $status, $headers = array();
@@ -205,7 +248,7 @@ function is_wp_error( $v ) { return $v instanceof WP_Error; }
 function __return_true() { return true; }
 function shortcode_atts( $pairs, $atts, $sc = '' ) { $atts = (array) $atts; $out = array(); foreach ( $pairs as $k => $v ) { $out[ $k ] = array_key_exists( $k, $atts ) ? $atts[ $k ] : $v; } return $out; }
 function add_shortcode( $tag, $f ) { $GLOBALS['rl_shortcodes'][ $tag ] = $f; }
-function register_rest_route( $ns, $route, $args ) { $GLOBALS['rl_routes'][ '/' . $ns . $route ] = $args; }
+function register_rest_route( $ns, $route, $args ) { $GLOBALS['rl_routes'][] = array( '/' . $ns . $route, $args ); }
 function get_post( $id ) {
 	foreach ( $GLOBALS['rl_db']['posts'] as $p ) {
 		if ( (int) $p['ID'] === (int) $id ) {
@@ -239,6 +282,63 @@ function update_post_meta( $id, $key, $value ) {
 	$value = wp_unslash( $value ); // Like WordPress: meta values are unslashed before saving.
 	rl_db_change( function ( $db ) use ( $id, $key, $value ) { $db['meta'][ (string) $id ][ $key ] = $value; return $db; } );
 	return true;
+}
+// Media Library stand-ins: attachments are posts with a file in the uploads folder.
+define( 'DAY_IN_SECONDS', 86400 );
+function sanitize_textarea_field( $t ) { return trim( strip_tags( (string) $t ) ); }
+function wp_basename( $p ) { return basename( (string) $p ); }
+function esc_url_raw( $u ) { return (string) $u; }
+function wp_create_nonce( $a = '' ) { return 'test-nonce'; }
+function wp_verify_nonce( $n, $a = '' ) { return 'test' === $n || 'test-nonce' === $n; }
+function wp_is_post_revision( $id ) { return false; }
+function wp_get_current_user() { return (object) array( 'ID' => 1, 'display_name' => 'Studio Owner' ); }
+function rl_mime_for( $name ) {
+	$m = array( 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'm4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'flac' => 'audio/flac', 'mp4' => 'video/mp4', 'mov' => 'video/quicktime', 'webm' => 'video/webm', 'jpg' => 'image/jpeg', 'txt' => 'text/plain' );
+	return $m[ strtolower( pathinfo( (string) $name, PATHINFO_EXTENSION ) ) ] ?? false;
+}
+function wp_check_filetype( $name, $mimes = null ) { $t = rl_mime_for( $name ); return array( 'ext' => $t ? strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ) : false, 'type' => $t ); }
+function get_attached_file( $id ) { $f = get_post_meta( $id, '_wp_attached_file' ); return '' === $f ? false : RL_UPLOADS . '/' . $f; }
+function wp_get_attachment_url( $id ) { $f = get_post_meta( $id, '_wp_attached_file' ); return '' === $f ? false : $GLOBALS['rl_host'] . '/wp-content/uploads/' . $f; }
+function get_post_mime_type( $id ) { $p = get_post( $id ); return $p ? $p->post_mime_type : false; }
+function wp_get_attachment_metadata( $id ) { $m = get_post_meta( $id, '_wp_attachment_metadata' ); return is_array( $m ) ? $m : false; }
+// Makes an attachment from a file (moved into the uploads folder), like WordPress does.
+function rl_add_attachment( $tmp, $name, $parent = 0, $move = true ) {
+	$sub = 'media';
+	@mkdir( RL_UPLOADS . '/' . $sub, 0777, true );
+	$base = pathinfo( $name, PATHINFO_FILENAME );
+	$ext  = pathinfo( $name, PATHINFO_EXTENSION );
+	$dest = $name;
+	for ( $i = 1; file_exists( RL_UPLOADS . '/' . $sub . '/' . $dest ); $i++ ) {
+		$dest = $base . '-' . $i . '.' . $ext;
+	}
+	$move ? rename( $tmp, RL_UPLOADS . '/' . $sub . '/' . $dest ) : copy( $tmp, RL_UPLOADS . '/' . $sub . '/' . $dest );
+	$len = null;
+	$out = @shell_exec( 'ffprobe -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg( RL_UPLOADS . '/' . $sub . '/' . $dest ) . ' 2>/dev/null' );
+	if ( is_string( $out ) && is_numeric( trim( $out ) ) ) {
+		$len = (int) round( (float) trim( $out ) );
+	}
+	$id = 0;
+	rl_db_change(
+		function ( $db ) use ( &$id, $sub, $dest, $name, $parent, $len ) {
+			$id = 1000;
+			foreach ( $db['posts'] as $p ) {
+				$id = max( $id, (int) $p['ID'] + 1 );
+			}
+			$db['posts'][] = array( 'ID' => $id, 'post_type' => 'attachment', 'post_status' => 'inherit', 'post_name' => sanitize_title( pathinfo( $dest, PATHINFO_FILENAME ) ), 'post_title' => pathinfo( $name, PATHINFO_FILENAME ), 'post_mime_type' => rl_mime_for( $dest ), 'post_parent' => $parent );
+			$db['meta'][ (string) $id ]['_wp_attached_file'] = $sub . '/' . $dest;
+			if ( null !== $len ) {
+				$db['meta'][ (string) $id ]['_wp_attachment_metadata'] = array( 'length' => $len );
+			}
+			return $db;
+		}
+	);
+	return $id;
+}
+function media_handle_sideload( $file, $parent = 0 ) {
+	if ( ! rl_mime_for( $file['name'] ) ) {
+		return new WP_Error( 'upload_error', 'Sorry, you are not allowed to upload this file type.' );
+	}
+	return rl_add_attachment( $file['tmp_name'], $file['name'], $parent, true );
 }
 // Admin-only stand-ins for the settings box.
 function wp_nonce_field( $a, $n ) { echo '<input type="hidden" name="' . esc_attr( $n ) . '" value="test">'; }
@@ -277,7 +377,7 @@ if ( null !== $rl_route ) {
 		http_response_code( 200 );
 		return true;
 	}
-	foreach ( $GLOBALS['rl_routes'] as $pattern => $args ) {
+	foreach ( $GLOBALS['rl_routes'] as list( $pattern, $args ) ) {
 		if ( ! preg_match( '@^' . $pattern . '$@i', $rl_route, $m ) ) {
 			continue;
 		}
@@ -324,9 +424,39 @@ if ( '/__shortcode' === $rl_path ) {
 }
 if ( '/__admin' === $rl_path ) {
 	require RL_PLUGIN_DIR . '/includes/admin.php';
-	echo '<!doctype html><html><head><meta charset="utf-8"><title>Admin box test</title></head><body>';
-	recital_live_meta_box( get_post( (int) ( $_GET['id'] ?? 0 ) ) );
+	$rl_post = get_post( (int) ( $_GET['id'] ?? 0 ) );
+	echo '<!doctype html><html><head><meta charset="utf-8"><title>Admin box test</title>';
+	echo '<link rel="stylesheet" href="' . esc_attr( plugins_url( 'assets/playlist.css', '' ) ) . '">';
+	echo '<style>body{font:13px -apple-system,Segoe UI,sans-serif;margin:16px;max-width:1200px}.button{padding:2px 8px}.button-link{background:none;border:0;cursor:pointer;color:#2271b1}.screen-reader-text{position:absolute;left:-9999px}</style></head><body>';
+	echo '<form method="post" action="/__save?id=' . (int) $rl_post->ID . '">';
+	echo '<h2>Playlist for the show player</h2>';
+	recital_live_playlist_box( $rl_post );
+	echo '<h2>Live show settings</h2>';
+	recital_live_meta_box( $rl_post );
+	echo '<p><button type="submit" id="update">Update</button></p></form>';
+	echo '<script>window.recitalLivePl=' . json_encode( recital_live_playlist_config( $rl_post ) ) . ';</script>';
+	echo '<script src="' . esc_attr( plugins_url( 'assets/playlist.js', '' ) ) . '"></script>';
 	echo '</body></html>';
+	return true;
+}
+if ( '/__save' === $rl_path ) {
+	require RL_PLUGIN_DIR . '/includes/admin.php';
+	$id = (int) ( $_GET['id'] ?? 0 );
+	// Like WordPress: $_POST arrives slashed.
+	foreach ( $_POST as $k => $v ) {
+		$_POST[ $k ] = is_string( $v ) ? addslashes( $v ) : $v;
+	}
+	do_action( 'save_post_recital_show', $id );
+	header( 'Location: /__admin?id=' . $id );
+	http_response_code( 303 );
+	return true;
+}
+// Test-only: puts a local file in the Media Library (as if uploaded in WordPress) and answers with its id.
+if ( '/__media' === $rl_path && 'POST' === $_SERVER['REQUEST_METHOD'] ) {
+	$tmp = tempnam( sys_get_temp_dir(), 'rlm' );
+	file_put_contents( $tmp, file_get_contents( 'php://input' ) );
+	$id = rl_add_attachment( $tmp, basename( (string) ( $_GET['name'] ?? 'file.mp3' ) ), (int) ( $_GET['parent'] ?? 0 ), true );
+	rl_send_json( 200, array( 'id' => $id, 'url' => wp_get_attachment_url( $id ) ) );
 	return true;
 }
 
