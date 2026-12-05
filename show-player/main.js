@@ -1247,11 +1247,14 @@ ipcMain.handle('stream:start', async (_e, cfg) => {
     proc.stderr.on('data', d => {
       if (gen !== stream.gen) return; // an ffmpeg that's been stopped: its last words don't describe the new one
       const txt = d.toString();
-      const m = /frame=\s*\d+.*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+x)/.exec(txt);
+      // Progress lines ("frame=… bitrate=… speed=…"; with the picture passed straight through there's no frame=) are
+      // statistics, not errors: only other lines are kept as the stream's error and written to the log.
+      const m = /bitrate=\s*([\d.]+\S*|N\/A).*?speed=\s*([\d.]+x)/.exec(txt);
       const hs = parseStreamStats(txt);
       if (hs) stream.health = hs;
       if (m) stream.lastStats = `${m[1]} · ${m[2]}`;
-      else if (txt.trim()) { stream.error = txt.trim().split('\n').pop().slice(0, 200); log('stream', stream.error); }
+      const other = txt.split(/[\r\n]+/).map(l => l.trim()).filter(l => l && !/^(frame|size)=|speed=\s*[\d.]+x/.test(l));
+      if (other.length) { stream.error = other[other.length - 1].slice(0, 200); log('stream', stream.error); }
     });
     proc.on('error', err => {
       stream.error = /ENOENT/.test(String(err)) ? 'ffmpeg, which streaming needs, could not be found.' : friendly(err); log('stream failed to start', stream.error);

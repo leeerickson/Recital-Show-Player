@@ -271,6 +271,10 @@ const Engine = (() => {
   const bufL = new Float32Array(anL.fftSize), bufR = new Float32Array(anR.fftSize);
 
   // smooth parameter change, never a click
+  // Clears what's scheduled on a level from now on. A fade curve already under way must be cut off at this moment
+  // (cancelAndHoldAtTime): cancelScheduledValues leaves it running, and the next change would then overlap it and
+  // throw (pressing Restart, GO or Stop in the middle of a crossfade).
+  const cut = (p, n) => { if (p.cancelAndHoldAtTime) { try { p.cancelAndHoldAtTime(n); return; } catch (_) { /* fall back */ } } p.cancelScheduledValues(n); };
   const ramp = (param, v, t = 0.05) => { const n = now(); param.cancelScheduledValues(n); param.setValueAtTime(param.value, n); param.linearRampToValueAtTime(v, n + t); };
 
   /* ---------- decks ---------- */
@@ -309,7 +313,7 @@ const Engine = (() => {
     async play(level = 1, fadeIn = 0) {
       this.token = (this.token || 0) + 1; clearTimeout(this.stopTimer);
       const n = now();
-      this.fader.gain.cancelScheduledValues(n);
+      cut(this.fader.gain, n);
       if (fadeIn > 0) { this.fader.gain.setValueAtTime(0, n); this.fade(level, fadeIn, 'in'); }
       else this.fader.gain.setValueAtTime(level, n);
       await this.el.play();
@@ -317,16 +321,19 @@ const Engine = (() => {
     // Fades to a level. Equal-power curves for crossfades so the mix doesn't dip in the middle.
     fade(to, sec, shape = 'lin') {
       const n = now(), p = this.fader.gain, from = p.value;
-      p.cancelScheduledValues(n);
+      cut(p, n);
       if (sec <= 0.01) { p.setValueAtTime(to, n); this.fadeEnd = n; return; }
-      const steps = 64, curve = new Float32Array(steps);
-      for (let i = 0; i < steps; i++) {
-        const x = i / (steps - 1);
-        const w = shape === 'in' ? Math.sin(x * Math.PI / 2) : shape === 'out' ? Math.cos((1 - x) * Math.PI / 2) : x;
-        curve[i] = shape === 'out' ? to + (from - to) * Math.cos(x * Math.PI / 2) : from + (to - from) * w;
-      }
+      // The equal-power shape is drawn as short straight steps rather than one setValueCurveAtTime: a curve can't be
+      // interrupted cleanly (a new level inside it throws), while straight steps can be cancelled at any moment, so a
+      // press of GO, Stop or Restart in the middle of a fade always takes over.
+      const steps = Math.max(4, Math.min(48, Math.round(sec * 24)));
       p.setValueAtTime(from, n);
-      try { p.setValueCurveAtTime(curve, n + 0.001, sec); } catch (_) { p.linearRampToValueAtTime(to, n + sec); }
+      for (let i = 1; i <= steps; i++) {
+        const x = i / steps;
+        const w = shape === 'in' ? Math.sin(x * Math.PI / 2) : x;
+        const v = shape === 'out' ? to + (from - to) * Math.cos(x * Math.PI / 2) : from + (to - from) * w;
+        p.linearRampToValueAtTime(i === steps ? to : v, n + sec * x);
+      }
       this.fadeEnd = n + sec;
     }
     pause() { this.el.pause(); }

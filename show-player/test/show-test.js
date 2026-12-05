@@ -1451,6 +1451,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
 
 
+  { // a new fade in the middle of a fade curve (Restart, GO or Stop during a crossfade) mustn't throw
+    const clash = await sp(async () => {
+      const d = SP.decks.find(x => x !== SP.active) || SP.decks[0], out = [];
+      for (const [a, b, gap] of [[['out', 3], [1, 0.12], 120], [['in', 2], [0, 0.04], 120], [['lin', 1.5], [0.5, 0], 120], [['out', 0.02], [0.2, 0.03], 0], [['in', 0.05], [0, 0.02], 1]]) {
+        try { d.fade(0.8, a[1], a[0]); if (gap) await new Promise(r => setTimeout(r, gap)); d.fade(b[0], b[1]); out.push('ok'); } catch (e) { out.push(e.message); }
+      }
+      try { d.fade(0, 0); } catch (_) { /* leave the deck silent */ }
+      return out;
+    });
+    ok(clash.every(x => x === 'ok'), `a fade started during another fade takes over cleanly (Restart / GO / Stop mid-crossfade): ${clash.join(' | ')}`);
+  }
+  { // the stream's progress lines are statistics, not errors: they mustn't fill the log (it ran for several minutes above)
+    const dir = path.join(tmp, 'data', 'logs'), lines = fs.readdirSync(dir).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n'));
+    const prog = lines.filter(l => / stream (frame|size)=|stream .*speed=\s*[\d.]+x/.test(l));
+    ok(prog.length === 0, `the stream's progress lines don't go into the log as errors (${prog.length}${prog.length ? ': ' + prog[0].slice(0, 120) : ''})`);
+  }
+
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(300);
