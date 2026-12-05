@@ -323,14 +323,17 @@ const Engine = (() => {
       const n = now(), p = this.fader.gain, from = p.value;
       cut(p, n);
       if (sec <= 0.01) { p.setValueAtTime(to, n); this.fadeEnd = n; return; }
-      const steps = 64, curve = new Float32Array(steps);
-      for (let i = 0; i < steps; i++) {
-        const x = i / (steps - 1);
-        const w = shape === 'in' ? Math.sin(x * Math.PI / 2) : shape === 'out' ? Math.cos((1 - x) * Math.PI / 2) : x;
-        curve[i] = shape === 'out' ? to + (from - to) * Math.cos(x * Math.PI / 2) : from + (to - from) * w;
-      }
+      // The equal-power shape is drawn as short straight steps rather than one setValueCurveAtTime: a curve can't be
+      // interrupted cleanly (a new level inside it throws), while straight steps can be cancelled at any moment, so a
+      // press of GO, Stop or Restart in the middle of a fade always takes over.
+      const steps = Math.max(4, Math.min(48, Math.round(sec * 24)));
       p.setValueAtTime(from, n);
-      try { p.setValueCurveAtTime(curve, n + 0.001, sec); } catch (_) { p.linearRampToValueAtTime(to, n + sec); }
+      for (let i = 1; i <= steps; i++) {
+        const x = i / steps;
+        const w = shape === 'in' ? Math.sin(x * Math.PI / 2) : x;
+        const v = shape === 'out' ? to + (from - to) * Math.cos(x * Math.PI / 2) : from + (to - from) * w;
+        p.linearRampToValueAtTime(i === steps ? to : v, n + sec * x);
+      }
       this.fadeEnd = n + sec;
     }
     pause() { this.el.pause(); }

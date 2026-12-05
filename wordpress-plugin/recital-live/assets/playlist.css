@@ -72,3 +72,14 @@
 	.rl-info { grid-template-columns: 1fr 1fr; }
 	.rl-details { padding-left: 10px; }
 }
+
+/* Listening to a song's music */
+.rl-play { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; color: #2271b1; text-decoration: none; flex: none; }
+.rl-play:hover, .rl-play:focus { background: var(--rl-soft); color: #135e96; }
+.rl-play .dashicons { font-size: 20px; width: 20px; height: 20px; }
+.rl-play.rl-on { background: #2271b1; color: #fff; }
+.rl-chip.rl-playing { flex-wrap: wrap; max-width: 420px; }
+.rl-pv { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 120px; }
+.rl-pv-bar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: #dcdcde; cursor: pointer; overflow: hidden; }
+.rl-pv-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #2271b1; border-radius: 3px; }
+.rl-pv-time { font-size: 11px; color: #646970; font-variant-numeric: tabular-nums; white-space: nowrap; }

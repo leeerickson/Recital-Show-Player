@@ -487,6 +487,20 @@ async function editorTests(base) {
   const tw = s.draft.items.find(x => x.title === 'Twinkle Toes');
   ok(sawBar && tw && tw.file > 0, 'editor: "Add songs…" uploads in pieces with a progress bar and makes a song named from the file ("Twinkle Toes")');
 
+  // Listening: play the uploaded music to check it's the right song, jump with the bar, then stop.
+  const twRow = page.locator('.rl-track').filter({ has: page.locator('.rl-fname', { hasText: '02_Twinkle_Toes' }) });
+  await twRow.locator('[data-a="play"]').click();
+  await page.locator('.rl-pv-time').filter({ hasText: '/ 1:00' }).waitFor({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const pv = await page.evaluate(() => ({ pressed: document.querySelector('[data-a="play"].rl-on') ? document.querySelector('[data-a="play"].rl-on').getAttribute('aria-pressed') : null, time: (document.querySelector('.rl-pv-time') || {}).textContent || '', fill: parseFloat((document.querySelector('.rl-pv-fill') || { style: {} }).style.width) || 0 }));
+  ok(pv.pressed === 'true' && /^0:0[1-9] \/ 1:00$/.test(pv.time) && pv.fill > 0, `editor: the play button plays the uploaded song so the teacher can check it (${pv.time}, bar ${pv.fill.toFixed(1)}%)`);
+  const bar = await page.locator('.rl-pv-bar').boundingBox();
+  await page.mouse.click(bar.x + bar.width * 0.5, bar.y + bar.height / 2); await page.waitForTimeout(300);
+  const jumped = await page.locator('.rl-pv-time').textContent();
+  ok(/^0:(29|3\d) \/ 1:00$/.test(jumped), `editor: clicking the middle of the bar jumps to the middle of the song (${jumped})`);
+  await twRow.locator('[data-a="play"]').click(); await page.waitForTimeout(200);
+  ok(await page.locator('.rl-pv').count() === 0 && await twRow.locator('[data-a="play"][aria-pressed="false"]').count() === 1, 'editor: pressing it again stops the music');
+
   // Intermission, reorder, cue.
   await page.click('[data-a="add-break"]');
   await page.locator('.rl-row').nth(0).locator('[data-a="down"]').click();

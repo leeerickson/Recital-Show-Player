@@ -24,6 +24,40 @@
 	var files = st.files || {};
 	var open = {};            // item id -> details shown
 	var uploads = {};         // target key -> { pct, error }
+
+	/* ---------- listening to the music ---------- */
+	// One player for the whole editor, so the teacher can check that each song is the right one. Starting another
+	// song stops the first. The chip shows a bar with the position; click the bar to jump.
+	var player = new Audio(), playKey = null;
+	player.preload = 'none';
+	function playBits(key) { return box ? box.querySelectorAll('[data-pl-key="' + key + '"]') : []; }
+	function showPlay() {
+		if (!playKey) return;
+		var d = player.duration || 0, t = player.currentTime || 0;
+		[].forEach.call(playBits(playKey), function (n) {
+			var bar = n.querySelector('.rl-pv-fill'), txt = n.querySelector('.rl-pv-time');
+			if (bar) bar.style.width = (d ? Math.min(100, t / d * 100) : 0) + '%';
+			if (txt) txt.textContent = fmt(t) + (d ? ' / ' + fmt(d) : '');
+		});
+	}
+	function stopPlay() {
+		var was = playKey; playKey = null;
+		try { player.pause(); } catch (e) { /* nothing playing */ }
+		player.removeAttribute('src'); try { player.load(); } catch (e) { /* ignore */ }
+		if (was) render();
+	}
+	function togglePlay(key, url) {
+		if (playKey === key) { stopPlay(); return; }
+		if (playKey) { try { player.pause(); } catch (e) { /* ignore */ } }
+		delete uploads[key]; playKey = key; player.src = url;
+		var p = player.play();
+		if (p && p.catch) p.catch(function (err) { if (playKey === key && err && err.name !== 'AbortError') { playKey = null; uploads[key] = { error: "this file can't be played in the browser", name: 'Listen' }; render(); } });
+		render(); showPlay();
+	}
+	player.addEventListener('timeupdate', showPlay);
+	player.addEventListener('loadedmetadata', showPlay);
+	player.addEventListener('ended', stopPlay);
+	player.addEventListener('error', function () { if (playKey) { var k = playKey; playKey = null; uploads[k] = { error: "this file can't be played in the browser", name: 'Listen' }; render(); } });
 	var saving = { timer: 0, busy: false, again: false, error: '' };
 
 	/* ---------- little helpers ---------- */
@@ -206,6 +240,11 @@
 			kids.push(el('span', { 'class': 'rl-up' }, [el('span', { 'class': 'rl-up-bar', style: 'width:' + up.pct + '%' }), el('span', { 'class': 'rl-up-txt', text: 'Uploading ' + up.pct + '%' })]));
 		} else {
 			if (up && up.error) kids.push(el('span', { 'class': 'rl-err', role: 'alert', text: up.name + ': ' + up.error }));
+			if (info && info.url && !info.missing) {
+				var on = playKey === key;
+				kids.push(el('button', { type: 'button', 'class': 'button-link rl-play' + (on ? ' rl-on' : ''), 'data-a': 'play', 'aria-pressed': on ? 'true' : 'false', 'aria-label': (on ? 'Stop ' : 'Play ') + info.name, title: on ? 'Stop' : 'Listen to make sure it is the right music',
+					onclick: function () { togglePlay(key, info.url); } }, [el('span', { 'class': 'dashicons ' + (on ? 'dashicons-controls-pause' : 'dashicons-controls-play'), 'aria-hidden': 'true' })]));
+			} else if (playKey === key) { playKey = null; try { player.pause(); } catch (e) { /* the music was removed */ } }
 			if (info) {
 				kids.push(el('span', { 'class': 'rl-file' + (info.missing ? ' rl-missing' : ''), title: info.missing ? 'This file is missing from the Media Library' : info.name },
 					[el('span', { 'class': 'dashicons dashicons-format-audio', 'aria-hidden': 'true' }), el('span', { 'class': 'rl-fname', text: info.name }), info.length ? el('span', { 'class': 'rl-flen', text: fmt(info.length) }) : null]));
@@ -218,7 +257,12 @@
 			if (canLibrary && window.wp && wp.media) kids.push(el('button', { type: 'button', 'class': 'button button-small', onclick: function () { pickLibrary(false, function (l) { if (l[0]) { set(l[0].id); changed(); render(); } }); } }, ['Library']));
 			if (id) kids.push(el('button', { type: 'button', 'class': 'button-link rl-x', 'aria-label': 'Remove the music', title: 'Remove the music', onclick: function () { set(0); changed(); render(); } }, ['×']));
 		}
-		var chip = el('span', { 'class': 'rl-chip', 'data-up': key }, kids);
+		if (info && playKey === key) {
+			var bar = el('span', { 'class': 'rl-pv-bar', title: 'Click to jump to this point' }, [el('span', { 'class': 'rl-pv-fill' })]);
+			bar.addEventListener('click', function (e) { var r = bar.getBoundingClientRect(); if (player.duration) { player.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * player.duration; showPlay(); } });
+			kids.push(el('span', { 'class': 'rl-pv', 'data-pl-key': key }, [bar, el('span', { 'class': 'rl-pv-time', text: '0:00' })]));
+		}
+		var chip = el('span', { 'class': 'rl-chip' + (playKey === key ? ' rl-playing' : ''), 'data-up': key }, kids);
 		chip.__get = get; chip.__set = set;
 		// Drop a file on the chip to replace the music.
 		chip.addEventListener('dragover', function (e) { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); chip.classList.add('rl-over'); } });
