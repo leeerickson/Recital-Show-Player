@@ -927,3 +927,6 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 @media (prefers-reduced-motion: reduce){ #bLp.lp-pill.beat{box-shadow:0 0 0 2px #e848c8; filter:none} }
 .lp-diag{font-size:12px; line-height:1.5; padding:8px 10px; border-radius:8px; background:var(--surface-2); color:var(--muted); overflow-wrap:anywhere}
 .lp-diag div+div{margin-top:3px}
+.sd-h{margin:10px 0 2px; font-size:13px}
+.sd-layout{display:grid; gap:6px; margin:8px 0; max-width:720px}
+.sd-layout select{width:100%; min-width:0; font-size:12px; padding:6px 4px}

@@ -1405,9 +1405,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await sp(() => SP.sdS.clients >= 1) && !/not running/.test(sdImg('kGo')), 'turning it back on: the plugin reconnects by itself');
   const sdZip = await sp(() => desk.sdInstall());
   let sdEntries = []; try { sdEntries = new AdmZip(sdZip.file).getEntries().map(e => e.entryName); } catch (_) {}
-  ok(sdZip.ok && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/manifest.json') && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/plugin.js') && sdEntries.some(e => /imgs\/keys\/go@2x\.png$/.test(e)), 'Install the Stream Deck plugin makes a .streamDeckPlugin file with the plugin in it');
+  ok(sdZip.ok && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/manifest.json') && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/plugin.js') && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/keys.js') && sdEntries.some(e => /imgs\/keys\/go@2x\.png$/.test(e)), 'Install the Stream Deck plugin makes a .streamDeckPlugin file with the plugin in it');
   await win.keyboard.press('Escape'); await sleep(200);
   plug.kill(); fakeSd.close();
+
+  // A Stream Deck plugged straight in over USB (pretend decks: they record the reports the app sends)
+  await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.cueNext(SP.S.show.tracks.filter(t => t.enabled)[1].id); window.__sd = SP.sdu.attachTest(0x0080); });
+  await sleep(2500);
+  const usb = await sp(() => ({ feats: __sd.feats.map(f => [f.id, f.d[0], f.d[1]]), keys: [...new Set(__sd.sent.map(r => r.d[1]))].length, hdr: __sd.sent[0].d.slice(0, 9), status: SP.sdu.status }));
+  ok(JSON.stringify(usb.feats.slice(0, 2)) === '[[3,2,0],[3,8,70]]' && usb.keys === 15 && usb.hdr[0] === 7 && usb.hdr[7] === 0xff && usb.hdr[8] === 0xd8 && /connected over USB/.test(usb.status), `a Stream Deck MK.2 over USB is reset, set to 70% brightness and all 15 keys get their pictures (JPEG): ${JSON.stringify(usb)}`);
+  await sp(() => __sd.keys([1])); await sleep(100); await sp(() => __sd.keys([])); // key 2: GO in the standard layout
+  await waitFor(() => SP.S.live.state === 'playing', null, 5000).catch(() => {});
+  ok(await sp(() => SP.S.live.state === 'playing'), 'its GO key (second key, top row) plays the song standing by');
+  await sp(() => __sd.keys([4])); await sleep(150); await sp(() => __sd.keys([])); await sleep(500);
+  ok(await sp(() => SP.S.live.state === 'playing'), 'a tap on its Stop key does nothing');
+  await sp(() => __sd.keys([4])); await sleep(800); await sp(() => __sd.keys([])); await sleep(300);
+  ok(await sp(() => SP.S.live.state !== 'playing'), 'holding its Stop key for half a second stops');
+  await sp(() => SP.openSettings('playback')); await sleep(400);
+  ok(await sp(() => document.querySelectorAll('#sdLayout select').length === 15 && document.querySelector('#sdLayout select').value === 'now') && await win.isVisible('#bSd'), 'Settings shows the 15 keys\' jobs, laid out like the keys');
+  const usbN = await sp(() => __sd.sent.length);
+  await win.selectOption('#sdLayout select[data-k="0"]', 'hot:2'); await sleep(900);
+  ok(await sp(n => SP.S.settings.sdLayouts.mk2[0] === 'hot:2' && __sd.sent.slice(n).some(r => r.d[1] === 0), usbN), 'changing a key\'s job saves it and redraws that key');
+  await win.click('#sdLayoutReset'); await sleep(300);
+  ok(await sp(() => !SP.S.settings.sdLayouts.mk2), 'Standard layout puts it back');
+  await win.keyboard.press('Escape'); await sleep(200);
+  const mini = await sp(async () => { __sd.detach(); const d = SP.sdu.attachTest(0x0063); await new Promise(r => setTimeout(r, 2500)); const r = { feats: d.feats.map(f => [f.id, f.d[0]]), len: d.sent[0] && d.sent[0].d.length, hdr: d.sent[0] && d.sent[0].d.slice(0, 5), bm: d.sent[0] && [d.sent[0].d[15], d.sent[0].d[16]], keys: [...new Set(d.sent.map(x => x.d[4]))].length }; d.detach(); return r; });
+  ok(mini.feats[0][0] === 0x0b && mini.feats[1][0] === 0x05 && mini.len === 1023 && mini.hdr[0] === 1 && mini.bm[0] === 0x42 && mini.bm[1] === 0x4d && mini.keys === 6, `a Stream Deck Mini gets its own format (BMP pictures in 1 KB pages, keys numbered from 1): ${JSON.stringify(mini)}`);
+  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); await new Promise(r => setTimeout(r, 2500)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
+  ok(plus.lcd && Math.abs(plus.d - 1) < 0.01, 'a Stream Deck+ gets its touch strip drawn, and turning dial 1 two clicks turns the master up 1 dB');
+  ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
+
 
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });

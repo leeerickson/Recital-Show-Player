@@ -240,7 +240,16 @@ Plug a Novation **Launchpad Mini** (MK3, or an older Mini) or a **Launchpad X** 
 
 ### Run it from a Stream Deck (optional)
 
-Works with any Elgato Stream Deck (MK.2, XL, Mini, Neo, Stream Deck+, and the Stream Deck mobile app). You need Elgato's **Stream Deck** app, version 6.4 or later, on the same computer.
+There are two ways. Pick one, not both.
+
+**Plugged straight in (simplest).** Plug the Stream Deck into the show laptop with its USB cable. Recital Show Player finds it by itself and fills its keys; no Elgato software is needed. Quit Elgato's Stream Deck app if it's open, or both will try to use the keys. Works with the Stream Deck (all 15-key models), XL, Mini, Neo, Stream Deck+ and the Stream Deck Pedal.
+
+- Each model starts with a standard layout. On a 15-key Stream Deck, the top row is Now playing, **GO**, Fade to next, Fade out and **Stop**. The middle row is Cue previous, Cue next, Pause, Restart and Lobby music. The bottom row is hot sounds 1–5.
+- To change what a key does, open **Settings → Playback → Stream Deck**: there's a menu for each key, laid out like the keys. **Standard layout** puts it back. Brightness is there too.
+- **Stream Deck+:** dial 1 turns the master volume, pressing dial 3 is GO, and turning dial 4 cues the song before or after. The strip above the dials shows the level, the song playing with its time left, and the song standing by. **Pedal:** GO, Fade to next, Fade out.
+- If it isn't found, click **Find my Stream Deck**.
+
+**With Elgato's Stream Deck app.** Use this if you already run Elgato's app for other things (OBS, lights) and want the show's keys mixed in with them. You need Elgato's **Stream Deck** app, version 6.4 or later, on the same computer.
 
 1. In Recital Show Player open **Settings → Playback → Stream Deck** and click **Install the Stream Deck plugin**. The Stream Deck app opens it: click **Install**.
 2. In the Stream Deck app, find **Recital Show Player** in the list of actions on the right and drag the ones you want onto your keys.

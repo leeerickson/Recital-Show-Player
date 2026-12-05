@@ -80,7 +80,7 @@
 
   /* ---------- state ---------- */
   const DEFAULTS = {
-    outputId: '', lpOn: true, lpBeat: false, sdOn: true, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
+    outputId: '', lpOn: true, lpBeat: false, sdOn: true, sdUsbOn: true, sdBright: 70, sdLayouts: {}, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
     eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), verb: { ...E.VERB_DEFAULT }, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     videoDisplay: null, trimNew: true,
@@ -2721,6 +2721,7 @@
     { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
       else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
       else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } });
+      if (S.settings.sdUsbOn !== false && sdu.devices.length) add('ok', `${sdu.devices.map(d => d.name).join(' and ')} connected (USB)`, 'Its keys run the show. Stop needs a half-second hold.');
       if (S.settings.sdOn !== false && sdS.clients) add('ok', 'Stream Deck connected', 'Its keys run the show. Stop needs a half-second hold.');
       if (S.settings.lpOn !== false && lp.devices.length) add('ok', `${lp.devices.join(' and ')} connected`, 'The pads run the show. Stop needs a half-second hold.');
       const pol = rqPolarity(r);
@@ -4194,9 +4195,9 @@
       if (!(live && list[i].id === L.currentId)) return cueNext(list[i].id);
     }
   }
-  function sdAction({ action, arg }) {
-    if (S.settings.sdOn === false) return;
-    log('stream deck', action, arg || '');
+  function sdAction({ action, arg }, usb) {
+    if (usb ? S.settings.sdUsbOn === false : S.settings.sdOn === false) return;
+    log(usb ? 'stream deck usb' : 'stream deck', action, arg || '');
     const L = S.live;
     switch (action) {
       case 'go': return go();
@@ -4220,8 +4221,44 @@
     const on = S.settings.sdOn !== false;
     if ($('sSdOn')) $('sSdOn').checked = on;
     if ($('sdStatus')) $('sdStatus').textContent = !on ? 'Off. The Stream Deck plugin can\'t control the show.' : sdS.err ? `Can't listen for the Stream Deck: ${sdS.err}.` : sdS.clients ? `Stream Deck connected${sdS.clients > 1 ? ` (${sdS.clients})` : ''}: its keys run the show.` : 'Waiting for the Stream Deck. Install the plugin (button below), then drag its actions onto your keys in the Stream Deck app.';
-    const b = $('bSd'); if (b) { b.hidden = !(on && sdS.clients); b.title = 'Stream Deck connected. Click for its settings.'; }
+    const usbOn = S.settings.sdUsbOn !== false, devs = usbOn ? sdu.devices : [];
+    if ($('sSdUsbOn')) $('sSdUsbOn').checked = usbOn;
+    if ($('sdUsbStatus')) $('sdUsbStatus').textContent = !usbOn ? 'Off. A Stream Deck plugged in is left alone.' : sdu.status;
+    if ($('sSdBright')) { $('sSdBright').value = S.settings.sdBright; $('sdBrightV').textContent = `${S.settings.sdBright}%`; }
+    if ($('sdHeard')) { $('sdHeard').textContent = sdS.heard ? `Last key: ${sdS.heard}` : ''; $('sdHeard').hidden = !sdS.heard; }
+    renderSdLayout(devs[0]);
+    const b = $('bSd'); if (b) { b.hidden = !((on && sdS.clients) || devs.length); b.title = devs.length ? `${devs.map(d => d.name).join(' and ')} connected over USB. Click for its settings.` : 'Stream Deck connected. Click for its settings.'; }
   }
+  // the key layout editor, for the Stream Deck plugged in: one menu per key, laid out like the keys
+  function renderSdLayout(dev) {
+    const box = $('sdLayout'); if (!box) return;
+    const sig = dev ? dev.id + JSON.stringify((S.settings.sdLayouts || {})[dev.id] || null) : '';
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig; box.hidden = !dev; $('sdLayoutReset').hidden = !dev;
+    if (!dev) { box.replaceChildren(); return; }
+    const lay = sdu.layoutOf(dev);
+    box.style.gridTemplateColumns = `repeat(${dev.cols}, minmax(0, 1fr))`;
+    box.replaceChildren(...lay.map((job, k) => {
+      const sel = h('select', { 'aria-label': `Key ${k + 1}`, 'data-k': k }, ...sdu.JOBS.map(([v, t]) => h('option', { value: v }, t)));
+      sel.value = job; return sel;
+    }));
+  }
+  on('sdLayout', 'change', e => {
+    const dev = sdu.devices[0]; if (!dev || !e.target.dataset.k) return;
+    const lay = sdu.layoutOf(dev); lay[+e.target.dataset.k] = e.target.value;
+    S.settings.sdLayouts = { ...(S.settings.sdLayouts || {}), [dev.id]: lay }; saveSettings(); sdu.draw(); renderSd();
+  });
+  on('sdLayoutReset', 'click', () => { const dev = sdu.devices[0]; if (!dev) return; const l = { ...(S.settings.sdLayouts || {}) }; delete l[dev.id]; S.settings.sdLayouts = l; saveSettings(); sdu.draw(); renderSd(); toast('The Stream Deck is back to the standard layout.', 2500); });
+  on('sSdUsbOn', 'change', () => { S.settings.sdUsbOn = $('sSdUsbOn').checked; saveSettings(); if (S.settings.sdUsbOn) sdu.start(); sdu.draw(); renderSd(); });
+  on('sSdBright', 'input', () => { S.settings.sdBright = clamp(+$('sSdBright').value || 70, 5, 100); saveSettings(); sdu.draw(); renderSd(); });
+  on('sdFind', 'click', async () => { const okd = await sdu.find(); renderSd(); if (!okd) toast('No Stream Deck found. Check its USB cable, and quit Elgato\'s Stream Deck app if it\'s open.', 6000); });
+  // a Stream Deck plugged straight in (USB): js/streamdeck-usb.js
+  const sdu = window.StreamDeckUSB({
+    enabled: () => S.settings.sdUsbOn !== false, snapshot: () => sdSnapshot(), brightness: () => clamp(+S.settings.sdBright || 70, 5, 100), layouts: () => S.settings.sdLayouts || {},
+    action: (a, arg) => { try { sdAction({ action: a, arg }, true); } catch (err) { log('stream deck usb action failed', String(err)); } },
+    heard: t => { sdS.heard = t; if ($('sdHeard')) { $('sdHeard').textContent = `Last key: ${t}`; $('sdHeard').hidden = false; } },
+    toast: (m, ms) => toast(m, ms), log: (...a) => log(...a), changed: () => renderSd()
+  });
   on('sSdOn', 'change', () => { S.settings.sdOn = $('sSdOn').checked; saveSettings(); desk.sdEnable(S.settings.sdOn); sdS.on = S.settings.sdOn; sdS.last = ''; renderSd(); });
   on('sdInstall', 'click', async () => {
     const r = await desk.sdInstall();
@@ -4229,7 +4266,7 @@
     else toast(`Couldn't open the plugin${r && r.error ? ` (${r.error})` : ''}. Is Elgato's Stream Deck app installed? ${r && r.file ? 'The file is in the folder that opened: double-click it.' : ''}`, 9000);
   });
   on('bSd', 'click', () => openSettings('playback'));
-  function sdBoot() { sdS.on = S.settings.sdOn !== false; desk.sdEnable(sdS.on); renderSd(); }
+  function sdBoot() { sdS.on = S.settings.sdOn !== false; desk.sdEnable(sdS.on); if (S.settings.sdUsbOn !== false) sdu.start().then(renderSd).catch(() => {}); renderSd(); }
 
   /* ---------- use recommended sound settings ---------- */
   on('sRec', 'click', async () => {
@@ -4868,7 +4905,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, sdS, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

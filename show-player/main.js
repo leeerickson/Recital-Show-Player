@@ -198,6 +198,11 @@ function createWindow() {
       spellcheck: true
     }
   });
+  // Stream Deck plugged straight in (WebHID): the page may open Elgato's Stream Decks, and nothing else over USB.
+  const ses = win.webContents.session;
+  ses.setDevicePermissionHandler(d => d.deviceType === 'hid' && d.device && d.device.vendorId === 0x0fd9);
+  ses.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'hid' ? !details || !details.deviceType || details.deviceType === 'hid' : true);
+  ses.on('select-hid-device', (e, details, cb) => { e.preventDefault(); const d = (details.deviceList || []).find(x => x.vendorId === 0x0fd9); cb(d ? d.deviceId : ''); });
   win.once('ready-to-show', () => { win.show(); if (process.env.SHOW_PLAYER_MAXIMIZE !== '0') win.maximize(); });
   win.loadURL('show://app/index.html');
 
@@ -1273,7 +1278,7 @@ ipcMain.on('sd:state', (_e, st) => { sd.state = st; sdBroadcast(); });
 ipcMain.handle('sd:install', async () => {
   try {
     const AdmZip = require('adm-zip'), id = 'com.streamingidiot.recitalshow.sdPlugin';
-    const zip = new AdmZip(); zip.addLocalFolder(path.join(__dirname, 'streamdeck', id), id);
+    const zip = new AdmZip(); zip.addLocalFolder(path.join(__dirname, 'streamdeck', id), id); zip.addLocalFile(path.join(__dirname, 'app', 'js', 'sdkeys.js'), id, 'keys.js'); // the key pictures, shared with the app
     const out = path.join(app.getPath('temp'), 'Recital Show Player.streamDeckPlugin');
     zip.writeZip(out);
     if (process.env.SHOW_PLAYER_NO_OPEN) return { ok: true, file: out };
