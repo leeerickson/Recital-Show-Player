@@ -18,6 +18,7 @@ const FFMPEG = (() => {
 })();
 const APP = path.join(__dirname, '..');
 const PHASES = (process.env.STRESS_PHASES || 'big,bad,mash,keys,all').split(',');
+const NO = (process.env.STRESS_NO || '').split(',').filter(Boolean); // parts of 'all' to leave off: video, cam, stream, decks, hots, eq
 const MIN = +process.env.STRESS_MIN || 5, SONGS = +process.env.STRESS_SONGS || 250;
 const OUT = process.env.STRESS_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'stress-out-'));
 fs.mkdirSync(OUT, { recursive: true });
@@ -217,23 +218,25 @@ const rnd = n => Math.floor(Math.random() * n);
 
   // ---------------------------------------------------------------- everything at once
   if (PHASES.includes('all')) {
-    console.log(`\n== everything at once for ${MIN} min ==`);
+    console.log(`\n== everything at once for ${MIN} min${NO.length ? ' (without ' + NO.join(', ') + ')' : ''} ==`);
     const e0 = errCount();
-    await sp(async () => {
+    await sp(async (no) => {
       SP.S.show.tracks = SP.S.show.tracks.slice(0, 6);
       const T = SP.S.show.tracks;
       T.forEach((t, i) => { t.transition = ['straight', 'crossfade', 'crossfade', 'stop', 'crossfade', 'straight'][i]; t.xfade = 3; t.enabled = true; t.cues = [{ id: 'c' + i, t: 5, type: 'light', text: 'LX ' + i }, { id: 'd' + i, t: 12, type: 'sound', text: 'Snd ' + i }]; });
-      Object.assign(SP.S.settings, { camOn: true, outGraphics: true, stQ: '720', specOn: true, geqOn: true });
+      Object.assign(SP.S.settings, { camOn: !no.includes('cam') && !no.includes('video'), outGraphics: !no.includes('video'), stQ: '720', specOn: true, geqOn: !no.includes('eq') });
       if (Array.isArray(SP.S.settings.geq)) SP.S.settings.geq = SP.S.settings.geq.map((_, i) => Math.round(Math.sin(i / 3) * 6));
       SP.applySettings(); SP.renderLists();
       await SP.resetShow();
-    });
+    }, NO);
+    if (!NO.includes('video')) {
     await win.click('#bVideo'); await win.waitForSelector('#dlgVideo[open] .screen'); await win.click('#vOpen'); await sleep(1500);
-    if (!(await sp(() => SP.camLiveNow()))) await sp(() => { const c = document.getElementById('camOn'); c.checked = true; c.dispatchEvent(new Event('change')); });
+    if (!NO.includes('cam') && !(await sp(() => SP.camLiveNow()))) await sp(() => { const c = document.getElementById('camOn'); c.checked = true; c.dispatchEvent(new Event('change')); });
     await win.click('#ovlBox [data-preset="all"]').catch(() => {});
     await win.click('#dlgVideo button[value=close]').catch(() => {});
-    await sp(() => SP.streamStart({ dry: true }));
-    await sp(() => { window.__decks = [0x0080, 0x006c, 0x0084, 0x009a].map(id => SP.sdu.attachTest(id)); });
+    }
+    if (!NO.includes('stream')) await sp(() => SP.streamStart({ dry: true }));
+    if (!NO.includes('decks')) await sp(() => { window.__decks = [0x0080, 0x006c, 0x0084, 0x009a].map(id => SP.sdu.attachTest(id)); });
     await sleep(3000);
     const g0 = (await vitals()).glitches, t0 = Date.now(), rows = [];
     fs.writeFileSync(path.join(OUT, 'samples.csv'), 'sec,state,song,glitches,lagMax,heapMB,totalMB,streamLive,streamSpeed,cpu\n');
@@ -247,7 +250,7 @@ const rnd = n => Math.floor(Math.random() * n);
           await sp(() => { SP.go(); }).catch(() => {});
         } else if (st.state === 'ended') await sp(() => { SP.resetShow().then(() => SP.go()); }).catch(() => {});
       }
-      if (Date.now() - lastHot > 1500) { lastHot = Date.now(); await sp(() => { const i = Math.floor(Math.random() * 8); if (SP.S.show.hotCues[i]) SP.fireHot(i); }).catch(() => {}); } // an empty key would open the file chooser
+      if (!NO.includes('hots') && Date.now() - lastHot > 1500) { lastHot = Date.now(); await sp(() => { const i = Math.floor(Math.random() * 8); if (SP.S.show.hotCues[i]) SP.fireHot(i); }).catch(() => {}); } // an empty key would open the file chooser
       if (Date.now() - lastSample > 10000) {
         lastSample = Date.now();
         const r = await sp(() => ({ g: SP.glitch.count, lag: SP.sys.maxLag || 0, heap: performance.memory.usedJSHeapSize / 1048576, live: !!(SP.streamer.state && SP.streamer.state.live), speed: SP.streamer.state && SP.streamer.state.stats || '', cpu: SP.sys.last ? Math.round(SP.sys.last.cpu) : -1, state: SP.S.live.state, song: SP.active && SP.active.track ? SP.active.track.title : '' }) ).catch(() => null);
@@ -269,8 +272,8 @@ const rnd = n => Math.floor(Math.random() * n);
     ok(!broke, 'the app answered every sample');
     ok(drops === 0, `no sound dropouts with everything on (${drops} counted)`);
     ok(lagMax < 250, `the screen never froze for more than a quarter second (worst ${lagMax} ms; ${lagBad} samples over 200 ms)`);
-    ok(warm.every(r => r.live), `the practice stream stayed live the whole time${speeds.length ? ` (encoder speed ${Math.min(...speeds).toFixed(2)}x to ${Math.max(...speeds).toFixed(2)}x)` : ''}`);
-    ok(speeds.length === 0 || Math.min(...speeds) >= 0.97, `the stream encoder kept up with real time (slowest ${speeds.length ? Math.min(...speeds).toFixed(2) : '?'}x)`);
+    if (!NO.includes('stream')) ok(warm.every(r => r.live), `the practice stream stayed live the whole time${speeds.length ? ` (encoder speed ${Math.min(...speeds).toFixed(2)}x to ${Math.max(...speeds).toFixed(2)}x)` : ''}`);
+    if (!NO.includes('stream')) ok(speeds.length === 0 || Math.min(...speeds) >= 0.97, `the stream encoder kept up with real time (slowest ${speeds.length ? Math.min(...speeds).toFixed(2) : '?'}x)`);
     ok(memGrow < 0.25, `memory stayed level (${(memGrow * 100).toFixed(0)}% change, ${last.tot ? last.tot.toFixed(0) : '?'} MB at the end)`);
     ok(played >= MIN, `the show kept moving: ${played} songs started in ${MIN} min`);
     ok(errCount() === e0, `no page errors with everything on${errCount() > e0 ? ': ' + errs.slice(e0, e0 + 3).join(' | ') : ''}`);
