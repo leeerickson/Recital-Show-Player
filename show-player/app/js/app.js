@@ -246,7 +246,7 @@
           if (t._fresh) { delete t._fresh; if (S.settings.trimNew && S.show.tracks.includes(t) && !t.startAt && !t.endAt) trimSilence(t, true); }
         } catch (err) {
           if (isVideo(t.name || t.path) && !t.vcodec && S.show.tracks.includes(t)) findCodec([t]);
-          t.anError = err.message === 'too-large' ? 'Too big to measure; set the volume trim by ear.' : `Couldn't measure: ${err.message}`;
+          t.anError = err.message === 'too-large' ? 'Too big to measure; set the volume trim by ear.' : /decodeAudioData|decode|EncodingError/i.test(String(err.message) + (err.name || '')) ? "Can't read this file: it's empty, damaged, or not a music or video format. Try exporting it again as MP3 or WAV." : `Couldn't measure: ${err.message}`;
           if (!t.duration) { const p = await probe(t.path).catch(() => null); if (p) { t.duration = p.duration; if (p.video) t.type = 'video'; } }
           log('analysis failed', t.name, err.message);
         }

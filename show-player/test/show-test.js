@@ -1496,6 +1496,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     fs.writeFileSync(path.join(shots, 'show-player.png'), Buffer.from(png, 'base64'));
   }
 
+  { // a new fade in the middle of a fade curve (Restart, GO or Stop during a crossfade) mustn't throw
+    const clash = await sp(async () => {
+      const d = SP.decks.find(x => x !== SP.active) || SP.decks[0], out = [];
+      for (const [a, b] of [[['out', 3], [1, 0.12]], [['in', 2], [0, 0.04]], [['lin', 1.5], [0.5, 0]]]) {
+        try { d.fade(0.8, a[1], a[0]); await new Promise(r => setTimeout(r, 120)); d.fade(b[0], b[1]); out.push('ok'); } catch (e) { out.push(e.message); }
+      }
+      try { d.fade(0, 0); } catch (_) { /* leave the deck silent */ }
+      return out;
+    });
+    ok(clash.every(x => x === 'ok'), `a fade started during another fade takes over cleanly (Restart / GO / Stop mid-crossfade): ${clash.join(' | ')}`);
+  }
   { // the stream's progress lines are statistics, not errors: they mustn't fill the log (it ran for several minutes above)
     const dir = path.join(tmp, 'data', 'logs'), lines = fs.readdirSync(dir).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n'));
     const prog = lines.filter(l => / stream (frame|size)=|stream .*speed=\s*[\d.]+x/.test(l));
