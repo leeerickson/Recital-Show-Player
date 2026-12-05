@@ -391,6 +391,17 @@
         <label>Music ducks by <span class="mono" id="sDuckTxt"></span><input type="range" id="sDuck" min="-30" max="0" step="1"></label>
         <label>Hot sound level <span class="mono" id="sHotTxt"></span><input type="range" id="sHot" min="-20" max="6" step="1"></label>
       </fieldset>
+      <fieldset class="span2" id="lpBox"><legend>Launchpad (USB pad controller)</legend>
+        <label class="chk"><input type="checkbox" id="sLpOn"> Run the show from a Novation Launchpad (Mini MK3, X, or the older Mini)</label>
+        <p class="muted" id="lpStatus"></p>
+        <div class="lp-map" aria-label="What the pads do">
+          <div class="lp-row"><b>Top ▲ ▼</b><span>Scroll the numbers a row at a time</span></div>
+          <div class="lp-row"><b>Row 1</b><span>Hot sounds 1–8 (pulsing green while one plays)</span></div>
+          <div class="lp-row"><b>Rows 2–6</b><span>The next 40 numbers: press one to cue it next (it doesn't start it). Green = playing, flashing amber = next on GO, dim = played, red = file missing</span></div>
+          <div class="lp-row"><b>Row 7</b><span>Pre-show music play / fade out, next pre-show song · master −1 dB, +1 dB (the two on the right)</span></div>
+          <div class="lp-row"><b>Row 8</b><span>GO GO, Fade to next, Pause, Restart, Fade out, –, Stop (hold half a second)</span></div>
+        </div>
+      </fieldset>
       </section>
       <section class="set-pane dlg-grid" data-pane="phones" role="tabpanel" hidden>
       <fieldset class="span2"><legend>Phones (Recital Live for WordPress)</legend>
@@ -674,6 +685,7 @@
 
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="js/engine.js"></script>
+<script src="js/launchpad.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

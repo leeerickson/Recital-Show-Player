@@ -1287,6 +1287,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await win.keyboard.press('Escape');
   }
 
+  // A Launchpad Mini (pretend device: it records what the app sends and lets the test press pads)
+  await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.S.live.played = new Set(); window.__lp = SP.lp.attachTest('LPMiniMK3 MIDI'); });
+  await sleep(400);
+  ok(await sp(() => JSON.stringify(__lp.sent[0]) === JSON.stringify([240, 0, 32, 41, 2, 13, 14, 1, 247]) && /connected/.test(SP.lp.status)), 'a Launchpad Mini MK3 is switched to programmer mode and the app says it is connected');
+  const lpL = () => sp(() => ({ st: SP.S.live.state, cur: SP.S.live.currentId, next: SP.S.live.nextId, sb: SP.S.live.standbyId, go: __lp.lit('grid', 7, 0), p2: __lp.lit('grid', 1, 2) }));
+  const lpIds = await sp(() => SP.S.show.tracks.filter(t => t.enabled).map(t => t.id));
+  await sp(() => __lp.press('grid', 1, 2)); await sleep(300);
+  let lps = await lpL();
+  ok(lps.st === 'standby' && lps.sb === lpIds[2] && /^amber\/flash/.test(lps.p2) && /^green\/pulse/.test(lps.go), `a song pad cues that song (it flashes amber, GO pulses green): ${JSON.stringify(lps)}`);
+  await sp(() => __lp.press('grid', 7, 0)); await sleep(1200);
+  lps = await lpL();
+  ok(lps.st === 'playing' && lps.cur === lpIds[2] && /^green\/pulse/.test(lps.p2), 'the GO pad plays it (its pad pulses green)');
+  await sp(() => { __lp.press('grid', 7, 7); __lp.release('grid', 7, 7); }); await sleep(700);
+  ok((await lpL()).st === 'playing', 'a quick tap on Stop does nothing (it must be held)');
+  await sp(() => __lp.press('grid', 7, 7)); await sleep(900);
+  ok((await lpL()).st !== 'playing', 'holding Stop for half a second stops');
+  const lpM = await sp(() => SP.S.settings.masterDb); await sp(() => __lp.press('grid', 6, 7)); await sleep(200);
+  ok(await sp(() => SP.S.settings.masterDb) === Math.min(12, (+lpM || 0) + 1), 'the master + pad turns it up 1 dB');
+  await sp(() => __lp.press('grid', 6, 6)); await sleep(200);
+  const lpOld = await sp(() => { __lp.detach(); const d = SP.lp.attachTest('Launchpad Mini'); const r = { go: d.addr('grid', 7, 0), up: d.addr('top', 0, 0), pad: d.addr('grid', 1, 2), sysex: d.sent.some(b => b[0] === 240) }; d.detach(); return r; });
+  ok(lpOld.go.n === 112 && !lpOld.go.cc && lpOld.up.n === 104 && lpOld.up.cc && lpOld.pad.n === 18 && !lpOld.sysex, 'an older Launchpad Mini (MK1/MK2) uses its own pad numbers');
+  await sp(() => SP.openSettings('playback')); await sleep(300);
+  ok(await win.isVisible('#lpBox') && await win.isChecked('#sLpOn') && /Launchpad/.test(await win.textContent('#lpBox')), 'Settings → Playback has the Launchpad box, on by default');
+  await win.keyboard.press('Escape'); await sleep(200);
+
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(300);
