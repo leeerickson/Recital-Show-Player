@@ -80,7 +80,7 @@
 
   /* ---------- state ---------- */
   const DEFAULTS = {
-    outputId: '', lpOn: true, lpBeat: false, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
+    outputId: '', lpOn: true, lpBeat: false, sdOn: true, normalize: true, targetLufs: -16, maxBoost: 12, limiterOn: true, ceiling: -1.5, masterDb: 0, balance: 0, trimL: 0, trimR: 0,
     eqOn: true, eq: [0, 0, 0, 0, 0], hpf: false, fx: JSON.parse(JSON.stringify(E.FX_DEFAULT)), verb: { ...E.VERB_DEFAULT }, defTrans: 'stop', xfade: 5, fadeSec: 3, fadeOutSec: 3, cueWarn: 10,
     fillerAuto: true, autoResume: true, duckDb: -12, hotDb: 0, wpCode: '', wpOn: false, micOffset: null, calTarget: 85,
     videoDisplay: null, trimNew: true,
@@ -2721,6 +2721,7 @@
     { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
       else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
       else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } });
+      if (S.settings.sdOn !== false && sdS.clients) add('ok', 'Stream Deck connected', 'Its keys run the show. Stop needs a half-second hold.');
       if (S.settings.lpOn !== false && lp.devices.length) add('ok', `${lp.devices.join(' and ')} connected`, 'The pads run the show. Stop needs a half-second hold.');
       const pol = rqPolarity(r);
       if (pol.mismatch) add('warn', `The ${pol.wrong ? 'right' : 'left'} speaker seems wired backwards`, 'The two speakers cancel each other in the bass. Swap its + and − wires, or flip it in Settings → EQ → Room EQ → Polarity.', { label: 'Flip it', fn: () => { rqFlip(pol.wrong); runPreflight(); } });
@@ -4156,6 +4157,80 @@
   on('bLp', 'click', () => { if (lp.devices.length) lpBeatToggle(); else toast('The Launchpad is unplugged. Plug it back in with its USB cable.', 3000); });
   on('sLpOn', 'change', () => { S.settings.lpOn = $('sLpOn').checked; saveSettings(); if (S.settings.lpOn) lp.start(); lp.draw(); renderLp(); });
 
+  /* ---------- Stream Deck (Elgato): the Recital Show Player plugin ---------- */
+  // The plugin runs in Elgato's Stream Deck app and talks to a small server in the main process (main.js). Here: what
+  // it's told (sent whenever something it shows changes) and what its keys do.
+  const sdS = { on: false, clients: 0, err: '', last: '' };
+  function sdSnapshot() {
+    const L = S.live, list = enabled(), live = L.state === 'playing' || L.state === 'paused';
+    const cur = live && active && active.track ? active.track : null;
+    const song = t => t ? { num: numberOf(t), title: label(t), missing: !!t.missing } : null;
+    let goT = null;
+    if (L.state === 'paused') goT = cur; else if (!live) { goT = byId(L.standbyId); if (!goT || !goT.enabled) goT = L.state === 'idle' ? firstTrack() : null; }
+    return {
+      v: 1, show: S.show.name || '', state: L.state, ready: !!goT && !sbS.following, go: song(goT), resume: L.state === 'paused',
+      current: cur ? { ...song(cur), left: Math.max(0, Math.round(effEnd(cur) - active.time)), len: Math.round(effLen(cur)), pos: Math.max(0, Math.round(active.time - effStart(cur))) } : null,
+      next: song(cur ? nextAfter(cur.id) : byId(L.standbyId)), cueNext: L.nextId || null,
+      hots: S.show.hotCues.map(h => h ? { name: h.label || '', color: h.color || 1, playing: !!E.hotPlaying(h.id), bad: !!h.bad } : null),
+      lobby: { has: S.show.filler.some(t => !t.missing), playing: !!(fillerState.playing && !fillerState.fading) },
+      masterDb: Math.round((+S.settings.masterDb || 0) * 10) / 10, count: list.length, following: !!sbS.following
+    };
+  }
+  function sdPush() {
+    if (!sdS.on) return;
+    let st; try { st = sdSnapshot(); } catch (err) { return; }
+    const j = JSON.stringify(st); if (j === sdS.last) return;
+    sdS.last = j; desk.sdState(st);
+  }
+  setInterval(safe(sdPush), 250);
+  // cue the song before or after the one standing by (or, while a song plays, the one set to play next)
+  function sdCueStep(d) {
+    const L = S.live, list = enabled(), live = L.state === 'playing' || L.state === 'paused';
+    const from = byId(live ? (L.nextId || (nextAfter(L.currentId) || {}).id) : L.standbyId);
+    let i = from ? list.indexOf(from) : -1;
+    for (let k = 0; k < list.length; k++) {
+      i = i < 0 ? (d > 0 ? 0 : list.length - 1) : i + d;
+      if (i < 0 || i >= list.length) return toast(d > 0 ? 'That was the last song.' : 'That was the first song.', 1500);
+      if (!(live && list[i].id === L.currentId)) return cueNext(list[i].id);
+    }
+  }
+  function sdAction({ action, arg }) {
+    if (S.settings.sdOn === false) return;
+    log('stream deck', action, arg || '');
+    const L = S.live;
+    switch (action) {
+      case 'go': return go();
+      case 'fadenext': return fadeToNext();
+      case 'pause': return pause();
+      case 'restart': return restart();
+      case 'fadeout': return fadeOut();
+      case 'stop': return stopNow(true); // the plugin makes Stop a half-second hold
+      case 'hot': { const i = Math.round(arg); if (i >= 0 && i < 8 && S.show.hotCues[i]) fireHot(i); return; }
+      case 'lobby': return fillerState.playing && !fillerState.fading ? fillerFadeOut(3) : fillerPlay();
+      case 'lobbynext': return fillerState.playing ? fillerNext() : fillerPlay();
+      case 'master': { const d = clamp(+arg || 0, -6, 6); if (!d) return; S.settings.masterDb = clamp((+S.settings.masterDb || 0) + d, -30, 12); applySettings(); saveSettings(); syncMaster(); toast(`Master ${dbTxt(S.settings.masterDb)}`, 1200); return; }
+      case 'cueprev': return sdCueStep(-1);
+      case 'cuenext': return sdCueStep(1);
+      case 'cue': { const t = enabled()[Math.round(arg) - 1]; if (!t) return toast(`There's no number ${Math.round(arg)} in the show.`, 2000); if ((L.state === 'playing' || L.state === 'paused') && t.id === L.currentId) return; return cueNext(t.id); }
+    }
+  }
+  desk.onSdAction(a => { try { sdAction(a); } catch (err) { log('stream deck action failed', String(err)); } });
+  desk.onSdStatus(st => { const was = sdS.clients; Object.assign(sdS, st); if (st.clients > was) { sdS.last = ''; sdPush(); toast('Stream Deck connected: its keys run the show.', 3000); } else if (st.clients < was && !st.clients && S.settings.sdOn !== false) toast('The Stream Deck plugin disconnected.', 3000); renderSd(); });
+  function renderSd() {
+    const on = S.settings.sdOn !== false;
+    if ($('sSdOn')) $('sSdOn').checked = on;
+    if ($('sdStatus')) $('sdStatus').textContent = !on ? 'Off. The Stream Deck plugin can\'t control the show.' : sdS.err ? `Can't listen for the Stream Deck: ${sdS.err}.` : sdS.clients ? `Stream Deck connected${sdS.clients > 1 ? ` (${sdS.clients})` : ''}: its keys run the show.` : 'Waiting for the Stream Deck. Install the plugin (button below), then drag its actions onto your keys in the Stream Deck app.';
+    const b = $('bSd'); if (b) { b.hidden = !(on && sdS.clients); b.title = 'Stream Deck connected. Click for its settings.'; }
+  }
+  on('sSdOn', 'change', () => { S.settings.sdOn = $('sSdOn').checked; saveSettings(); desk.sdEnable(S.settings.sdOn); sdS.on = S.settings.sdOn; sdS.last = ''; renderSd(); });
+  on('sdInstall', 'click', async () => {
+    const r = await desk.sdInstall();
+    if (r && r.ok) toast('The Stream Deck app opens the plugin: click Install there. Then find "Recital Show Player" in its list of actions.', 7000);
+    else toast(`Couldn't open the plugin${r && r.error ? ` (${r.error})` : ''}. Is Elgato's Stream Deck app installed? ${r && r.file ? 'The file is in the folder that opened: double-click it.' : ''}`, 9000);
+  });
+  on('bSd', 'click', () => openSettings('playback'));
+  function sdBoot() { sdS.on = S.settings.sdOn !== false; desk.sdEnable(sdS.on); renderSd(); }
+
   /* ---------- use recommended sound settings ---------- */
   on('sRec', 'click', async () => {
     if (!(await ask('Set the sound settings to the recommended values?\n\nMaster level, balance and left/right trims are left as they are, because they are set for your room.', 'Use recommended'))) return;
@@ -4778,7 +4853,7 @@
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
     const pending = await desk.pendingShow(); if (pending) await openShow(pending);
-    applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
+    applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
@@ -4793,7 +4868,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, sdS, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0) };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy

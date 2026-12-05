@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Recital Show Player</title>
+<style>
+  body{margin:0; padding:8px 12px; background:#2d2d2d; color:#d8d8d8; font:13px/1.4 'Segoe UI','Helvetica Neue',Arial,sans-serif}
+  .item{display:flex; align-items:center; gap:10px; margin:6px 0}
+  .item label{flex:0 0 96px; color:#9a9a9a; text-align:right}
+  select,input{flex:1; min-width:0; background:#3d3d3d; color:#d8d8d8; border:0; border-radius:3px; padding:5px 6px; font:inherit}
+  .note{color:#8a8a8a; font-size:12px; margin:8px 0 0 106px}
+  [hidden]{display:none!important}
+</style></head>
+<body>
+  <div class="item" id="hotRow" hidden><label for="slot">Hot sound</label>
+    <select id="slot"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></div>
+  <div class="item" id="cueRow" hidden><label for="num">Song number</label><input id="num" type="number" min="1" max="999" step="1" value="1"></div>
+  <div class="item" id="stepRow" hidden><label for="step">Each press</label>
+    <select id="step"><option value="1">Up 1 dB</option><option value="3">Up 3 dB</option><option value="-1">Down 1 dB</option><option value="-3">Down 3 dB</option></select></div>
+  <p class="note" id="note"></p>
+<script>
+  // Elgato's Stream Deck app calls this when it opens the settings for a key
+  let ws = null, uuid = '', settings = {};
+  function connectElgatoStreamDeckSocket(port, piUUID, registerEvent, info, actionInfo) {
+    uuid = piUUID;
+    const a = JSON.parse(actionInfo), kind = a.action.split('.').pop();
+    settings = (a.payload && a.payload.settings) || {};
+    const show = (row, id, def, note) => { document.getElementById(row).hidden = false; document.getElementById(id).value = settings[id] != null ? settings[id] : def; document.getElementById('note').textContent = note; };
+    if (kind === 'hot') show('hotRow', 'slot', '1', 'Plays the hot sound in that slot, in its colour. Press again to stop it.');
+    if (kind === 'cue') show('cueRow', 'num', '1', 'Stands by on that number in the show (it doesn\'t start it: press GO).');
+    if (kind === 'master') show('stepRow', 'step', '1', 'On a Stream Deck+ dial, each click is half a decibel.');
+    ws = new WebSocket('ws://127.0.0.1:' + port);
+    ws.onopen = () => ws.send(JSON.stringify({ event: registerEvent, uuid: piUUID }));
+  }
+  function save(id) {
+    const el = document.getElementById(id);
+    settings[id] = el.type === 'number' ? Math.max(1, Math.round(+el.value || 1)) : el.value;
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ event: 'setSettings', context: uuid, payload: settings }));
+  }
+  ['slot', 'num', 'step'].forEach(id => document.getElementById(id).addEventListener('change', () => save(id)));
+  document.getElementById('num').addEventListener('input', () => save('num'));
+</script>
+</body></html>

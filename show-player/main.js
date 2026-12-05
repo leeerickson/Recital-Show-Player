@@ -1217,3 +1217,68 @@ ipcMain.handle('drive:speed', async (_e, folders) => {
   }
   return out;
 });
+
+// ---------- Stream Deck: a control server for the Recital Show Player Stream Deck plugin ----------
+// Elgato's Stream Deck app runs our plugin (show-player/streamdeck). The plugin reads the show's state here as a
+// stream of events and sends key presses back. It's only for this computer: it listens on 127.0.0.1, and anything
+// that looks like a web page (browsers always send an Origin header; the plugin never does) is turned away, so a
+// website can't press GO.
+const http = require('http');
+const SD_PORT = +process.env.SHOW_PLAYER_SD_PORT || 39811;
+const SD_ACTIONS = new Set(['go', 'fadenext', 'pause', 'restart', 'fadeout', 'stop', 'hot', 'lobby', 'lobbynext', 'master', 'cueprev', 'cuenext', 'cue']);
+const sd = { server: null, clients: new Set(), state: null, err: '', ka: null };
+function sdTell() { if (win && !win.isDestroyed()) win.webContents.send('sd:status', { on: !!sd.server, clients: sd.clients.size, err: sd.err, port: SD_PORT }); }
+function sdBroadcast() { const msg = `data: ${JSON.stringify(sd.state)}\n\n`; for (const res of sd.clients) { try { res.write(msg); } catch (_) {} } }
+function sdStart() {
+  if (sd.server) return;
+  sd.err = '';
+  const server = http.createServer((req, res) => {
+    if (req.headers.origin || !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || '')) { res.writeHead(403); return res.end(); }
+    if (req.method === 'GET' && req.url === '/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify(sd.state)}\n\n`);
+      sd.clients.add(res); log('stream deck plugin connected', sd.clients.size); sdTell();
+      req.on('close', () => { sd.clients.delete(res); log('stream deck plugin left', sd.clients.size); sdTell(); });
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/state') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(sd.state)); }
+    if (req.method === 'POST' && req.url === '/action') {
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        let m = null; try { m = JSON.parse(body); } catch (_) {}
+        if (!m || !SD_ACTIONS.has(m.action)) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"ok":false}'); }
+        const arg = Number.isFinite(+m.arg) ? +m.arg : 0;
+        if (win && !win.isDestroyed()) win.webContents.send('sd:action', { action: m.action, arg });
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}');
+      });
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  server.on('error', err => { sd.err = err.code === 'EADDRINUSE' ? `Port ${SD_PORT} is in use (is another copy of the app running?)` : String(err.message || err); log('stream deck server', sd.err); sd.server = null; sdTell(); });
+  server.listen(SD_PORT, '127.0.0.1', () => { log('stream deck server on port', SD_PORT); sdTell(); });
+  sd.server = server;
+  sd.ka = setInterval(() => { for (const res of sd.clients) { try { res.write(': ka\n\n'); } catch (_) {} } }, 15000);
+}
+function sdStop() {
+  if (!sd.server) return;
+  for (const res of sd.clients) { try { res.end(); } catch (_) {} }
+  sd.clients.clear(); clearInterval(sd.ka); sd.server.close(); sd.server = null; sdTell();
+}
+ipcMain.on('sd:enable', (_e, on) => { if (on) sdStart(); else sdStop(); sdTell(); });
+ipcMain.on('sd:state', (_e, st) => { sd.state = st; sdBroadcast(); });
+// "Install the Stream Deck plugin": zip the plugin folder as a .streamDeckPlugin file and open it, which hands it to
+// Elgato's app to install.
+ipcMain.handle('sd:install', async () => {
+  try {
+    const AdmZip = require('adm-zip'), id = 'com.streamingidiot.recitalshow.sdPlugin';
+    const zip = new AdmZip(); zip.addLocalFolder(path.join(__dirname, 'streamdeck', id), id);
+    const out = path.join(app.getPath('temp'), 'Recital Show Player.streamDeckPlugin');
+    zip.writeZip(out);
+    if (process.env.SHOW_PLAYER_NO_OPEN) return { ok: true, file: out };
+    const err = await shell.openPath(out);
+    if (err) { shell.showItemInFolder(out); return { ok: false, file: out, error: err }; }
+    return { ok: true, file: out };
+  } catch (err) { return { ok: false, error: String(err.message || err) }; }
+});
