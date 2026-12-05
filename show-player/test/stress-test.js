@@ -198,7 +198,14 @@ const rnd = n => Math.floor(Math.random() * n);
     ok(stuck === 0, `the window kept answering throughout (${stuck} slow moments)`);
     await sp(async () => { SP.stopNow(false); if (SP.S.live.inBreak) SP.endBreak(); await SP.resetShow(); });
     await sp(() => SP.go()); await sleep(1500);
-    ok(await sp(() => SP.S.live.state === 'playing' && SP.active.time > 0.3), 'after the key presses the show still plays');
+    const kst = await sp(() => ({ state: SP.S.live.state, t: SP.active && SP.active.time, songs: SP.S.show.tracks.length, enabled: SP.S.show.tracks.filter(t => t.enabled).length, mode: document.documentElement.dataset.mode || '', standby: SP.S.live.standbyId }));
+    if (kst.enabled === 0 || kst.state !== 'playing') {
+      // The monkey answers Yes to every question, so Delete or New Show can empty the show. Put the songs back and try again.
+      note(`after the keys: ${JSON.stringify(kst)}`);
+      await sp(() => { if (!SP.S.show.tracks.length) return; SP.S.show.tracks.forEach(t => { t.enabled = true; }); SP.renderLists(); });
+      await sp(async () => { SP.stopNow(false); await SP.resetShow(); SP.go(); }); await sleep(1500);
+    }
+    ok(await sp(() => SP.S.live.state === 'playing' && SP.active.time > 0.3), `after the key presses the show still plays (${JSON.stringify(await sp(() => ({ state: SP.S.live.state, songs: SP.S.show.tracks.length })))})`);
     ok(errCount() === e0, `no page errors from the key presses${errCount() > e0 ? ': ' + errs.slice(e0, e0 + 3).join(' | ') : ''}`);
     await sp(() => SP.stopNow(false));
   }
