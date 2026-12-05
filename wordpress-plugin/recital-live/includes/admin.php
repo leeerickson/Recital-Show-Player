@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 add_action(
 	'add_meta_boxes_recital_show',
 	function () {
+		add_meta_box( 'recital_live_playlist', __( 'Playlist for the show player', 'recital-live' ), 'recital_live_playlist_box', 'recital_show', 'normal', 'high' );
 		add_meta_box( 'recital_live_show', __( 'Live show settings', 'recital-live' ), 'recital_live_meta_box', 'recital_show', 'normal', 'high' );
 	}
 );
@@ -32,8 +33,52 @@ add_action(
 				'confirmKey' => __( 'Make a new desktop key? The desktop app will stop updating this show until you paste the new connection code into it.', 'recital-live' ),
 			)
 		);
+		global $post;
+		if ( $post && 'recital_show' === $post->post_type ) {
+			if ( function_exists( 'wp_enqueue_media' ) && current_user_can( 'upload_files' ) ) {
+				wp_enqueue_media();
+			}
+			wp_enqueue_style( 'recital-live-playlist', plugins_url( 'assets/playlist.css', RECITAL_LIVE_FILE ), array(), RECITAL_LIVE_VERSION );
+			wp_enqueue_script( 'recital-live-playlist', plugins_url( 'assets/playlist.js', RECITAL_LIVE_FILE ), array(), RECITAL_LIVE_VERSION, true );
+			wp_localize_script( 'recital-live-playlist', 'recitalLivePl', recital_live_playlist_config( $post ) );
+		}
 	}
 );
+
+/**
+ * Settings for the playlist editor's script.
+ *
+ * @param WP_Post $post Show.
+ * @return array
+ */
+function recital_live_playlist_config( $post ) {
+	return array(
+		'root'    => esc_url_raw( rest_url( 'recital-live/v1/' ) ),
+		'nonce'   => wp_create_nonce( 'wp_rest' ),
+		'show'    => (int) $post->ID,
+		'chunk'   => RECITAL_LIVE_CHUNK,
+		'upload'  => current_user_can( 'upload_files' ),
+		'library' => function_exists( 'wp_enqueue_media' ) && current_user_can( 'upload_files' ),
+	);
+}
+
+/**
+ * The playlist box: the editor is drawn by assets/playlist.js from the JSON kept in it.
+ * The JSON also rides along when the page is saved with Update, so nothing typed is lost.
+ *
+ * @param WP_Post $post Show.
+ */
+function recital_live_playlist_box( $post ) {
+	$state = recital_live_pl_editor_state( $post->ID );
+	?>
+	<div id="rl-pl" class="rl-pl" data-show="<?php echo esc_attr( (string) $post->ID ); ?>">
+		<p class="rl-pl-loading"><?php esc_html_e( 'Loading the playlist…', 'recital-live' ); ?></p>
+		<noscript><?php esc_html_e( 'The playlist editor needs JavaScript.', 'recital-live' ); ?></noscript>
+	</div>
+	<input type="hidden" name="rl_pl_json" id="rl_pl_json" value="">
+	<script type="application/json" id="rl-pl-state"><?php echo wp_json_encode( $state, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); ?></script>
+	<?php
+}
 
 /**
  * The settings box on the Edit show screen.
@@ -153,6 +198,13 @@ add_action(
 		$code = isset( $_POST['rl_crew_code'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['rl_crew_code'] ) ) ) : '';
 		update_post_meta( $post_id, '_rl_crew_code', $code );
 		update_post_meta( $post_id, '_rl_listed', empty( $_POST['rl_listed'] ) ? '0' : '1' );
+		// The playlist editor's draft (saved as the user edits too; this catches the last few keystrokes).
+		if ( ! empty( $_POST['rl_pl_json'] ) ) {
+			$pl = json_decode( wp_unslash( $_POST['rl_pl_json'] ), true ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned field by field.
+			if ( is_array( $pl ) ) {
+				recital_live_pl_save_draft( $post_id, $pl );
+			}
+		}
 		if ( ! empty( $_POST['rl_new_key'] ) ) {
 			update_post_meta( $post_id, '_rl_key', wp_generate_password( 32, false ) );
 		} else {

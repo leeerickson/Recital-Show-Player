@@ -216,8 +216,9 @@ function recital_live_rest_post_program( $request ) {
 	recital_live_write_public( $post_id );
 	return recital_live_response(
 		array(
-			'ok'         => true,
-			'server_now' => recital_live_now_ms(),
+			'ok'           => true,
+			'server_now'   => recital_live_now_ms(),
+			'playlist_rev' => recital_live_pl_rev( $post_id ),
 		)
 	);
 }
@@ -248,6 +249,8 @@ function recital_live_rest_post_status( $request ) {
 			'server_now' => recital_live_now_ms(),
 			'chat_on'    => recital_live_chat_on( $post_id ),
 			'chat'       => recital_live_chat_get( $post_id, $after ),
+			// The website's playlist revision: the desk shows "The show on the website changed" when it moves on.
+			'playlist_rev' => recital_live_pl_rev( $post_id ),
 		)
 	);
 }

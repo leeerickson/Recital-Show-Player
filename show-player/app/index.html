@@ -21,6 +21,7 @@
 <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
 <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M9 15h6" /><path d="M12 18v-6" /></symbol>
 <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
 <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" /></symbol>
 <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></symbol>
 <symbol id="i-audio-lines" viewBox="0 0 24 24"><path d="M2 10v3" /><path d="M6 6v11" /><path d="M10 3v18" /><path d="M14 8v7" /><path d="M18 5v13" /><path d="M22 10v3" /></symbol>
@@ -59,6 +60,7 @@
   <div class="inline">
     <button class="btn" id="bNew" title="New show (Ctrl+N)"><svg class="ic" aria-hidden="true"><use href="#i-file-plus"/></svg>New</button>
     <button class="btn" id="bOpen" title="Open show (Ctrl+O)"><svg class="ic" aria-hidden="true"><use href="#i-folder-open"/></svg>Open</button>
+    <button class="btn" id="bWeb" title="Get the show from the studio's website, or check it for changes"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Website<i class="dot" id="webDot" hidden></i></button>
     <button class="btn" id="bSave" title="Save show (Ctrl+S)"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>Save</button>
   </div>
   <div class="spacer"></div>
@@ -655,6 +657,14 @@
     <div class="dlg-head"><h2>Preflight check</h2><div class="inline"><button class="btn small" type="button" id="pfRun">Run again</button><button class="btn small primary" type="button" id="pfConvert" hidden>Convert HEVC videos to H.264</button><button class="btn small" type="button" id="pfFind">Find missing files…</button><button class="btn small" type="button" id="pfReh">Dress rehearsal test…</button><button class="btn small" value="close">Done</button></div></div>
     <p class="muted" id="pfSummary"></p>
     <ul class="pflist" id="pfList"></ul>
+  </form>
+</dialog>
+
+<!-- Show from the website (Recital Live playlist) -->
+<dialog id="dlgWeb" class="dlg">
+  <form method="dialog" class="dlg-in">
+    <div class="dlg-head"><h2 id="webTitle">Show from the website</h2><div class="inline" id="webHeadBtns"><button class="btn small" value="close" id="webClose">Close</button></div></div>
+    <div id="webBody" class="web-body"></div>
   </form>
 </dialog>
 
