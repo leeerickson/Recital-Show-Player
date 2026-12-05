@@ -280,6 +280,7 @@ const rnd = n => Math.floor(Math.random() * n);
   // ---------------------------------------------------------------- the app's own log
   const logDir = path.join(tmp, 'data', 'logs'); let log = [];
   try { for (const f of fs.readdirSync(logDir)) log.push(...fs.readFileSync(path.join(logDir, f), 'utf8').split('\n')); } catch (_) { /* no log */ }
+  try { fs.writeFileSync(path.join(OUT, 'app.log'), log.join('\n')); } catch (_) { /* keep going */ }
   const count = re => log.filter(l => re.test(l)).length;
   note(`app log: ${log.length} lines; audio dropouts ${count(/audio dropout/)}, event loop lag warnings ${count(/event loop lag/)}, errors ${count(/error/i)}, stream reconnects ${count(/stream reconnect/)}`);
   const errLines = log.filter(l => /page error|rejection|uncaught/i.test(l));
