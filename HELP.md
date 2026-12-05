@@ -238,6 +238,39 @@ Plug a Novation **Launchpad Mini** (MK3, or an older Mini) or a **Launchpad X** 
 - **Pads light up but pressing does nothing?** Open **Settings → Playback → Launchpad**, press a pad and look at the grey box. It lists the Launchpad's ports and the last thing it sent. If nothing arrives, another program has the Launchpad's input: close Ableton Live, Novation Components or any other music app, then unplug the Launchpad and plug it back in. If it says "couldn't open", that's the same cause.
 - Turn it off in **Settings → Playback → Launchpad**. Unplugging it mid-show is fine: the app says so and carries on.
 
+### Run it from a Stream Deck (optional)
+
+There are two ways. Pick one, not both.
+
+**Plugged straight in (simplest).** Plug the Stream Deck into the show laptop with its USB cable. Recital Show Player finds it by itself and fills its keys; no Elgato software is needed. Quit Elgato's Stream Deck app if it's open, or both will try to use the keys. Works with the Stream Deck (all 15-key models), XL, Mini, Neo, Stream Deck+ and the Stream Deck Pedal.
+
+- Each model starts with a standard layout. On a 15-key Stream Deck, the top row is Now playing, **GO**, Fade to next, Fade out and **Stop**. The middle row is Cue previous, Cue next, Pause, Restart and Lobby music. The bottom row is hot sounds 1–5.
+- To change what a key does, open **Settings → Playback → Stream Deck**: there's a menu for each key, laid out like the keys. **Standard layout** puts it back. Brightness is there too.
+- **Stream Deck+:** dial 1 turns the master volume, pressing dial 3 is GO, and turning dial 4 cues the song before or after. The strip above the dials shows the level, the song playing with its time left, and the song standing by. **Pedal:** GO, Fade to next, Fade out.
+- If it isn't found, click **Find my Stream Deck**.
+
+**With Elgato's Stream Deck app.** Use this if you already run Elgato's app for other things (OBS, lights) and want the show's keys mixed in with them. You need Elgato's **Stream Deck** app, version 6.4 or later, on the same computer.
+
+1. In Recital Show Player open **Settings → Playback → Stream Deck** and click **Install the Stream Deck plugin**. The Stream Deck app opens it: click **Install**.
+2. In the Stream Deck app, find **Recital Show Player** in the list of actions on the right and drag the ones you want onto your keys.
+3. The keys come alive as soon as Recital Show Player is running. A **Stream Deck** button shows in the top bar while it's connected.
+
+| Action | What it does |
+|---|---|
+| **GO** | Starts the song standing by. The key shows the song's number and name and lights green when GO will start it. |
+| **Now playing** | The song playing, its number and the time left, with a bar. Turns red in the last 10 seconds. |
+| **Stop** | Stops at once. **Hold it for half a second**: a tap does nothing, so a brush of the hand can't stop a dance. |
+| **Fade to next**, **Fade out**, **Pause**, **Restart** | The same as F, Esc, P and R. |
+| **Cue previous**, **Cue next** | Stand by on the song before or after (they show which song is cued). |
+| **Cue a number** | Stand by on a song by its number (choose it in the key's settings). It doesn't start it: press GO. |
+| **Hot sound** | Plays or stops a hot sound (choose 1–8). The key shows its name and colour. |
+| **Lobby music**, **Next lobby song** | Play or fade out the lobby music, or skip to its next song. |
+| **Master volume** | Up or down by 1 or 3 dB a press (choose in its settings). On a Stream Deck+ dial, each click is half a decibel and the screen shows the level. |
+
+- If Recital Show Player isn't open, the keys say "Show Player not running" and do nothing. They come back by themselves when it opens.
+- The keys work alongside your other Stream Deck buttons (OBS, lights and so on).
+- Only programs on the same computer can use it, and web pages are turned away. To stop the Stream Deck controlling the show, untick the box in **Settings → Playback → Stream Deck**.
+
 ## Intermission
 
 When the song before the ☕ marker ends, the intermission starts by itself. Or type minutes in **Message to phones** and click **Start intermission timer**. The countdown shows on the video screen (untick *Show the countdown on the video screen* to hide it) and on phones. Press **GO** to start the second half.
@@ -422,6 +455,7 @@ Drag a knob up or down, scroll on it or use the arrow keys. Double-click puts it
 - **Warn before a cue:** how early the next cue turns amber.
 - **GO fades out pre-show music**, **Skip silence at the start and end of new songs**, and **If the app has to restart mid-song, carry on playing:** keep these on.
 - **Hot sounds:** how much the music ducks, and the hot sound level.
+- **Stream Deck:** let the Recital Show Player plugin for Elgato's Stream Deck run the show, and install it (see "Run it from a Stream Deck"). It shows whether one is connected.
 - **Launchpad:** use a Novation Launchpad Mini or X to run the show (on by default; see "Run it from a Launchpad"). It shows whether one is connected.
 
 ## Phones

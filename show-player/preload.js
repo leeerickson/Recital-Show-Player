@@ -2,6 +2,11 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desk', {
+  sdEnable: on => ipcRenderer.send('sd:enable', !!on),
+  sdState: st => ipcRenderer.send('sd:state', st),
+  sdInstall: () => ipcRenderer.invoke('sd:install'),
+  onSdStatus: fn => ipcRenderer.on('sd:status', (_e, s) => fn(s)),
+  onSdAction: fn => ipcRenderer.on('sd:action', (_e, a) => fn(a)),
   chooseMedia: title => ipcRenderer.invoke('media:choose', { title }),
   statMedia: paths => ipcRenderer.invoke('media:stat', paths),
   chooseImage: () => ipcRenderer.invoke('image:choose'),

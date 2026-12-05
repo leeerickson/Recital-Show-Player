@@ -70,6 +70,7 @@
   <button class="btn ibtn" id="bShowMode" aria-label="Show mode" aria-pressed="false" title="Show mode: hides editing so nothing changes by accident during the show (Ctrl+Shift+M)"><svg class="ic" aria-hidden="true"><use href="#i-presentation"/></svg><span class="lbl">Show mode</span></button>
   </div>
   <button class="phones pill lp-pill" id="bLp" hidden aria-pressed="false" title="Launchpad. Click to make the pads flash and pulse to the beat of the music."><svg class="ic" aria-hidden="true"><use href="#i-grid-3x3"/></svg><i class="dot" id="lpDot"></i><span id="lpText">Launchpad</span></button>
+  <button class="phones pill" id="bSd" hidden title="Stream Deck connected"><svg class="ic" aria-hidden="true"><use href="#i-grid-3x3"/></svg><i class="dot ok"></i><span>Stream Deck</span></button>
   <button class="phones pill" id="bStream" title="Live stream (Streaming by StreamingIdiot)"><svg class="ic" aria-hidden="true"><use href="#i-radio"/></svg><i class="dot" id="stDot"></i><span id="stText">Stream</span></button>
   <button class="phones pill" id="bPhones" title="Live status for phones (WordPress)"><svg class="ic" aria-hidden="true"><use href="#i-smartphone"/></svg><i class="dot" id="wpDot"></i><span id="wpText">Phones off</span></button>
   <button class="sys" id="sysBox" title="Live system checks. Click for details.">
@@ -406,6 +407,28 @@
           <div class="lp-row"><b>Row 8</b><span>GO GO, Fade to next, Pause, Restart, Fade out, –, Stop (hold half a second)</span></div>
         </div>
       </fieldset>
+      <fieldset class="span2" id="sdBox"><legend>Stream Deck (Elgato)</legend>
+        <h4 class="sd-h">Plugged into this computer (USB)</h4>
+        <label class="chk"><input type="checkbox" id="sSdUsbOn"> Run the show from a Stream Deck plugged in here (no Elgato software needed)</label>
+        <p class="muted" id="sdUsbStatus"></p>
+        <div class="inline"><button class="btn" id="sdFind">Find my Stream Deck</button><label class="inline">Brightness <input type="range" id="sSdBright" min="5" max="100" step="5"> <span class="mono" id="sdBrightV"></span></label><button class="btn" id="sdLayoutReset" hidden>Standard layout</button></div>
+        <div class="sd-layout" id="sdLayout" hidden aria-label="What each key does"></div>
+        <p class="muted lp-diag mono" id="sdHeard" hidden></p>
+        <p class="muted">Quit Elgato's Stream Deck app while the Stream Deck is plugged in here, or both will try to use its keys. Stream Deck+: dial 1 turns the master volume, pressing dial 3 is GO, and dial 4 cues the song before or after.</p>
+        <h4 class="sd-h">Or with Elgato's Stream Deck app</h4>
+        <label class="chk"><input type="checkbox" id="sSdOn"> Let the Recital Show Player plugin for Stream Deck run the show</label>
+        <p class="muted" id="sdStatus"></p>
+        <div class="inline"><button class="btn" id="sdInstall">Install the Stream Deck plugin</button><span class="muted">Opens it in Elgato's Stream Deck app. Needs Stream Deck 6.4 or later.</span></div>
+        <div class="lp-map" aria-label="The Stream Deck actions">
+          <div class="lp-row"><b>GO</b><span>Shows the song standing by and lights green when GO will start it</span></div>
+          <div class="lp-row"><b>Now playing</b><span>The song playing, its number and the time left, with a bar</span></div>
+          <div class="lp-row"><b>Stop</b><span>Hold it for half a second (a tap does nothing)</span></div>
+          <div class="lp-row"><b>Transport</b><span>Fade to next, Fade out, Pause, Restart</span></div>
+          <div class="lp-row"><b>Cue</b><span>Cue previous, Cue next, or Cue a song by its number (each shows the song)</span></div>
+          <div class="lp-row"><b>Sounds</b><span>Hot sound 1–8 (its name and colour), Lobby music, Next lobby song</span></div>
+          <div class="lp-row"><b>Master</b><span>Volume up or down by a step you choose; on a Stream Deck+ a dial turns it</span></div>
+        </div>
+      </fieldset>
       </section>
       <section class="set-pane dlg-grid" data-pane="phones" role="tabpanel" hidden>
       <fieldset class="span2"><legend>Phones (Recital Live for WordPress)</legend>
@@ -690,6 +713,8 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="js/engine.js"></script>
 <script src="js/launchpad.js"></script>
+<script src="js/sdkeys.js"></script>
+<script src="js/streamdeck-usb.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

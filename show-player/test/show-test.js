@@ -64,10 +64,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const wpUrl = `http://127.0.0.1:${wp.address().port}`;
   const wpCode = Buffer.from(JSON.stringify({ url: wpUrl, show: 'spring-2027', key: 'k'.repeat(32) })).toString('base64');
 
+  const sdPort = 40000 + Math.floor(Math.random() * 20000); // the Stream Deck control server (a random port, so two test runs can't clash)
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--user-data-dir=${path.join(tmp, 'profile')}`],
-    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases` }
+    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases` }
   });
   let win = await app.firstWindow();
   const errors = []; const watch = w => w.on('pageerror', e => errors.push(e.message));
@@ -1331,6 +1332,109 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => SP.openSettings('playback')); await sleep(300);
   ok(await win.isVisible('#lpBox') && await win.isChecked('#sLpOn') && /Launchpad/.test(await win.textContent('#lpBox')), 'Settings → Playback has the Launchpad box, on by default');
   await win.keyboard.press('Escape'); await sleep(200);
+
+  // Stream Deck: the app's control server, and the real plugin driven by a stand-in for Elgato's Stream Deck app
+  const sdGet = (p, headers = {}) => new Promise(res => {
+    const r = http.get({ host: '127.0.0.1', port: sdPort, path: p, headers }, x => { let b = ''; x.on('data', c => { b += c; }); x.on('end', () => res({ code: x.statusCode, body: b })); });
+    r.on('error', e => res({ code: 0, body: e.message })); r.setTimeout(3000, () => r.destroy());
+  });
+  const sdRes = await sdGet('/state');
+  ok(sdRes.code === 200 && /"state":/.test(sdRes.body) && /"hots":/.test(sdRes.body), 'the Stream Deck control server on this computer reports the show');
+  ok((await sdGet('/state', { Origin: 'https://example.com' })).code === 403, "a web page can't use it (anything with an Origin header is turned away)");
+  const sdFake = { sock: null, got: [] }, fakeSd = http.createServer();
+  fakeSd.on('upgrade', (req, sock) => {
+    const acc = require('crypto').createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`);
+    sdFake.sock = sock; let buf = Buffer.alloc(0);
+    sock.on('data', d => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        if (buf.length < 2) break;
+        let n = buf[1] & 0x7f, off = 2;
+        if (n === 126) { if (buf.length < 4) break; n = buf.readUInt16BE(2); off = 4; } else if (n === 127) { if (buf.length < 10) break; n = Number(buf.readBigUInt64BE(2)); off = 10; }
+        if (buf.length < off + 4 + n) break;
+        const mk = buf.subarray(off, off + 4), pl = Buffer.from(buf.subarray(off + 4, off + 4 + n)), op = buf[0] & 15;
+        for (let i = 0; i < n; i++) pl[i] ^= mk[i & 3];
+        buf = buf.subarray(off + 4 + n);
+        if (op === 1) { try { sdFake.got.push(JSON.parse(pl.toString())); } catch (_) {} }
+      }
+    });
+    sock.on('error', () => {});
+  });
+  const sdTx = o => { const d = Buffer.from(JSON.stringify(o)); const h = d.length < 126 ? Buffer.from([0x81, d.length]) : Buffer.from([0x81, 126, d.length >> 8, d.length & 255]); sdFake.sock.write(Buffer.concat([h, d])); };
+  await new Promise(r => fakeSd.listen(0, '127.0.0.1', r));
+  const plug = require('child_process').spawn(process.execPath, [path.join(__dirname, '..', 'streamdeck', 'com.streamingidiot.recitalshow.sdPlugin', 'plugin.js'), '-port', String(fakeSd.address().port), '-pluginUUID', 'TESTUUID', '-registerEvent', 'registerPlugin', '-info', '{}'], { env: { ...process.env, SHOW_PLAYER_SD_PORT: String(sdPort) }, stdio: 'ignore' });
+  const waitSd = async (fn, ms = 6000) => { for (const until = Date.now() + ms; Date.now() < until; await sleep(50)) { const m = sdFake.got.slice().reverse().find(fn); if (m) return m; } return null; };
+  ok(!!await waitSd(m => m.event === 'registerPlugin' && m.uuid === 'TESTUUID'), 'the Stream Deck plugin starts and registers with the Stream Deck app');
+  await waitFor(() => SP.sdS.clients >= 1, null, 6000).catch(() => {});
+  ok(await sp(() => SP.sdS.clients >= 1) && await win.isVisible('#bSd'), 'the app sees the plugin connect (a Stream Deck button shows in the top bar)');
+  await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.cueNext(SP.S.show.tracks.filter(t => t.enabled)[1].id); });
+  const U = 'com.streamingidiot.recitalshow';
+  const sdImg = ctx => { const ms = sdFake.got.filter(m => m.event === 'setImage' && m.context === ctx); return ms.length ? decodeURIComponent(ms[ms.length - 1].payload.image.split(',')[1]) : ''; };
+  for (const [ctx, a, settings, controller] of [['kGo', 'go'], ['kNow', 'now'], ['kStop', 'stop'], ['kHot', 'hot', { slot: 1 }], ['kNext', 'cuenext'], ['kMaster', 'master', { step: 1 }], ['kDial', 'master', {}, 'Encoder']])
+    sdTx({ event: 'willAppear', action: `${U}.${a}`, context: ctx, payload: { settings: settings || {}, controller: controller || 'Keypad' } });
+  await sleep(900);
+  ok(/STANDING BY/.test(sdImg('kGo')) && />2\. /.test(sdImg('kGo')) && /2fd47c|33e08a/.test(sdImg('kGo')), 'the GO key shows the song standing by (number 2), lit green');
+  sdTx({ event: 'keyDown', action: `${U}.cuenext`, context: 'kNext', payload: {} }); sdTx({ event: 'keyUp', action: `${U}.cuenext`, context: 'kNext', payload: {} });
+  await sleep(700);
+  ok(await sp(() => SP.S.live.standbyId === SP.S.show.tracks.filter(t => t.enabled)[2].id) && />3\. /.test(sdImg('kGo')), 'Cue next stands by on the next song, and GO shows it');
+  sdTx({ event: 'keyDown', action: `${U}.go`, context: 'kGo', payload: {} }); sdTx({ event: 'keyUp', action: `${U}.go`, context: 'kGo', payload: {} });
+  await waitFor(() => SP.S.live.state === 'playing', null, 5000).catch(() => {}); await sleep(1300);
+  ok(await sp(() => SP.S.live.state === 'playing') && /NO\. 3/.test(sdImg('kNow')) && /\d:\d\d/.test(sdImg('kNow')), 'the GO key plays it, and Now playing shows its number and the time left');
+  sdTx({ event: 'keyDown', action: `${U}.stop`, context: 'kStop', payload: {} }); await sleep(120); sdTx({ event: 'keyUp', action: `${U}.stop`, context: 'kStop', payload: {} }); await sleep(500);
+  ok(await sp(() => SP.S.live.state === 'playing') && /HOLD IT/.test(sdImg('kStop')), 'a tap on Stop does nothing (the key says to hold it)');
+  sdTx({ event: 'keyDown', action: `${U}.stop`, context: 'kStop', payload: {} }); await sleep(1000); sdTx({ event: 'keyUp', action: `${U}.stop`, context: 'kStop', payload: {} });
+  ok(await sp(() => SP.S.live.state !== 'playing') && !!await waitSd(m => m.event === 'showOk' && m.context === 'kStop', 1000), 'holding Stop for half a second stops (and the key shows a tick)');
+  const sdM0 = await sp(() => +SP.S.settings.masterDb || 0);
+  sdTx({ event: 'keyDown', action: `${U}.master`, context: 'kMaster', payload: {} }); await sleep(400);
+  sdTx({ event: 'dialRotate', action: `${U}.master`, context: 'kDial', payload: { ticks: 2 } }); await sleep(700);
+  const sdM1 = await sp(() => +SP.S.settings.masterDb || 0), sdFb = await waitSd(m => m.event === 'setFeedback' && m.context === 'kDial', 1000);
+  ok(Math.abs(sdM1 - Math.min(12, sdM0 + 2)) < 0.01 && sdFb && /dB/.test(sdFb.payload.value), `the Master key and a Stream Deck+ dial turn the volume up (${sdM0} → ${sdM1} dB, the dial shows ${sdFb && sdFb.payload.value})`);
+  await sp(d => { SP.S.settings.masterDb = d; SP.applySettings(); SP.syncMaster(); }, sdM0);
+  if (await sp(() => !!SP.S.show.hotCues[0])) {
+    ok(/HOT 1/.test(sdImg('kHot')) && /♪/.test(sdImg('kHot')), 'a Hot sound key shows its slot and name');
+    sdTx({ event: 'keyDown', action: `${U}.hot`, context: 'kHot', payload: {} }); await sleep(500);
+    ok(await sp(() => SP.E.hotPlaying(SP.S.show.hotCues[0].id)) && /▶ HOT 1/.test(sdImg('kHot')), 'pressing it plays the hot sound (the key shows it playing)');
+    sdTx({ event: 'keyDown', action: `${U}.hot`, context: 'kHot', payload: {} }); await sleep(400);
+  }
+  await sp(() => SP.openSettings('playback')); await sleep(300);
+  ok(await win.isVisible('#sdBox') && /connected/.test(await win.textContent('#sdStatus')), 'Settings → Playback has the Stream Deck box, saying it is connected');
+  await win.click('#sSdOn'); await sleep(2500);
+  ok((await sdGet('/state')).code === 0 && /not running/.test(sdImg('kGo')) && !await win.isVisible('#bSd'), 'turning it off stops the server (the keys say the show player is not running)');
+  await win.click('#sSdOn'); await sleep(3500);
+  ok(await sp(() => SP.sdS.clients >= 1) && !/not running/.test(sdImg('kGo')), 'turning it back on: the plugin reconnects by itself');
+  const sdZip = await sp(() => desk.sdInstall());
+  let sdEntries = []; try { sdEntries = new AdmZip(sdZip.file).getEntries().map(e => e.entryName); } catch (_) {}
+  ok(sdZip.ok && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/manifest.json') && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/plugin.js') && sdEntries.includes('com.streamingidiot.recitalshow.sdPlugin/keys.js') && sdEntries.some(e => /imgs\/keys\/go@2x\.png$/.test(e)), 'Install the Stream Deck plugin makes a .streamDeckPlugin file with the plugin in it');
+  await win.keyboard.press('Escape'); await sleep(200);
+  plug.kill(); fakeSd.close();
+
+  // A Stream Deck plugged straight in over USB (pretend decks: they record the reports the app sends)
+  await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.cueNext(SP.S.show.tracks.filter(t => t.enabled)[1].id); window.__sd = SP.sdu.attachTest(0x0080); });
+  await sleep(2500);
+  const usb = await sp(() => ({ feats: __sd.feats.map(f => [f.id, f.d[0], f.d[1]]), keys: [...new Set(__sd.sent.map(r => r.d[1]))].length, hdr: __sd.sent[0].d.slice(0, 9), status: SP.sdu.status }));
+  ok(JSON.stringify(usb.feats.slice(0, 2)) === '[[3,2,0],[3,8,70]]' && usb.keys === 15 && usb.hdr[0] === 7 && usb.hdr[7] === 0xff && usb.hdr[8] === 0xd8 && /connected over USB/.test(usb.status), `a Stream Deck MK.2 over USB is reset, set to 70% brightness and all 15 keys get their pictures (JPEG): ${JSON.stringify(usb)}`);
+  await sp(() => __sd.keys([1])); await sleep(100); await sp(() => __sd.keys([])); // key 2: GO in the standard layout
+  await waitFor(() => SP.S.live.state === 'playing', null, 5000).catch(() => {});
+  ok(await sp(() => SP.S.live.state === 'playing'), 'its GO key (second key, top row) plays the song standing by');
+  await sp(() => __sd.keys([4])); await sleep(150); await sp(() => __sd.keys([])); await sleep(500);
+  ok(await sp(() => SP.S.live.state === 'playing'), 'a tap on its Stop key does nothing');
+  await sp(() => __sd.keys([4])); await sleep(800); await sp(() => __sd.keys([])); await sleep(300);
+  ok(await sp(() => SP.S.live.state !== 'playing'), 'holding its Stop key for half a second stops');
+  await sp(() => SP.openSettings('playback')); await sleep(400);
+  ok(await sp(() => document.querySelectorAll('#sdLayout select').length === 15 && document.querySelector('#sdLayout select').value === 'now') && await win.isVisible('#bSd'), 'Settings shows the 15 keys\' jobs, laid out like the keys');
+  const usbN = await sp(() => __sd.sent.length);
+  await win.selectOption('#sdLayout select[data-k="0"]', 'hot:2'); await sleep(900);
+  ok(await sp(n => SP.S.settings.sdLayouts.mk2[0] === 'hot:2' && __sd.sent.slice(n).some(r => r.d[1] === 0), usbN), 'changing a key\'s job saves it and redraws that key');
+  await win.click('#sdLayoutReset'); await sleep(300);
+  ok(await sp(() => !SP.S.settings.sdLayouts.mk2), 'Standard layout puts it back');
+  await win.keyboard.press('Escape'); await sleep(200);
+  const mini = await sp(async () => { __sd.detach(); const d = SP.sdu.attachTest(0x0063); await new Promise(r => setTimeout(r, 2500)); const r = { feats: d.feats.map(f => [f.id, f.d[0]]), len: d.sent[0] && d.sent[0].d.length, hdr: d.sent[0] && d.sent[0].d.slice(0, 5), bm: d.sent[0] && [d.sent[0].d[15], d.sent[0].d[16]], keys: [...new Set(d.sent.map(x => x.d[4]))].length }; d.detach(); return r; });
+  ok(mini.feats[0][0] === 0x0b && mini.feats[1][0] === 0x05 && mini.len === 1023 && mini.hdr[0] === 1 && mini.bm[0] === 0x42 && mini.bm[1] === 0x4d && mini.keys === 6, `a Stream Deck Mini gets its own format (BMP pictures in 1 KB pages, keys numbered from 1): ${JSON.stringify(mini)}`);
+  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); await new Promise(r => setTimeout(r, 2500)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
+  ok(plus.lcd && Math.abs(plus.d - 1) < 0.01, 'a Stream Deck+ gets its touch strip drawn, and turning dial 1 two clicks turns the master up 1 dB');
+  ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
+
 
   // Crash the page during a song: it reloads and carries on
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Hip Hop Crew'); t.endAt = 0; SP.S.live.state = 'standby'; SP.stopNow(false); SP.cueNext(t.id); });

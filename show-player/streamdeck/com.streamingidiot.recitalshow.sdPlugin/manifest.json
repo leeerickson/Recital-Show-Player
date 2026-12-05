@@ -1,0 +1,280 @@
+{
+  "Name": "Recital Show Player",
+  "Version": "1.0.0.0",
+  "Author": "StreamingIdiot",
+  "Description": "Run Recital Show Player from your Stream Deck: GO, fades, Stop, cues, hot sounds, lobby music and master volume, with live song names and time left on the keys.",
+  "UUID": "com.streamingidiot.recitalshow",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.4"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Nodejs": {
+    "Version": "20",
+    "Debug": "disabled"
+  },
+  "CodePath": "plugin.js",
+  "Icon": "imgs/plugin",
+  "Category": "Recital Show Player",
+  "CategoryIcon": "imgs/category",
+  "Actions": [
+    {
+      "UUID": "com.streamingidiot.recitalshow.go",
+      "Name": "GO",
+      "Icon": "imgs/actions/go",
+      "Tooltip": "Start the song standing by. Shows which song it is and lights green when ready.",
+      "States": [
+        {
+          "Image": "imgs/keys/go",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.now",
+      "Name": "Now playing",
+      "Icon": "imgs/actions/now",
+      "Tooltip": "The song playing and the time left.",
+      "States": [
+        {
+          "Image": "imgs/keys/now",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.stop",
+      "Name": "Stop",
+      "Icon": "imgs/actions/stop",
+      "Tooltip": "Stop at once and stand by on the same song. Hold for half a second.",
+      "States": [
+        {
+          "Image": "imgs/keys/stop",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.fadenext",
+      "Name": "Fade to next",
+      "Icon": "imgs/actions/fadenext",
+      "Tooltip": "Crossfade into the next song now.",
+      "States": [
+        {
+          "Image": "imgs/keys/fadenext",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.fadeout",
+      "Name": "Fade out",
+      "Icon": "imgs/actions/fadeout",
+      "Tooltip": "Fade out, then stand by on the next song.",
+      "States": [
+        {
+          "Image": "imgs/keys/fadeout",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.pause",
+      "Name": "Pause",
+      "Icon": "imgs/actions/pause",
+      "Tooltip": "Pause or resume.",
+      "States": [
+        {
+          "Image": "imgs/keys/pause",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.restart",
+      "Name": "Restart",
+      "Icon": "imgs/actions/restart",
+      "Tooltip": "Start the song again from the top.",
+      "States": [
+        {
+          "Image": "imgs/keys/restart",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.cueprev",
+      "Name": "Cue previous",
+      "Icon": "imgs/actions/cueprev",
+      "Tooltip": "Stand by on the song before.",
+      "States": [
+        {
+          "Image": "imgs/keys/cueprev",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.cuenext",
+      "Name": "Cue next",
+      "Icon": "imgs/actions/cuenext",
+      "Tooltip": "Stand by on the song after.",
+      "States": [
+        {
+          "Image": "imgs/keys/cuenext",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.cue",
+      "Name": "Cue a number",
+      "Icon": "imgs/actions/cue",
+      "Tooltip": "Stand by on a song by its number in the show.",
+      "States": [
+        {
+          "Image": "imgs/keys/cue",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi.html"
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.hot",
+      "Name": "Hot sound",
+      "Icon": "imgs/actions/hot",
+      "Tooltip": "Play or stop one of the 8 hot sounds.",
+      "States": [
+        {
+          "Image": "imgs/keys/hot",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi.html"
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.lobby",
+      "Name": "Lobby music",
+      "Icon": "imgs/actions/lobby",
+      "Tooltip": "Play or fade out the lobby (pre-show and intermission) music.",
+      "States": [
+        {
+          "Image": "imgs/keys/lobby",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.lobbynext",
+      "Name": "Next lobby song",
+      "Icon": "imgs/actions/lobbynext",
+      "Tooltip": "Skip to the next lobby song.",
+      "States": [
+        {
+          "Image": "imgs/keys/lobbynext",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "UUID": "com.streamingidiot.recitalshow.master",
+      "Name": "Master volume",
+      "Icon": "imgs/actions/master",
+      "Tooltip": "Turn the master volume up or down. On a Stream Deck+ dial, turn to change it.",
+      "States": [
+        {
+          "Image": "imgs/keys/master",
+          "TitleAlignment": "bottom",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad",
+        "Encoder"
+      ],
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi.html",
+      "Encoder": {
+        "layout": "$B1",
+        "TriggerDescription": {
+          "Rotate": "Master volume",
+          "Push": "Show the level"
+        }
+      }
+    }
+  ]
+}
