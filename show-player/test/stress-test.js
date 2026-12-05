@@ -184,7 +184,9 @@ const rnd = n => Math.floor(Math.random() * n);
     console.log('\n== 2000 random key presses ==');
     const e0 = errCount();
     const keys = ['Space', 'Space', 'Escape', 'Escape', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
-      ...'abcdefghijklmnopqrstuvwxyz0123456789'.split(''), 'F1', 'F5', 'F11', 'Shift+Tab', 'Control+z', 'Control+y', 'Control+f', 'Control+n', 'Shift+ArrowUp', 'Alt+ArrowDown'];
+      ...'abcdefghijklmnopqrstuvwxyz0123456789'.split(''), 'F1', 'F5', 'F11', 'Shift+Tab', 'Control+z', 'Control+y', 'Control+f', 'Shift+ArrowUp', 'Alt+ArrowDown'];
+    // (not Ctrl+N or Ctrl+O: with every question answered Yes they'd swap the show for another, which tests nothing)
+    const keepShow = await sp(() => JSON.stringify(SP.S.show));
     const tK = Date.now(); let stuck = 0;
     for (let i = 0; i < 2000; i++) {
       const k = keys[rnd(keys.length)];
@@ -198,6 +200,9 @@ const rnd = n => Math.floor(Math.random() * n);
     ok(stuck === 0, `the window kept answering throughout (${stuck} slow moments)`);
     await sp(async () => { SP.stopNow(false); if (SP.S.live.inBreak) SP.endBreak(); await SP.resetShow(); });
     await sp(() => SP.go()); await sleep(1500);
+    const kChanged = await sp(k => JSON.stringify(SP.S.show.tracks.map(t => t.id)) !== JSON.stringify(JSON.parse(k).tracks.map(t => t.id)), keepShow);
+    note(`the key presses ${kChanged ? 'changed' : 'did not change'} the running order`);
+    await sp(k => { SP.stopNow(false); SP.loadShow(JSON.parse(k), null, true); }, keepShow); await sleep(800);
     const kst = await sp(() => ({ state: SP.S.live.state, t: SP.active && SP.active.time, songs: SP.S.show.tracks.length, enabled: SP.S.show.tracks.filter(t => t.enabled).length, mode: document.documentElement.dataset.mode || '', standby: SP.S.live.standbyId }));
     if (kst.enabled === 0 || kst.state !== 'playing') {
       // The monkey answers Yes to every question, so Delete or New Show can empty the show. Put the songs back and try again.
@@ -239,10 +244,10 @@ const rnd = n => Math.floor(Math.random() * n);
         if (st.cur && st.cur !== lastCur) { played++; lastCur = st.cur; }
         if (st.state === 'standby' || st.state === 'idle') {
           if (played % 4 === 3 && !st.inBreak) { await sp(() => { SP.startBreak({ id: 'stress', minutes: 1 }); document.getElementById('fPlay').click(); }).catch(() => {}); await sleep(8000); await sp(() => SP.endBreak()).catch(() => {}); }
-          await sp(() => SP.go()).catch(() => {});
-        } else if (st.state === 'ended') await sp(async () => { await SP.resetShow(); SP.go(); }).catch(() => {});
+          await sp(() => { SP.go(); }).catch(() => {});
+        } else if (st.state === 'ended') await sp(() => { SP.resetShow().then(() => SP.go()); }).catch(() => {});
       }
-      if (Date.now() - lastHot > 1500) { lastHot = Date.now(); await sp(() => SP.fireHot(Math.floor(Math.random() * 8))).catch(() => {}); }
+      if (Date.now() - lastHot > 1500) { lastHot = Date.now(); await sp(() => { const i = Math.floor(Math.random() * 8); if (SP.S.show.hotCues[i]) SP.fireHot(i); }).catch(() => {}); } // an empty key would open the file chooser
       if (Date.now() - lastSample > 10000) {
         lastSample = Date.now();
         const r = await sp(() => ({ g: SP.glitch.count, lag: SP.sys.maxLag || 0, heap: performance.memory.usedJSHeapSize / 1048576, live: !!(SP.streamer.state && SP.streamer.state.live), speed: SP.streamer.state && SP.streamer.state.stats || '', cpu: SP.sys.last ? Math.round(SP.sys.last.cpu) : -1, state: SP.S.live.state, song: SP.active && SP.active.track ? SP.active.track.title : '' }) ).catch(() => null);
@@ -278,6 +283,8 @@ const rnd = n => Math.floor(Math.random() * n);
   const count = re => log.filter(l => re.test(l)).length;
   note(`app log: ${log.length} lines; audio dropouts ${count(/audio dropout/)}, event loop lag warnings ${count(/event loop lag/)}, errors ${count(/error/i)}, stream reconnects ${count(/stream reconnect/)}`);
   const errLines = log.filter(l => /page error|rejection|uncaught/i.test(l));
+  const prog = log.filter(l => / stream (frame|size)=|stream .*speed=\s*[\d.]+x/.test(l));
+  ok(prog.length === 0, `stream progress lines stay out of the log (${prog.length})`);
   ok(errLines.length === 0, `the app's log has no page errors or unhandled rejections${errLines.length ? ': ' + errLines.slice(0, 3).join(' | ') : ''}`);
 
   const pass = results.filter(r => r[0]).length;

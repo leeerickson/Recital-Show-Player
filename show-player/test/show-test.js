@@ -1496,6 +1496,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     fs.writeFileSync(path.join(shots, 'show-player.png'), Buffer.from(png, 'base64'));
   }
 
+  { // the stream's progress lines are statistics, not errors: they mustn't fill the log (it ran for several minutes above)
+    const dir = path.join(tmp, 'data', 'logs'), lines = fs.readdirSync(dir).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n'));
+    const prog = lines.filter(l => / stream (frame|size)=|stream .*speed=\s*[\d.]+x/.test(l));
+    ok(prog.length === 0, `the stream's progress lines don't go into the log as errors (${prog.length}${prog.length ? ': ' + prog[0].slice(0, 120) : ''})`);
+  }
   ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await app.evaluate(({ app }) => { app.forceQuit = true; });
   await Promise.race([app.close().catch(() => {}), sleep(15000)]); // never let closing hang the build
