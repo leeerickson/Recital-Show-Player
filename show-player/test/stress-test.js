@@ -236,7 +236,12 @@ const rnd = n => Math.floor(Math.random() * n);
     await win.click('#dlgVideo button[value=close]').catch(() => {});
     }
     if (!NO.includes('stream')) await sp(() => SP.streamStart({ dry: true }));
-    if (!NO.includes('decks')) await sp(() => { window.__decks = [0x0080, 0x006c, 0x0084, 0x009a].map(id => SP.sdu.attachTest(id)); });
+    if (!NO.includes('decks')) await sp(() => {
+      window.__decks = [0x0080, 0x006c, 0x0084, 0x009a].map(id => SP.sdu.attachTest(id));
+      // the pretend decks record every picture they're sent (a real deck keeps nothing): empty that record so it
+      // doesn't count as the app's memory
+      window.__decksClear = setInterval(() => window.__decks.forEach(d => { d.sent.length = 0; d.feats.length = 0; }), 3000);
+    });
     await sleep(3000);
     const g0 = (await vitals()).glitches, t0 = Date.now(), rows = [];
     fs.writeFileSync(path.join(OUT, 'samples.csv'), 'sec,state,song,glitches,lagMax,heapMB,totalMB,streamLive,streamSpeed,cpu\n');
@@ -277,7 +282,7 @@ const rnd = n => Math.floor(Math.random() * n);
     ok(memGrow < 0.25, `memory stayed level (${(memGrow * 100).toFixed(0)}% change, ${last.tot ? last.tot.toFixed(0) : '?'} MB at the end)`);
     ok(played >= MIN, `the show kept moving: ${played} songs started in ${MIN} min`);
     ok(errCount() === e0, `no page errors with everything on${errCount() > e0 ? ': ' + errs.slice(e0, e0 + 3).join(' | ') : ''}`);
-    await sp(() => { (window.__decks || []).forEach(d => d.detach()); return SP.streamStop(); }).catch(() => {});
+    await sp(() => { clearInterval(window.__decksClear); (window.__decks || []).forEach(d => d.detach()); return SP.streamStop(); }).catch(() => {});
   }
 
   // ---------------------------------------------------------------- the app's own log
