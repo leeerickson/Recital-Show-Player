@@ -361,6 +361,7 @@ async function pageTests(base) {
     await pp.goto(url);
     await pp.locator('#programList li.current').waitFor({ timeout: 10000 });
     ok(await pp.evaluate(() => getComputedStyle(document.querySelector('main')).display === 'flex' && document.querySelector('.program').getBoundingClientRect().top > document.getElementById('now').getBoundingClientRect().bottom), 'portrait: one column, the running order below what\'s playing');
+    ok(await pp.evaluate(() => { const y = id => document.getElementById(id).getBoundingClientRect().top; return y('now') < y('cues') && y('cues') < y('next'); }) || await pp.evaluate(() => { const a = document.getElementById('now'), c = document.getElementById('cues'), n = document.getElementById('next'); return !!(a.compareDocumentPosition(c) & 4) && !!(c.compareDocumentPosition(n) & 4); }), 'the Cues box sits under Now playing, above Up next');
     ok(lerr.length === 0, 'landscape: no page errors' + (lerr.length ? ': ' + lerr.join(' | ') : ''));
     await lctx.close(); await pctx.close();
   }

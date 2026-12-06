@@ -72,16 +72,6 @@ $rl_json = wp_json_encode( $config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNIC
 			</div>
 		</section>
 
-		<section id="next" class="card next" hidden>
-			<span class="label"><?php esc_html_e( 'Up next', 'recital-live' ); ?></span>
-			<div class="next-row"><span id="nextNum" class="num-sm"></span><div><div id="nextDance" class="dance-sm"></div><div id="nextTitle" class="track-sm"></div></div></div>
-		</section>
-
-		<section id="showLeftWrap" class="card slim" hidden>
-			<span class="label"><?php esc_html_e( 'Show time left', 'recital-live' ); ?></span>
-			<strong id="showLeft" class="t">0:00</strong>
-		</section>
-
 		<section id="cues" class="card cues" hidden>
 			<span class="label"><?php esc_html_e( 'Cues', 'recital-live' ); ?></span>
 			<div id="cueNow" class="cue-now"><span class="cue-type"></span><span class="cue-text"></span></div>
@@ -100,6 +90,16 @@ $rl_json = wp_json_encode( $config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNIC
 			</div>
 			<ol id="cueList" class="cue-list"></ol>
 		</section>
+		<section id="next" class="card next" hidden>
+			<span class="label"><?php esc_html_e( 'Up next', 'recital-live' ); ?></span>
+			<div class="next-row"><span id="nextNum" class="num-sm"></span><div><div id="nextDance" class="dance-sm"></div><div id="nextTitle" class="track-sm"></div></div></div>
+		</section>
+
+		<section id="showLeftWrap" class="card slim" hidden>
+			<span class="label"><?php esc_html_e( 'Show time left', 'recital-live' ); ?></span>
+			<strong id="showLeft" class="t">0:00</strong>
+		</section>
+
 
 		<section id="props" class="card props" hidden>
 			<span class="label"><?php esc_html_e( 'Props', 'recital-live' ); ?></span>

@@ -1978,9 +1978,9 @@
   on('bRunSheet', 'click', () => printRunSheet());
 
   /* ---------- folding boxes ----------
-     The boxes in the right-hand column (Output, Pre-show / intermission, Message to phones, Crew chat, Song details)
+     The boxes in the right-hand column (Output, Pre-show / intermission, Message to phones, Crew chat, Hot sounds, Song details)
      fold down to their heading: click the heading or its arrow. Remembered between runs. */
-  const FOLDS = [['meters', '#desk > .meters'], ['filler', '#desk > .fillstrip'], ['phones', '#desk > .phonebox'], ['chat', '#chatBox']];
+  const FOLDS = [['meters', '#desk > .meters'], ['filler', '#desk > .fillstrip'], ['phones', '#desk > .phonebox'], ['chat', '#chatBox'], ['hots', '#desk > .hotbox']];
   function setFold(key, folded) {
     const box = key === 'details' ? $('insp') : document.querySelector(FOLDS.find(f => f[0] === key)[1]);
     box.classList.toggle(key === 'details' ? 'details-folded' : 'folded', folded);
