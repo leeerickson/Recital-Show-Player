@@ -1447,6 +1447,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   });
   ok(neo.n > 0 && neo.last && neo.len > 500 && neo.jpg[0] === 0xff && neo.jpg[1] === 0xd8, `a Stream Deck Neo gets a picture on its info screen (${neo.n} reports, ${neo.len} bytes of JPEG)`);
   ok(neo.snapClock === neo.clock && /\d:\d\d/.test(neo.ends) && neo.hasEnds && neo.hasTime && neo.off, `the Neo info screen shows the time (${neo.clock}) and when the show should end (${neo.ends}); with the deck switched off from the app it shows just the time`);
+  const leds = await sp(async () => {
+    const d = SP.sdu.attachTest(0x009a);
+    for (let i = 0; i < 100 && !(d.feats.some(f => f.d[0] === 0x06 && f.d[1] === 8) && d.feats.some(f => f.d[0] === 0x06 && f.d[1] === 9)); i++) await new Promise(r => setTimeout(r, 100));
+    const led = n => { const f = d.feats.filter(x => x.id === 0x03 && x.d[0] === 0x06 && x.d[1] === n).pop(); return f ? f.d.slice(2, 5) : null; };
+    const want = SP.sdu.ledColours(SP.sdSnapshot());
+    const C = (o, t) => SP.sdu.ledColours({ state: 'idle', ready: false, ...o }, t);
+    d.detach();
+    return { left: led(8), right: led(9), want, len: (d.feats.find(f => f.d[0] === 0x06) || { d: [] }).d.length,
+      playing: C({ state: 'playing' })[0], waiting: C({ state: 'standby', ready: true })[0], paused: C({ state: 'paused' })[0], none: C({})[0], brk: C({ state: 'playing', intermission: true })[0],
+      cueOn: C({ state: 'playing', cueSoon: true }, 0)[1], cueOff: C({ state: 'playing', cueSoon: true }, 500)[1], quiet: C({ state: 'playing' }, 0)[1], off: SP.sdu.ledColours(null) };
+  });
+  ok(leds.left && leds.right && JSON.stringify(leds.left) === JSON.stringify(leds.want[0]) && leds.len === 31, `the Neo's two lights are set (left ${leds.left}, right ${leds.right}, as the show is now: ${JSON.stringify(leds.want)})`);
+  ok(leds.playing.join() === '0,200,70' && leds.waiting.join() === '255,140,0' && leds.paused.join() === '255,140,0' && leds.none.join() === '220,0,0' && leds.brk.join() === '0,90,255',
+    'Neo left light: green while a song plays, amber while one waits for GO or is paused, red with nothing to play, blue in an intermission');
+  ok(leds.cueOn.join() === '255,200,0' && leds.cueOff.join() === '0,0,0' && leds.quiet.join() === '0,0,0' && leds.off.flat().every(v => v === 0),
+    'Neo right light: flashes yellow just before a cue and is dark otherwise; both dark with the deck switched off');
+  const soon = await sp(() => { const s = SP.sdSnapshot(); return 'cueSoon' in s && 'intermission' in s; });
+  ok(soon, 'the Stream Deck snapshot says whether a cue is coming up and whether it\'s the intermission');
   ok(neo.w === 800 && neo.h === 100, `the Stream Deck+ touch strip picture is 800 x 100 (got ${neo.w} x ${neo.h})`);
   ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
 

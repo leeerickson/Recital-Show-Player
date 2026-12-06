@@ -4779,6 +4779,8 @@
       hots: S.show.hotCues.map(h => h ? { name: h.label || '', color: h.color || 1, playing: !!E.hotPlaying(h.id), bad: !!h.bad } : null),
       lobby: { has: S.show.filler.some(t => !t.missing), playing: !!(fillerState.playing && !fillerState.fading) },
       masterDb: Math.round((+S.settings.masterDb || 0) * 10) / 10, count: list.length, following: !!sbS.following,
+      intermission: !!L.inBreak || (S.phones.intermissionEnds || 0) > Date.now(),
+      cueSoon: (() => { if (L.state !== 'playing') return false; const ci = cueInfo(); return ci.nextIn != null && ci.nextIn >= 0 && ci.nextIn <= (+S.settings.cueWarn || 10); })(),
       clock: clockTxt(Date.now()), ends: (() => { const rem = list.length ? showRemaining() : 0; return rem ? clockTxt(Date.now() + rem * 1000) : ''; })()
     };
   }

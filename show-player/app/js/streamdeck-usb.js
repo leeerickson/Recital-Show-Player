@@ -11,7 +11,7 @@
   const MK2 = { id: 'mk2', name: 'Stream Deck', cols: 5, rows: 3, px: 72, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024 };
   const XL = { id: 'xl', name: 'Stream Deck XL', cols: 8, rows: 4, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024 };
   const PLUS = { id: 'plus', name: 'Stream Deck+', cols: 4, rows: 2, px: 120, fmt: 'jpeg', tf: 'none', gen: 2, report: 1024, dials: 4, lcd: { w: 800, h: 100 } };
-  const NEO = { id: 'neo', name: 'Stream Deck Neo', cols: 4, rows: 2, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024, info: { w: 248, h: 58 } };
+  const NEO = { id: 'neo', name: 'Stream Deck Neo', cols: 4, rows: 2, px: 96, fmt: 'jpeg', tf: 'rot180', gen: 2, report: 1024, info: { w: 248, h: 58 }, leds: 2 };
   const PEDAL = { id: 'pedal', name: 'Stream Deck Pedal', cols: 3, rows: 1, px: 0, gen: 2, report: 1024 };
   const MODELS = {
     0x0060: ORIGINAL, 0x0063: MINI, 0x0090: MINI, 0x00b3: MINI, 0x00b8: MINI,
@@ -132,7 +132,7 @@
         if (dev.busy || !dev.m.px) continue;
         dev.busy = true;
         try {
-          if (!on) { if (!dev.blank) { dev.blank = true; dev.last = []; dev.lastLcd = dev.lastInfo = null; await reset(dev); } continue; }
+          if (!on) { if (!dev.blank) { dev.blank = true; dev.last = []; dev.lastLcd = dev.lastInfo = dev.lastLeds = null; await reset(dev); } continue; }
           if (dev.blank) { dev.blank = false; await brightness(dev, api.brightness()); }
           if (dev.bright !== api.brightness()) { dev.bright = api.brightness(); brightness(dev, dev.bright); }
           const lay = layoutOf(dev.m);
@@ -147,6 +147,7 @@
           }
           if (dev.m.lcd) await drawLcd(dev, show);
           if (dev.m.info) await drawInfo(dev, show);
+          if (dev.m.leds) await drawLeds(dev, show);
         } catch (err) { api.log('stream deck usb draw failed', String(err && err.message || err)); }
         finally { dev.busy = false; }
       }
@@ -177,6 +178,27 @@
       if (dev.lastInfo === svg) return;
       dev.lastInfo = svg;
       await sendInfo(dev, await encode(svg, dev.m, 248, dev.m.tf, 'jpeg', 58).catch(() => new Uint8Array(0)));
+    }
+
+    // The Neo's two lights, either side of the info screen (Elgato calls them touch points; here they're lights only,
+    // so brushing them does nothing). Left: what the show is doing. Right: flashes yellow just before a cue.
+    function ledColours(s, t = Date.now()) {
+      const left = !s ? [0, 0, 0]
+        : s.intermission ? [0, 90, 255]                                   // intermission: blue
+        : s.state === 'playing' ? [0, 200, 70]                           // a song is playing: green
+        : s.state === 'paused' || s.ready ? [255, 140, 0]                // paused, or a song waits for GO: amber
+        : [220, 0, 0];                                                    // nothing to play: red
+      const right = s && s.cueSoon && Math.floor(t / 500) % 2 === 0 ? [255, 200, 0] : [0, 0, 0];
+      return [left, right];
+    }
+    function setLed(dev, i, [r, g, b]) { return queue(dev, () => dev.hid.sendFeatureReport(0x03, pad([0x06, 8 + i, r, g, b], 31))); }
+    async function drawLeds(dev, s) {
+      const cols = ledColours(s);
+      dev.lastLeds = dev.lastLeds || [];
+      for (let i = 0; i < cols.length; i++) {
+        const k = cols[i].join(','); if (dev.lastLeds[i] === k) continue;
+        dev.lastLeds[i] = k; await setLed(dev, i, cols[i]);
+      }
     }
 
     // ---- reading the keys ----
@@ -269,6 +291,6 @@
       };
       return { sent, feats, keys, input, dev, detach: () => { const d = dev(); if (d) { d.gone = true; st.devs = st.devs.filter(x => x !== d); setStatus(); api.changed(); } } };
     }
-    return { start, find, draw, attachTest, infoSvg, layoutOf, LAYOUTS, JOBS, MODELS, encode, get status() { return st.status; }, get seen() { return st.seen; }, get devices() { return st.devs.map(d => ({ name: d.m.name, id: d.m.id, cols: d.m.cols, rows: d.m.rows })); } };
+    return { start, find, draw, attachTest, infoSvg, ledColours, layoutOf, LAYOUTS, JOBS, MODELS, encode, get status() { return st.status; }, get seen() { return st.seen; }, get devices() { return st.devs.map(d => ({ name: d.m.name, id: d.m.id, cols: d.m.cols, rows: d.m.rows })); } };
   };
 })();
