@@ -50,6 +50,16 @@ body {
 .conn.stale { color: var(--warn); }
 .conn.off .dot { background: var(--bad); }
 .conn.off { color: var(--bad); }
+/* Battery (Android and Fire browsers, laptops; iPhones don't share it, so it stays hidden there) */
+.batt { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.batt-icon { position: relative; width: 22px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1px; }
+.batt-icon::after { content: ""; position: absolute; right: -4px; top: 2.5px; width: 2px; height: 4px; background: currentColor; border-radius: 0 1px 1px 0; }
+.batt-fill { display: block; height: 100%; width: 50%; background: currentColor; border-radius: 1px; }
+.batt.charging #battText::before { content: "⚡"; margin-right: 1px; }
+.batt.warn { color: var(--warn); }
+.batt.low { color: var(--bad); }
+.battlow { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #3a1414; color: #ffb3b3; border-radius: 12px; padding: 8px 8px 8px 14px; font-weight: 700; }
+.battlow .btn { padding: 6px 14px; color: #ffb3b3; border-color: #6a2a2a; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(76,209,138,.6); } 70% { box-shadow: 0 0 0 7px rgba(76,209,138,0); } 100% { box-shadow: 0 0 0 0 rgba(76,209,138,0); } }
 .other { display: block; margin-top: 8px; }
 .other select {

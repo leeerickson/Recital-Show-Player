@@ -34,6 +34,7 @@ $rl_json = wp_json_encode( $config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNIC
 	<div class="top-row">
 		<h1 id="showTitle"><?php echo esc_html( $post->post_title ); ?></h1>
 		<span id="conn" class="conn" role="status" aria-live="polite"><span class="dot"></span><span id="connText"><?php esc_html_e( 'Connecting…', 'recital-live' ); ?></span></span>
+		<span id="batt" class="batt" role="img" hidden><span class="batt-icon" aria-hidden="true"><span class="batt-fill" id="battFill"></span></span><span id="battText"></span></span>
 	</div>
 	<label class="other" id="otherWrap" hidden>
 		<span class="sr"><?php esc_html_e( 'Other shows', 'recital-live' ); ?></span>
@@ -43,6 +44,7 @@ $rl_json = wp_json_encode( $config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNIC
 
 <main>
 	<div id="offline" class="offline" hidden><?php esc_html_e( 'Offline — showing the last update', 'recital-live' ); ?></div>
+	<div id="battLow" class="battlow" role="alert" hidden><span><?php esc_html_e( 'Battery low: plug in this phone.', 'recital-live' ); ?></span><button type="button" id="battLowOk" class="btn ghost"><?php esc_html_e( 'OK', 'recital-live' ); ?></button></div>
 
 	<div class="col-main">
 		<section id="banner" class="banner" hidden aria-live="polite">

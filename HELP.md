@@ -367,6 +367,7 @@ The app never waits for the website. If the internet is slow or drops, the show 
 - Messages from the desk and the intermission countdown.
 - The full running order, with finished numbers dimmed. The number on now is highlighted and opened with its details, and the list follows the show.
 - Turned sideways (or on a tablet or laptop), the page has two columns: what's playing on the left and the running order on the right. The page is always dark, for the theatre.
+- **Battery:** on Android phones, Fire tablets and laptops, the battery level shows in the top-right corner next to **Live** (with ⚡ while charging). It turns amber below 30% and red below 15%, and under 15% a banner says to plug the phone in. iPhones and iPads don't let web pages read the battery, so it doesn't show there.
 - **Crew** (after typing the crew code): the current and next cues with filters (Lighting, Props, Spots, Sound, Stage, Notes), props for this number and the next, **Crew chat with the booth**, and a **▶** button beside each song in the running order that has music on the website (published playlist). It plays on the phone, with a bar to jump through the song; tap again to stop. If the show is running the phone asks first, so use headphones. The music addresses are only sent to phones with the crew code.
 
 The page is dark and easy to read in a theatre, can be added to the Home Screen like an app, can keep the screen on, and keeps showing the last update if the signal drops.

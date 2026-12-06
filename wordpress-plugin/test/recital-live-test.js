@@ -381,6 +381,36 @@ async function pageTests(base) {
       ok(fit.shown && fit.cues && fit.bottom <= fit.h, `tablet ${w}×${h} on its side: the whole Up next box fits on the screen${fit.cues ? " under the Cues box" : ""} (Up next ends at ${fit.bottom} of ${fit.h}: "${fit.name}")`);
       await tctx.close();
     }
+    { // Battery, top right: a pretend battery, then a browser that doesn't share it (like an iPhone)
+      const bctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      await bctx.addInitScript(() => {
+        const b = window.__batt = { level: 0.64, charging: false, l: {}, addEventListener(t, f) { (this.l[t] = this.l[t] || []).push(f); }, fire(t) { (this.l[t] || []).forEach(f => f()); } };
+        Object.defineProperty(Navigator.prototype, 'getBattery', { configurable: true, value: () => Promise.resolve(b) });
+      });
+      const bp = await bctx.newPage(); const berr = []; bp.on('pageerror', e => berr.push(e.message));
+      await bp.goto(url);
+      await bp.locator('#batt:not([hidden])').waitFor({ timeout: 10000 });
+      const look = () => bp.evaluate(() => { const b = document.getElementById('batt'), c = document.getElementById('conn').getBoundingClientRect(), r = b.getBoundingClientRect();
+        return { text: document.getElementById('battText').textContent, cls: b.className, banner: !document.getElementById('battLow').hidden, right: r.left >= c.right - 1 && Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < 8, label: b.getAttribute('aria-label') }; });
+      const set = (level, charging) => bp.evaluate(([l, c]) => { const b = window.__batt, ch = b.charging !== c; b.level = l; b.charging = c; b.fire('levelchange'); if (ch) b.fire('chargingchange'); }, [level, charging]);
+      const b1 = await look();
+      ok(b1.text === '64%' && b1.right && !/warn|low|charging/.test(b1.cls) && !b1.banner && b1.label === 'Battery 64%', `battery: the phone's battery shows top right, next to Live (${b1.text})`);
+      await set(0.25, false); const b2 = await look();
+      ok(/warn/.test(b2.cls) && !/low/.test(b2.cls) && !b2.banner, `battery: below 30% it turns amber (${b2.text})`);
+      await set(0.10, false); const b3 = await look();
+      ok(/low/.test(b3.cls) && b3.banner, `battery: below 15% it turns red and says to plug the phone in (${b3.text})`);
+      await bp.click('#battLowOk'); await set(0.09, false); const b4 = await look();
+      ok(!b4.banner && /low/.test(b4.cls), 'battery: OK hides the warning, and it doesn\'t come back while the battery keeps dropping');
+      await set(0.09, true); const b5 = await look();
+      ok(/charging/.test(b5.cls) && !/low|warn/.test(b5.cls) && !b5.banner && /charging/.test(b5.label), `battery: plugged in, it shows it's charging (${b5.label})`);
+      ok(berr.length === 0, 'battery: no page errors' + (berr.length ? ': ' + berr.join(' | ') : ''));
+      await bctx.close();
+      const nctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await nctx.addInitScript(() => { delete Navigator.prototype.getBattery; });
+      const np = await nctx.newPage(); await np.goto(url); await np.locator('#programList li').first().waitFor({ timeout: 10000 }); await np.waitForTimeout(500);
+      ok(await np.evaluate(() => document.getElementById('batt').hidden && !navigator.getBattery), 'battery: on a browser that doesn\'t share it (like an iPhone) nothing shows');
+      await nctx.close();
+    }
     ok(lerr.length === 0, 'landscape: no page errors' + (lerr.length ? ': ' + lerr.join(' | ') : ''));
     await lctx.close(); await pctx.close();
   }

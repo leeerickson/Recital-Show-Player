@@ -837,6 +837,32 @@
 	window.addEventListener('online', poll);
 	window.addEventListener('offline', function () { offline = true; tick(); });
 
+	// Battery, top right. Only browsers that share it (Chrome on Android, Silk on Fire tablets, laptops); elsewhere it stays hidden.
+	function battery() {
+		if (!navigator.getBattery) return;
+		var box = $('batt'), fill = $('battFill'), txt = $('battText'), warned = false;
+		$('battLowOk').addEventListener('click', function () { $('battLow').hidden = true; });
+		navigator.getBattery().then(function (b) {
+			function show() {
+				var pct = Math.round((b.level || 0) * 100), low = pct < 15 && !b.charging;
+				box.hidden = false;
+				txt.textContent = pct + '%';
+				fill.style.width = Math.max(4, pct) + '%';
+				box.classList.toggle('charging', !!b.charging);
+				box.classList.toggle('warn', !b.charging && pct < 30 && pct >= 15);
+				box.classList.toggle('low', low);
+				box.setAttribute('aria-label', 'Battery ' + pct + '%' + (b.charging ? ', charging' : ''));
+				box.title = box.getAttribute('aria-label');
+				if (low && !warned) { warned = true; $('battLow').hidden = false; } // once, until it's charged again
+				if (!low) { $('battLow').hidden = true; if (b.charging || pct >= 20) warned = false; }
+			}
+			show();
+			b.addEventListener('levelchange', show);
+			b.addEventListener('chargingchange', show);
+		}).catch(function () {});
+	}
+
+	battery();
 	render();
 	poll();
 	loadShows();
