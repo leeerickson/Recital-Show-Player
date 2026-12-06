@@ -4,7 +4,7 @@ Tags: dance, recital, live, show, theatre
 Requires at least: 5.8
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.4.6
+Stable tag: 0.4.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,6 +48,9 @@ If the link for phones says "not found", go to **Settings → Permalinks** and c
 Recital Live doesn't use cookies or track visitors. A crew code typed on a phone is remembered on that phone only.
 
 == Changelog ==
+
+= 0.4.7 =
+* Phone page on a tablet turned sideways: the left side is tighter, so Now, Cues and the whole Up next box fit on the screen. Up next is on one line, the rest of the cues scroll in their own box, and on short screens the cue filters are left out.
 
 = 0.4.6 =
 * Phone page: the Cues box sits under Now playing, above Up next.
