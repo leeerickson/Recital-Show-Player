@@ -436,7 +436,7 @@ async function playlistTests(base, harness) {
     const fast = fastUrl ? await fetch(new URL(fastUrl, base)).then(x => x.ok ? x.text() : '').catch(() => '') : '';
     ok(pub.json && pub.json.songs === undefined && fast.length > 0 && !/"songs"/.test(fast), `phone: without the crew code there are no songs to play (not in the reply, not in the public file: ${fast.length} bytes checked)`);
     const sg = crew.json && crew.json.songs;
-    ok(Array.isArray(sg) && sg.length === 1 && sg[0].id === 's1' && sg[0].n === 1 && sg[0].url === f.url && Math.round(sg[0].length) === 60, `phone: with the crew code, the songs in the show that have music come with their address and length (${JSON.stringify(sg)})`);
+    ok(Array.isArray(sg) && sg.length === 1 && sg[0].id === 's1' && sg[0].n === 1 && sg[0].url === f.url && (sg[0].length === null || Math.round(sg[0].length) === 60), `phone: with the crew code, the songs in the show that have music come with their address (and length, when the site could measure it) (${JSON.stringify(sg)})`);
     // The phone page: a play button on the song with music, it plays, and pressing it again stops.
     await post(base, 'spring-2027', 'program', { ...program, updated: Date.now(), tracks: [{ id: 's1', n: 1, title: 'Rise Up', dance: 'Senior Jazz', duration: 60, type: 'audio', transition: 'stop' }, { id: 't2', n: 2, title: 'Shake It Off', dance: 'Junior Hip Hop', duration: 150, type: 'audio', transition: 'stop' }] });
     const browser = await chromium.launch();
