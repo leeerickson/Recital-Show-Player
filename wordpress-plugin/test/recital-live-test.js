@@ -427,6 +427,47 @@ async function playlistTests(base, harness) {
   }
   r = await post(base, 'spring-2027', 'status', { state: 'idle', sent_at: Date.now() });
   ok(r.json && r.json.playlist_rev === 1, 'the status reply tells the desk the playlist version (playlist_rev 1)');
+  if (harness) {
+    // Crew phones can listen to the published music; nobody else gets the addresses.
+    const pub = await get(base, '/shows/spring-2027');
+    const crew = await get(base, '/shows/spring-2027?code=STAGE');
+    const pageHtml = await (await fetch(base + '/recital/spring-2027/')).text();
+    const fastUrl = (JSON.parse((/<script[^>]*id="rl-config"[^>]*>([\s\S]*?)<\/script>/.exec(pageHtml) || [0, '{}'])[1]).fast) || '';
+    const fast = fastUrl ? await fetch(new URL(fastUrl, base)).then(x => x.ok ? x.text() : '').catch(() => '') : '';
+    ok(pub.json && pub.json.songs === undefined && fast.length > 0 && !/"songs"/.test(fast), `phone: without the crew code there are no songs to play (not in the reply, not in the public file: ${fast.length} bytes checked)`);
+    const sg = crew.json && crew.json.songs;
+    ok(Array.isArray(sg) && sg.length === 1 && sg[0].id === 's1' && sg[0].n === 1 && sg[0].url === f.url && Math.round(sg[0].length) === 60, `phone: with the crew code, the songs in the show that have music come with their address and length (${JSON.stringify(sg)})`);
+    // The phone page: a play button on the song with music, it plays, and pressing it again stops.
+    await post(base, 'spring-2027', 'program', { ...program, updated: Date.now(), tracks: [{ id: 's1', n: 1, title: 'Rise Up', dance: 'Senior Jazz', duration: 60, type: 'audio', transition: 'stop' }, { id: 't2', n: 2, title: 'Shake It Off', dance: 'Junior Hip Hop', duration: 150, type: 'audio', transition: 'stop' }] });
+    const browser = await chromium.launch();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    const perr = []; pg.on('pageerror', e => perr.push(e.message));
+    await pg.goto(base + '/recital/spring-2027/');
+    await pg.locator('#programList li').first().waitFor({ timeout: 10000 });
+    ok(await pg.locator('#programList .play').count() === 0, 'phone: no play buttons before the crew code is typed');
+    await pg.fill('#crewCode', 'Stage');
+    await pg.locator('#crewForm button[type="submit"], #crewForm button').first().click();
+    await pg.locator('#programList .play').first().waitFor({ timeout: 10000 });
+    ok(await pg.locator('#programList .play').count() === 1, 'phone: with the crew code, the song with music on the website gets a play button (only that one)');
+    await pg.locator('#programList .play').click();
+    await pg.waitForTimeout(1500);
+    const t1 = await pg.locator('.song-time').textContent();
+    ok(await pg.locator('#programList .play.on').count() === 1 && /^0:0[1-9] \/ 1:00$/.test(t1), `phone: pressing ▶ plays the song, with a bar and the time (${t1})`);
+    if (process.env.SHOTS) await pg.screenshot({ path: path.join(process.env.SHOTS, 'recital-live-phone-listen.png') });
+    const tb = await pg.locator('.song-track').boundingBox();
+    await pg.mouse.click(tb.x + tb.width * 0.5, tb.y + tb.height / 2); await pg.waitForTimeout(300);
+    const t2 = await pg.locator('.song-time').textContent();
+    ok(/^0:(29|3\d) \/ 1:00$/.test(t2), `phone: tapping the middle of the bar jumps to the middle (${t2})`);
+    await pg.locator('#programList .play').click(); await pg.waitForTimeout(200);
+    ok(await pg.locator('.song-bar').count() === 0 && await pg.locator('#programList .play.on').count() === 0, 'phone: pressing it again stops the song');
+    await pg.locator('#programList .play').click(); await pg.waitForTimeout(500);
+    await pg.click('#crewForget'); await pg.waitForTimeout(800);
+    ok(await pg.locator('#programList .play').count() === 0 && await pg.locator('.song-bar').count() === 0, 'phone: turning crew view off stops the music and takes the play buttons away');
+    ok(perr.length === 0, 'phone: no page errors while listening' + (perr.length ? ': ' + perr.join(' | ') : ''));
+    await browser.close();
+    await post(base, 'spring-2027', 'program', program);
+  }
   r = await admin(`/admin/shows/${showId}/playlist`);
   ok(r.json && r.json.dirty === false && r.json.synced_rev === 1, 'after publishing there are no unpublished changes, and the editor knows the desk has version 1');
   r = await admin(`/admin/shows/${showId}/publish`, { method: 'POST' });
