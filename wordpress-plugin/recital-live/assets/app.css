@@ -190,6 +190,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 	main > .offline { grid-column: 1 / -1; }
 	.col-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 	.col-list { display: block; min-width: 0; position: sticky; top: calc(var(--top-h, 64px) + 12px); }
-	.col-list .program { display: flex; flex-direction: column; max-height: calc(100vh - var(--top-h, 64px) - 36px); max-height: calc(100dvh - var(--top-h, 64px) - 36px); padding-bottom: 8px; }
-	.col-list .program-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+	/* The whole card scrolls (heading too), so the number on now can line up with the top of the Now box. */
+	.col-list .program { max-height: calc(100vh - var(--top-h, 64px) - 36px); max-height: calc(100dvh - var(--top-h, 64px) - 36px); overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+	/* room below the last number, so even the last one can scroll up to the top */
+	.col-list .program-list::after { content: ""; display: block; height: calc(100vh - var(--top-h, 64px) - 200px); height: calc(100dvh - var(--top-h, 64px) - 200px); }
 }

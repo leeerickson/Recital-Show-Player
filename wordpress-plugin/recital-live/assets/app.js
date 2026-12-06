@@ -516,7 +516,7 @@
 		}
 		var sig = JSON.stringify([data && data.program ? data.program.updated : 0, list.length, cur, ended, isCrew(), expanded, playId, songs().map(function (x) { return x.id + x.url; }),
 			list.map(function (t) { return [t.id, t.n, t.title, t.dance, t.duration]; }), breaks(), s ? s.state : '']);
-		if (lastSigs.program === sig) { if (moved) followScroll(); return; }
+		if (lastSigs.program === sig) { if (moved) followSoon(); return; }
 		lastSigs.program = sig;
 		clear(node);
 		list.forEach(function (t, i) {
@@ -583,21 +583,28 @@
 				node.appendChild(bl);
 			}
 		});
-		if (moved) followScroll();
+		if (moved) followSoon();
 		paintSong();
 	}
 	// Keep the number on now in view in the running order. In two columns only the list scrolls (never the page);
 	// in one column the page is left alone. Not while someone is scrolling the list themselves.
 	var followId = '', userScrolled = 0;
+	var twoCols = window.matchMedia ? window.matchMedia('(orientation: landscape) and (min-width: 700px)') : null;
 	function followScroll() {
-		var node = $('programList'), li = node.querySelector('li.current');
-		if (!li || node.scrollHeight <= node.clientHeight + 1 || Date.now() - userScrolled < 8000) return;
-		var prev = li.previousElementSibling, top = li.offsetTop - node.offsetTop - (prev ? Math.min(48, prev.offsetHeight / 2) : 0) - 8; // a little of the number before stays visible
-		if (Math.abs(node.scrollTop - top) > 4) node.scrollTop = Math.max(0, top);
+		if (!twoCols || !twoCols.matches) return; // one column: the page is left alone
+		var box = document.querySelector('.col-list .program'), li = $('programList').querySelector('li.current');
+		if (!box || !li || box.scrollHeight <= box.clientHeight + 1 || Date.now() - userScrolled < 8000) return;
+		// Line the number on now up with the top of the Now box (or the top of the list, if the Now box has scrolled away).
+		var now = $('now'), nr = now && !now.hidden ? now.getBoundingClientRect() : null, br = box.getBoundingClientRect();
+		var target = nr && nr.top >= br.top ? nr.top : br.top;
+		var delta = li.getBoundingClientRect().top - target;
+		if (Math.abs(delta) > 2) box.scrollTop = Math.max(0, box.scrollTop + delta);
 	}
-	['wheel', 'touchmove', 'pointerdown'].forEach(function (ev) { $('programList').addEventListener(ev, function () { userScrolled = Date.now(); }, { passive: true }); });
+	// The boxes around it can still change size just after (the Now box filling in, a message appearing), so check again.
+	function followSoon() { followScroll(); [250, 800, 2000].forEach(function (ms) { setTimeout(followScroll, ms); }); }
+	['wheel', 'touchmove', 'pointerdown'].forEach(function (ev) { document.querySelector('.col-list').addEventListener(ev, function () { userScrolled = Date.now(); }, { passive: true }); });
 	function setTopHeight() { var t = document.querySelector('.top'); if (t) document.documentElement.style.setProperty('--top-h', t.offsetHeight + 'px'); }
-	window.addEventListener('resize', function () { setTopHeight(); followScroll(); });
+	window.addEventListener('resize', function () { setTopHeight(); followSoon(); });
 	setTopHeight();
 
 	// Intermission markers from the desk: { after_id, minutes, message }.

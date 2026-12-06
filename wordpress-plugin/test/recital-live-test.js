@@ -343,19 +343,24 @@ async function pageTests(base) {
     const lerr = []; lp.on('pageerror', e => lerr.push(e.message));
     await lp.goto(url);
     await lp.locator('#programList li.current .details').waitFor({ timeout: 10000 });
+    await lp.waitForTimeout(2600); // the list scrolls smoothly once the page has settled
     const lay = await lp.evaluate(() => {
       const main = document.querySelector('main'), left = document.querySelector('.col-main').getBoundingClientRect(), right = document.querySelector('.col-list').getBoundingClientRect();
       const list = document.getElementById('programList'), cur = list.querySelector('li.current'), r = cur.getBoundingClientRect(), lr = list.getBoundingClientRect();
       return { grid: getComputedStyle(main).display === 'grid', sideBySide: right.left >= left.right - 1 && Math.abs(right.top - left.top) < 40, nowLeft: document.getElementById('now').getBoundingClientRect().right <= left.right + 1,
-        curText: cur.textContent, inView: r.top >= lr.top - 1 && r.top < lr.bottom, open: list.querySelectorAll('.details').length, bg: getComputedStyle(document.body).backgroundColor };
+        curText: cur.textContent, inView: r.top >= lr.top - 1 && r.top < lr.bottom, gap: Math.round(r.top - document.getElementById('now').getBoundingClientRect().top), open: list.querySelectorAll('.details').length, bg: getComputedStyle(document.body).backgroundColor };
     });
     ok(lay.grid && lay.sideBySide && lay.nowLeft, 'landscape: two columns, what\'s playing on the left and the running order on the right');
     ok(/Rise Up/.test(lay.curText) && lay.inView && lay.open === 1, `landscape: the number on now is highlighted, opened with its details and scrolled into view (${lay.open} open)`);
+    ok(Math.abs(lay.gap) <= 3, `landscape: the number on now lines up with the top of the Now box, so nobody has to scroll (${lay.gap} px apart)`);
     ok(lay.bg === 'rgb(13, 15, 20)', `the phone page stays dark even when the phone prefers light (${lay.bg})`);
     await post(base, 'spring-2027', 'status', { ...playing(2), index: 4, track_id: 't5', next_track_id: 't6', duration: 210 });
     await lp.waitForFunction(() => { const c = document.querySelector('#programList li.current'); return c && /Hallelujah/.test(c.textContent) && c.querySelector('.details'); }, null, { timeout: 15000 });
     const nxt = await lp.evaluate(() => [...document.querySelectorAll('#programList li')].filter(li => li.querySelector('.details')).map(li => li.querySelector('.pt, .pd').textContent));
     ok(nxt.length === 1, `landscape: when the song finishes it closes and the next one opens (${nxt.join(', ')})`);
+    await lp.waitForTimeout(2600); // the list scrolls smoothly
+    const gap2 = await lp.evaluate(() => Math.round(document.querySelector('#programList li.current').getBoundingClientRect().top - document.getElementById('now').getBoundingClientRect().top));
+    ok(Math.abs(gap2) <= 3, `landscape: the next number lines up with the Now box too (${gap2} px apart)`);
     const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const pp = await pctx.newPage();
     await pp.goto(url);
