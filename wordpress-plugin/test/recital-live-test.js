@@ -367,6 +367,20 @@ async function pageTests(base) {
     await pp.locator('#programList li.current').waitFor({ timeout: 10000 });
     ok(await pp.evaluate(() => getComputedStyle(document.querySelector('main')).display === 'flex' && document.querySelector('.program').getBoundingClientRect().top > document.getElementById('now').getBoundingClientRect().bottom), 'portrait: one column, the running order below what\'s playing');
     ok(await pp.evaluate(() => { const y = id => document.getElementById(id).getBoundingClientRect().top; return y('now') < y('cues') && y('cues') < y('next'); }) || await pp.evaluate(() => { const a = document.getElementById('now'), c = document.getElementById('cues'), n = document.getElementById('next'); return !!(a.compareDocumentPosition(c) & 4) && !!(c.compareDocumentPosition(n) & 4); }), 'the Cues box sits under Now playing, above Up next');
+    const cq = [{ t: 0, type: 'light', text: 'Full stage' }, { t: 40, type: 'spot', text: 'Spot on the soloist' }, { t: 90, type: 'sound', text: 'Stinger' }, { t: 120, type: 'stage', text: 'Bench off SL' }, { t: 150, type: 'light', text: 'Blackout' }];
+    await post(base, 'spring-2027', 'status', { ...playing(30), cue: cq[0], next_cue: cq[1], upcoming_cues: cq.slice(1) });
+    for (const [w, h] of [[1024, 552], [1280, 720]]) { // Fire tablets on their side, with the browser's bars showing
+      const tctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const tp = await tctx.newPage();
+      await tp.goto(url);
+      await tp.locator('#programList li.current').waitFor({ timeout: 10000 });
+      await tp.fill('#crewCode', 'Stage'); await tp.locator('#crewForm button[type="submit"]').click(); await tp.locator('#cues:not([hidden])').waitFor({ timeout: 10000 });
+      await tp.waitForTimeout(1500); if (process.env.SHOTS) await tp.screenshot({ path: process.env.SHOTS + '/tab-' + w + '.png', fullPage: true });
+      const fit = await tp.evaluate(() => { const n = document.getElementById('next'), r = n.getBoundingClientRect(), c = document.getElementById('cues');
+        return { bottom: Math.round(r.bottom), h: innerHeight, shown: !n.hidden && r.height > 40, cues: !c.hidden && c.getBoundingClientRect().height > 0, name: n.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) }; });
+      ok(fit.shown && fit.cues && fit.bottom <= fit.h, `tablet ${w}×${h} on its side: the whole Up next box fits on the screen${fit.cues ? " under the Cues box" : ""} (Up next ends at ${fit.bottom} of ${fit.h}: "${fit.name}")`);
+      await tctx.close();
+    }
     ok(lerr.length === 0, 'landscape: no page errors' + (lerr.length ? ': ' + lerr.join(' | ') : ''));
     await lctx.close(); await pctx.close();
   }
