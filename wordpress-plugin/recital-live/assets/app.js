@@ -505,9 +505,18 @@
 		show($('programEmpty'), !list.length);
 		var s = status();
 		var ended = s && s.state === 'ended';
+		// Follow the show: the number on now opens by itself, and closes again when the show moves on
+		// (unless someone opened it by hand). The list scrolls to keep it in view.
+		var curId = cur >= 0 && list[cur] && !ended ? str(list[cur].id !== undefined ? list[cur].id : cur) : '';
+		var moved = curId !== followId;
+		if (moved) {
+			if (followId && expanded[followId] === 2) delete expanded[followId];
+			if (curId && !expanded[curId]) expanded[curId] = 2;
+			followId = curId;
+		}
 		var sig = JSON.stringify([data && data.program ? data.program.updated : 0, list.length, cur, ended, isCrew(), expanded, playId, songs().map(function (x) { return x.id + x.url; }),
 			list.map(function (t) { return [t.id, t.n, t.title, t.dance, t.duration]; }), breaks(), s ? s.state : '']);
-		if (lastSigs.program === sig) return;
+		if (lastSigs.program === sig) { if (moved) followScroll(); return; }
 		lastSigs.program = sig;
 		clear(node);
 		list.forEach(function (t, i) {
@@ -574,7 +583,23 @@
 				node.appendChild(bl);
 			}
 		});
+		if (moved) followScroll();
+		paintSong();
 	}
+	// Keep the number on now in view in the running order. In two columns only the list scrolls (never the page);
+	// in one column the page is left alone. Not while someone is scrolling the list themselves.
+	var followId = '', userScrolled = 0;
+	function followScroll() {
+		var node = $('programList'), li = node.querySelector('li.current');
+		if (!li || node.scrollHeight <= node.clientHeight + 1 || Date.now() - userScrolled < 8000) return;
+		var prev = li.previousElementSibling, top = li.offsetTop - node.offsetTop - (prev ? Math.min(48, prev.offsetHeight / 2) : 0) - 8; // a little of the number before stays visible
+		if (Math.abs(node.scrollTop - top) > 4) node.scrollTop = Math.max(0, top);
+	}
+	['wheel', 'touchmove', 'pointerdown'].forEach(function (ev) { $('programList').addEventListener(ev, function () { userScrolled = Date.now(); }, { passive: true }); });
+	function setTopHeight() { var t = document.querySelector('.top'); if (t) document.documentElement.style.setProperty('--top-h', t.offsetHeight + 'px'); }
+	window.addEventListener('resize', function () { setTopHeight(); followScroll(); });
+	setTopHeight();
+
 	// Intermission markers from the desk: { after_id, minutes, message }.
 	function breaks() { return data && isObj(data.program) ? arr(data.program.breaks).filter(isObj) : []; }
 	function breakAfter(id) { var list = breaks(); for (var i = 0; i < list.length; i++) if (str(list[i].after_id) === str(id)) return list[i]; return null; }

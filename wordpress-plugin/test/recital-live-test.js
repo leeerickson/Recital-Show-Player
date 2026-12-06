@@ -259,9 +259,12 @@ async function pageTests(base) {
   ok((await page.locator('#chips .chip[data-type="spot"]').getAttribute('aria-pressed')) === 'true' && (await text('#cueNext')) === 'Spot 1 pick up Ava DSL', 'after reloading, crew view and the Spots filter are still on');
   await page.click('#chips .chip[data-type="spot"]');
 
-  await items.nth(3).locator('button').click();
+  // The number on now opens by itself; tapping another number opens that one too.
   const det = items.nth(3).locator('.details');
-  ok(await det.isVisible() && (await det.textContent()).includes('Strike umbrella') && (await det.textContent()).includes('Red umbrella'), 'tapping a number in the running order shows its cues and props');
+  ok(await det.isVisible() && (await det.textContent()).includes('Strike umbrella') && (await det.textContent()).includes('Red umbrella'), 'the number on now is opened in the running order, with its cues and props');
+  await items.nth(4).locator('button').click();
+  const det5 = items.nth(4).locator('.details');
+  ok(await det5.isVisible() && (await det5.textContent()).includes('LX 30 go') && (await det5.textContent()).includes('Bench CS'), 'tapping a number in the running order shows its cues and props');
 
   // A cue passing while the phone watches: the current cue changes and flashes.
   await post(base, 'spring-2027', 'status', { ...playing(30), message: '' });
@@ -330,6 +333,37 @@ async function pageTests(base) {
   }
 
   ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+
+  // Landscape: what's playing on the left, the running order on the right, following the show. Always dark.
+  {
+    await post(base, 'spring-2027', 'program', { ...program, updated: Date.now() });
+    await post(base, 'spring-2027', 'status', playing(30));
+    const lctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
+    const lp = await lctx.newPage();
+    const lerr = []; lp.on('pageerror', e => lerr.push(e.message));
+    await lp.goto(url);
+    await lp.locator('#programList li.current .details').waitFor({ timeout: 10000 });
+    const lay = await lp.evaluate(() => {
+      const main = document.querySelector('main'), left = document.querySelector('.col-main').getBoundingClientRect(), right = document.querySelector('.col-list').getBoundingClientRect();
+      const list = document.getElementById('programList'), cur = list.querySelector('li.current'), r = cur.getBoundingClientRect(), lr = list.getBoundingClientRect();
+      return { grid: getComputedStyle(main).display === 'grid', sideBySide: right.left >= left.right - 1 && Math.abs(right.top - left.top) < 40, nowLeft: document.getElementById('now').getBoundingClientRect().right <= left.right + 1,
+        curText: cur.textContent, inView: r.top >= lr.top - 1 && r.top < lr.bottom, open: list.querySelectorAll('.details').length, bg: getComputedStyle(document.body).backgroundColor };
+    });
+    ok(lay.grid && lay.sideBySide && lay.nowLeft, 'landscape: two columns, what\'s playing on the left and the running order on the right');
+    ok(/Rise Up/.test(lay.curText) && lay.inView && lay.open === 1, `landscape: the number on now is highlighted, opened with its details and scrolled into view (${lay.open} open)`);
+    ok(lay.bg === 'rgb(13, 15, 20)', `the phone page stays dark even when the phone prefers light (${lay.bg})`);
+    await post(base, 'spring-2027', 'status', { ...playing(2), index: 4, track_id: 't5', next_track_id: 't6', duration: 210 });
+    await lp.waitForFunction(() => { const c = document.querySelector('#programList li.current'); return c && /Hallelujah/.test(c.textContent) && c.querySelector('.details'); }, null, { timeout: 15000 });
+    const nxt = await lp.evaluate(() => [...document.querySelectorAll('#programList li')].filter(li => li.querySelector('.details')).map(li => li.querySelector('.pt, .pd').textContent));
+    ok(nxt.length === 1, `landscape: when the song finishes it closes and the next one opens (${nxt.join(', ')})`);
+    const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pp = await pctx.newPage();
+    await pp.goto(url);
+    await pp.locator('#programList li.current').waitFor({ timeout: 10000 });
+    ok(await pp.evaluate(() => getComputedStyle(document.querySelector('main')).display === 'flex' && document.querySelector('.program').getBoundingClientRect().top > document.getElementById('now').getBoundingClientRect().bottom), 'portrait: one column, the running order below what\'s playing');
+    ok(lerr.length === 0, 'landscape: no page errors' + (lerr.length ? ': ' + lerr.join(' | ') : ''));
+    await lctx.close(); await pctx.close();
+  }
   await browser.close();
 }
 

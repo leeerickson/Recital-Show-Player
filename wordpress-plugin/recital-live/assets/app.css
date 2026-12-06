@@ -1,4 +1,4 @@
-/* Recital Live phone page. Dark by default: it's used in a dark theatre. */
+/* Recital Live phone page. Always dark: it's used in a dark theatre. */
 :root {
 	--bg: #0d0f14;
 	--card: #171a22;
@@ -18,25 +18,6 @@
 	--c-stage: #ff9466;
 	--c-note: #b8bfcc;
 	color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-	:root:not([data-theme="dark"]) {
-		--bg: #f4f5f8;
-		--card: #ffffff;
-		--card2: #eef0f5;
-		--line: #dde1ea;
-		--text: #141720;
-		--muted: #5c6475;
-		--accent: #b07800;
-		--accent-ink: #ffffff;
-		--c-light: #9a6a00;
-		--c-prop: #1d8a45;
-		--c-spot: #1769b8;
-		--c-sound: #7a3fd1;
-		--c-stage: #c2481a;
-		--c-note: #5c6475;
-		color-scheme: light;
-	}
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -198,3 +179,17 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .song-track { position: relative; flex: 1; height: 10px; border-radius: 5px; background: var(--line); cursor: pointer; overflow: hidden; }
 .song-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); }
 .song-time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Portrait: one column. The wrappers step aside so the order is: show, running order, crew, tools. */
+.col-main, .col-list { display: contents; }
+.program { order: 1; }
+.crew, .tools { order: 2; }
+/* Landscape (a phone or tablet turned sideways, or a laptop): what's playing on the left, the running order on the right. */
+@media (orientation: landscape) and (min-width: 700px) {
+	main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; max-width: 1400px; }
+	main > .offline { grid-column: 1 / -1; }
+	.col-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+	.col-list { display: block; min-width: 0; position: sticky; top: calc(var(--top-h, 64px) + 12px); }
+	.col-list .program { display: flex; flex-direction: column; max-height: calc(100vh - var(--top-h, 64px) - 36px); max-height: calc(100dvh - var(--top-h, 64px) - 36px); padding-bottom: 8px; }
+	.col-list .program-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+}
