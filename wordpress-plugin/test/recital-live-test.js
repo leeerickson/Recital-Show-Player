@@ -505,7 +505,8 @@ async function playlistTests(base, harness) {
     await pg.locator('#programList .play').first().waitFor({ timeout: 10000 });
     ok(await pg.locator('#programList .play').count() === 1, 'phone: with the crew code, the song with music on the website gets a play button (only that one)');
     await pg.locator('#programList .play').click();
-    await pg.waitForTimeout(1500);
+    // a slow machine can take a moment to start the audio: wait until the time moves (up to 8 s)
+    await pg.waitForFunction(() => /^0:0[1-9] \/ /.test((document.querySelector('.song-time') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
     const t1 = await pg.locator('.song-time').textContent();
     ok(await pg.locator('#programList .play.on').count() === 1 && /^0:0[1-9] \/ 1:00$/.test(t1), `phone: pressing ▶ plays the song, with a bar and the time (${t1})`);
     if (process.env.SHOTS) await pg.screenshot({ path: path.join(process.env.SHOTS, 'recital-live-phone-listen.png') });
