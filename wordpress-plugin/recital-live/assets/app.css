@@ -189,3 +189,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .chat-msg .what { font-size: 16px; overflow-wrap: anywhere; }
 .chat-msg.new.desk { animation: flash 1.6s ease-out; }
 #chatName { width: 100%; margin-bottom: 8px; }
+/* Crew listening: a play button beside each song, and a bar to see and move through it. */
+.program-list .line { display: flex; align-items: center; gap: 6px; }
+.program-list .line .row { flex: 1; min-width: 0; }
+.program-list .play { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: var(--card2); color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+.program-list .play.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.song-bar { display: flex; align-items: center; gap: 10px; padding: 0 4px 10px 46px; }
+.song-track { position: relative; flex: 1; height: 10px; border-radius: 5px; background: var(--line); cursor: pointer; overflow: hidden; }
+.song-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); }
+.song-time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

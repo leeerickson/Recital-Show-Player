@@ -137,7 +137,7 @@ $rl_json = wp_json_encode( $config, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNIC
 			<p id="crewMsg" class="crew-msg" role="alert"></p>
 		</form>
 		<div id="crewOn" hidden>
-			<p><?php esc_html_e( 'Crew view is on: you can see cues and props.', 'recital-live' ); ?></p>
+			<p><?php esc_html_e( 'Crew view is on: you can see cues and props, and play the songs with ▶.', 'recital-live' ); ?></p>
 			<button type="button" id="crewForget" class="btn ghost"><?php esc_html_e( 'Turn off crew view', 'recital-live' ); ?></button>
 		</div>
 	</section>

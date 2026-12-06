@@ -340,6 +340,44 @@ function recital_live_payload( $post, $given ) {
 	if ( $has_code && $crew && '' !== trim( (string) $given ) ) {
 		$out['chat_on'] = true;
 		$out['chat']    = recital_live_chat_get( $post->ID, 0 );
+		// The published music, so crew can listen on their phones (rehearsing, checking a cue).
+		$out['songs'] = recital_live_crew_songs( $post->ID );
+	}
+	return $out;
+}
+
+/**
+ * The music of the published playlist, for crew phones: one entry per song in the show that has music.
+ * Only ever sent to viewers who typed the crew code (never in the public copy).
+ *
+ * @param int $post_id Show ID.
+ * @return array[] { id, n, title, dance, url, length }
+ */
+function recital_live_crew_songs( $post_id ) {
+	$doc = recital_live_pl_get( $post_id, '_rl_pl_pub' );
+	if ( ! $doc || empty( $doc['items'] ) ) {
+		return array();
+	}
+	$files = isset( $doc['files'] ) ? (array) $doc['files'] : array();
+	$out   = array();
+	$n     = 0;
+	foreach ( $doc['items'] as $it ) {
+		if ( ! is_array( $it ) || 'track' !== ( isset( $it['kind'] ) ? $it['kind'] : '' ) || empty( $it['enabled'] ) ) {
+			continue;
+		}
+		++$n;
+		$f = ! empty( $it['file'] ) && isset( $files[ (string) $it['file'] ] ) ? (array) $files[ (string) $it['file'] ] : null;
+		if ( ! $f || empty( $f['url'] ) ) {
+			continue;
+		}
+		$out[] = array(
+			'id'     => (string) $it['id'],
+			'n'      => $n,
+			'title'  => (string) ( isset( $it['title'] ) ? $it['title'] : '' ),
+			'dance'  => (string) ( isset( $it['dance'] ) ? $it['dance'] : '' ),
+			'url'    => (string) $f['url'],
+			'length' => isset( $f['length'] ) ? (float) $f['length'] : null,
+		);
 	}
 	return $out;
 }
