@@ -36,6 +36,8 @@ Everything you need to run a dance recital's music, video and phone updates from
 
 The colours tell you the state: green means playing, amber means standing by (ready for GO), purple means paused.
 
+When the app starts, a small window shows it opening: each step gets a tick as it finishes (the sound engine, your settings, the sound output, the last show with its name and number of songs, controllers, and picking up where you left off), with a progress bar. The main window appears when everything is ready (after 25 seconds at most, whatever happens).
+
 ---
 
 # Part 2 — Build a show, step by step
