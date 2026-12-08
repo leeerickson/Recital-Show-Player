@@ -5,6 +5,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const desk = window.desk;
+  const bootStep = (id, detail) => { try { desk.bootStep(id, detail || ''); } catch (_) {} }; // the startup splash screen
+  bootStep('engine');
   const E = Engine;
 
   /* ---------- small helpers ---------- */
@@ -5491,16 +5493,22 @@
 
   /* ---------- start up ---------- */
   async function boot() {
+    bootStep('settings');
     try { const s = await desk.readSettings(); if (s) S.settings = { ...DEFAULTS, ...s, eq: (s.eq || DEFAULTS.eq).slice(0, 5), geq: Array.isArray(s.geq) && s.geq.length === 32 ? s.geq.map(v => clamp(+v || 0, -12, 12)) : Array(32).fill(0), fx: fxMigrate(s), verb: { ...E.VERB_DEFAULT, ...(s.verb && typeof s.verb === 'object' ? s.verb : {}) } }; } catch (_) {}
+    bootStep('output', S.settings.outputId && S.settings.outputId !== 'default' ? '' : 'system default');
     if (S.settings.outputId) { try { await E.setOutput(S.settings.outputId); } catch (err) { log('output not available at start', err.message); banner('output', "The sound output chosen last time isn't connected. Using the system default."); checkOutput.lost = true; } }
+    bootStep('show');
     let opened = false;
     try { const a = await desk.readAutosave(); if (a && a.show) { loadShow(a.show, a.filePath, a.dirty); opened = true; } } catch (err) { log('autosave unreadable', String(err)); }
     if (!opened) loadShow(newShow(), null, false);
-    const pending = await desk.pendingShow(); if (pending) await openShow(pending);
+    const pending = await desk.pendingShow(); if (pending) { bootStep('show', pending.split(/[\\/]/).pop()); await openShow(pending); }
+    bootStep('show', `${S.show.name || 'Untitled show'}, ${S.show.tracks.length} song${S.show.tracks.length === 1 ? '' : 's'}`);
+    bootStep('controllers');
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
+    bootStep('recover');
     await recover();
     renderTransport();
     startLoops();
@@ -5508,6 +5516,7 @@
     setTimeout(safe(() => loadEncoders()), 6000);
     if (S.settings.camOn) setTimeout(safe(() => camStart()), 1200); // the backstage camera, if it was on // which video encoders can the stream use? (a few short test encodes, at low priority)
     log('ready', S.show.name, S.show.tracks.length + ' songs');
+    try { desk.bootDone(); } catch (_) {}
   }
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
@@ -5520,5 +5529,5 @@
   // of the clock would run every transition check twice.
   let loopsStarted = false;
   function startLoops() { if (loopsStarted) return; loopsStarted = true; requestAnimationFrame(frame); setInterval(safe(updateText), 100); setInterval(safe(tick), 25); }
-  boot().catch(err => { oops(err); startLoops(); });
+  boot().catch(err => { oops(err); startLoops(); try { desk.bootDone(); } catch (_) {} });
 })();

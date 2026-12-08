@@ -22,7 +22,8 @@ const APP = path.join(__dirname, '..');
   const launch = name => electron.launch({ executablePath: require('electron'), args: [APP, '--no-sandbox', `--user-data-dir=${path.join(tmp, name + '-profile')}`],
     env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, name + '-data') } });
   const mainApp = await launch('main'), backupApp = await launch('backup');
-  const main = await mainApp.firstWindow(), backup = await backupApp.firstWindow();
+  const mainWin = async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); };
+  const main = await mainWin(mainApp), backup = await mainWin(backupApp);
   const errs = []; main.on('pageerror', e => errs.push('main: ' + e.message)); backup.on('pageerror', e => errs.push('backup: ' + e.message));
   await main.waitForFunction(() => window.SP, null, { timeout: 30000 }); await backup.waitForFunction(() => window.SP, null, { timeout: 30000 });
   const M = (fn, arg) => main.evaluate(fn, arg), B = (fn, arg) => backup.evaluate(fn, arg);

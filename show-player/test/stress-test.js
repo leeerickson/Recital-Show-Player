@@ -46,7 +46,7 @@ const rnd = n => Math.floor(Math.random() * n);
   const app = await electron.launch({ executablePath: require('electron'),
     args: [APP, '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--js-flags=--expose-gc', `--user-data-dir=${path.join(tmp, 'profile')}`],
     env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_SD_PORT: String(42000 + rnd(9000)), SHOW_PLAYER_STREAM_OUT: path.join(tmp, 'stream.flv') } });
-  const win = await app.firstWindow(); const errs = []; win.on('pageerror', e => errs.push(e.message));
+  const win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app); const errs = []; win.on('pageerror', e => errs.push(e.message));
   await win.waitForFunction(() => window.SP && document.getElementById('showName').value !== '', null, { timeout: 60000 });
   const sp = (fn, arg) => win.evaluate(fn, arg);
   const stub = () => sp(() => { window.confirm = () => true; window.alert = () => {}; window.prompt = () => null; });

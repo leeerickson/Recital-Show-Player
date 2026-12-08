@@ -40,7 +40,7 @@ function ffmpegCount() {
   const app = await electron.launch({ executablePath: require('electron'),
     args: [APP, '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--js-flags=--expose-gc'],
     env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1' } });
-  const win = await app.firstWindow(); const errs = []; win.on('pageerror', e => errs.push(e.message));
+  const win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app); const errs = []; win.on('pageerror', e => errs.push(e.message));
   await win.waitForFunction(() => window.SP, null, { timeout: 30000 });
   await win.evaluate(() => { window.confirm = () => true; });
   await win.evaluate(async ([f, fl]) => { SP.addFiles(await window.desk.statMedia(f), 'show'); SP.addFiles(await window.desk.statMedia(fl), 'filler'); }, [files, filler]);

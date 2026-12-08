@@ -70,12 +70,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--user-data-dir=${path.join(tmp, 'profile')}`],
     env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases` }
   });
-  let win = await app.firstWindow();
+  let win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app); // the main window, not the startup splash
   const errors = []; const watch = w => w.on('pageerror', e => errors.push(e.message));
   watch(win);
   await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
   await win.waitForFunction(() => window.SP && document.getElementById('showName').value !== '', null, { timeout: 20000 });
   ok(true, 'app opens');
+  { // the startup splash: it showed each step in order, then closed once the main window was up
+    const logDir = path.join(tmp, 'data', 'logs'); let line = '';
+    for (let i = 0; i < 50 && !line; i++) { line = fs.readdirSync(logDir).map(f => fs.readFileSync(path.join(logDir, f), 'utf8')).join('').split('\n').find(l => /start: window shown/.test(l)) || ''; if (!line) await sleep(100); }
+    await sleep(800);
+    const wins = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => ({ url: w.webContents.getURL(), vis: w.isVisible() })));
+    ok(/splash: ui > engine > settings > output > show > controllers > recover > ready/.test(line), `the startup splash shows each step as the app opens (${line.replace(/^\S+ /, '')})`);
+    ok(wins.length === 1 && /index\.html/.test(wins[0].url) && wins[0].vis, `the splash closes and the main window shows once the app is ready (${JSON.stringify(wins)})`);
+  }
 
   const chooseFiles = list => app.evaluate(({ dialog }, l) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: l }); }, list);
   const sp = (fn, arg) => win.evaluate(fn, arg);

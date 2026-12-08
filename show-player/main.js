@@ -183,6 +183,38 @@ async function serveMedia(file, req) {
 }
 
 /* ---------- window ---------- */
+// Startup splash: a small window that says the app is opening and which part it's on, until the main window is ready.
+let splash = null, mainShown = false;
+function createSplash() {
+  if (process.env.SHOW_PLAYER_NO_SPLASH === '1') return;
+  splash = new BrowserWindow({ width: 560, height: 330, frame: false, resizable: false, maximizable: false, fullscreenable: false, center: true, show: false,
+    backgroundColor: '#0E1119', title: 'Recital Show Player', skipTaskbar: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  splash.once('ready-to-show', () => { if (splash && !mainShown) splash.show(); });
+  splash.webContents.once('did-finish-load', () => {
+    if (!splash || splash.isDestroyed()) return;
+    splash.webContents.executeJavaScript(`window.version(${JSON.stringify(versionText())})`).catch(() => {});
+    if (splashAt) splashStep(splashAt.id, splashAt.detail, true);
+  });
+  splash.on('closed', () => { splash = null; });
+  splash.loadURL('show://app/splash.html').catch(() => {});
+}
+let splashAt = null; const splashSeen = [];
+function splashStep(id, detail, again) {
+  if (!again) { splashAt = { id, detail }; if (splashSeen[splashSeen.length - 1] !== id) splashSeen.push(id); }
+  if (!splash || splash.isDestroyed() || splash.webContents.isLoading()) return;
+  splash.webContents.executeJavaScript(`window.step(${JSON.stringify(String(id))}, ${JSON.stringify(detail ? String(detail).slice(0, 80) : '')})`).catch(() => {});
+}
+function showMain() {
+  if (mainShown || !win || win.isDestroyed()) return;
+  mainShown = true;
+  log('start: window shown', `${Math.round(process.uptime() * 1000)} ms`, splash ? 'splash: ' + splashSeen.join(' > ') : 'no splash');
+  win.show(); if (process.env.SHOW_PLAYER_MAXIMIZE !== '0') win.maximize();
+  const s = splash; splash = null;
+  if (s && !s.isDestroyed()) setTimeout(() => { if (!s.isDestroyed()) s.close(); }, 350); // a moment so it doesn't flicker
+}
+ipcMain.on('boot:step', (e, id, detail) => { if (win && e.sender === win.webContents) splashStep(id, detail); });
+ipcMain.on('boot:done', e => { if (win && e.sender === win.webContents) { splashStep('ready'); setTimeout(showMain, 250); } });
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 700,
@@ -203,7 +235,13 @@ function createWindow() {
   ses.setDevicePermissionHandler(d => d.deviceType === 'hid' && d.device && d.device.vendorId === 0x0fd9);
   ses.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'hid' ? !details || !details.deviceType || details.deviceType === 'hid' : true);
   ses.on('select-hid-device', (e, details, cb) => { e.preventDefault(); const d = (details.deviceList || []).find(x => x.vendorId === 0x0fd9); cb(d ? d.deviceId : ''); });
-  win.once('ready-to-show', () => { win.show(); if (process.env.SHOW_PLAYER_MAXIMIZE !== '0') win.maximize(); });
+  // The main window stays hidden behind the splash screen until the page says it has finished opening
+  // (or 25 seconds at most, so a problem can never leave the app invisible).
+  createSplash();
+  const fallback = setTimeout(() => { log('start: the page took too long to say it was ready; showing the window'); showMain(); }, 25000);
+  win.once('closed', () => clearTimeout(fallback));
+  win.webContents.once('did-start-loading', () => splashStep('ui'));
+  win.webContents.on('render-process-gone', () => showMain());
   win.loadURL('show://app/index.html');
 
   // The video output window is opened by the page (so it can share the video picture directly).

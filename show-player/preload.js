@@ -2,6 +2,8 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desk', {
+  bootStep: (id, detail) => ipcRenderer.send('boot:step', id, detail),
+  bootDone: () => ipcRenderer.send('boot:done'),
   sdEnable: on => ipcRenderer.send('sd:enable', !!on),
   sdState: st => ipcRenderer.send('sd:state', st),
   sdInstall: () => ipcRenderer.invoke('sd:install'),
