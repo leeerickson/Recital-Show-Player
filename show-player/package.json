@@ -1,7 +1,7 @@
 {
   "name": "recital-show-player",
   "productName": "Recital Show Player",
-  "version": "0.28.5",
+  "version": "0.29.0",
   "description": "Run a dance recital's music and video: playlist with GO, crossfades and fades, cues, props, hot sounds, filler music, preflight checks and live status for phones.",
   "main": "main.js",
   "author": "Choreography Workbook",
@@ -15,17 +15,21 @@
     "pack:win": "electron-builder --win --x64 --dir --publish never",
     "dist": "npm run pack:win && node build/stamp-exe.js && electron-builder --win --x64 --prepackaged dist/win-unpacked --publish never",
     "dist:portable": "npm run pack:win && node build/stamp-exe.js && electron-builder --win portable zip --x64 --prepackaged dist/win-unpacked --publish never",
-    "dist:mac": "node build/mac-build.js"
+    "dist:mac": "node build/mac-build.js",
+    "vendor": "node tools/build-vendor.js"
   },
   "dependencies": {
     "ffmpeg-static": "5.2.0",
     "adm-zip": "0.5.16"
   },
   "devDependencies": {
+    "@elgato-stream-deck/webhid": "7.9.0",
     "electron": "33.2.1",
     "electron-builder": "25.1.8",
     "resedit": "^1.7.2",
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "esbuild": "0.28.2",
+    "wavesurfer.js": "8.1.2"
   },
   "build": {
     "appId": "app.choreographyworkbook.showplayer",
