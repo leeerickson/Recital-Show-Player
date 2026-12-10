@@ -51,7 +51,8 @@ const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('
 
   const shows = path.join(tmp, 'shows');
   const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd'), SHOW_PLAYER_PL_DIR: shows, SHOW_PLAYER_NO_OPEN: '1' } });
-  const win = await app.firstWindow();
+  // the main window, not the startup splash (which can open first and then closes)
+  const win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app);
   const errs = []; win.on('pageerror', e => errs.push(e.message));
   await win.waitForFunction(() => window.SP);
   await win.evaluate(() => { window.confirm = () => true; });

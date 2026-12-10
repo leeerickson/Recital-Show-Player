@@ -31,7 +31,8 @@ const secs = txt => { const m = /(\d+):(\d+)(?::(\d+))?/.exec(txt || ''); if (!m
   const files = names.map(([t], i) => { const f = path.join(tmp, `${t}.wav`); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${330 + i * 80}:duration=${[30, 40, 50][i]}`, '-af', 'volume=10dB', f]); return f; });
 
   const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd') } });
-  const win = await app.firstWindow();
+  // the main window, not the startup splash (which can open first and then closes)
+  const win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app);
   const errs = []; win.on('pageerror', e => errs.push('desk: ' + e.message));
   await win.waitForFunction(() => window.SP);
   await win.evaluate(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), files);
