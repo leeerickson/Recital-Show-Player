@@ -170,7 +170,7 @@
   function makeTrack(info) {
     const base = info.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\d{1,3}[\s.\-]+/, '').trim();
     return { id: uid(), path: info.path, name: info.name, title: base || info.name, dance: '', cls: '', notes: '', type: isVideo(info.name) ? 'video' : 'audio',
-      transition: S.settings.defTrans, xfade: S.settings.xfade, trimDb: 0, startAt: 0, endAt: 0, enabled: true, showProps: true, props: [], cues: [],
+      transition: S.settings.defTrans, xfade: S.settings.xfade, trimDb: 0, startAt: 0, endAt: 0, fadeIn: 0, fadeOut: 0, enabled: true, showProps: true, props: [], cues: [],
       sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true };
   }
   async function addFiles(list, where = 'show', index = null) {
@@ -292,7 +292,7 @@
     if (fillerState.playing && (S.settings.fillerAuto || L.inBreak)) fillerFadeOut(2.5);
     if (L.inBreak) endBreak();
     const from = L.cueFrom && L.cueFrom.id === t.id ? L.cueFrom.at : null;
-    await startTrack(t, from != null ? { at: from } : {});
+    await startTrack(t, from != null ? { at: from } : { fadeIn: +t.fadeIn || 0 }); // its own fade in, when it starts from its start point
   }
 
   // Starts a song on the free deck. With xfade, the current song fades out while this one fades in.
@@ -309,6 +309,7 @@
       E.ramp(deck.trim.gain, E.db2g(gainFor(t)), 0.01);
       // The new song must be playing before the old one is touched: if it can't start, the old one carries on.
       await deck.play(1, xfade > 0 ? xfade : fadeIn);
+      deck._tail = 1; // its own fade out (see tick) starts from full
       if (outgoing && outgoing !== deck) {
         if (xfade > 0) { outgoing.fade(0, xfade, 'out'); L.xfade = { from: outgoing, until: E.ctx.currentTime + xfade }; setTimeout(safe(() => finishXfade(outgoing)), xfade * 1000 + 80); }
         else outgoing.stop(0.03);
@@ -501,6 +502,13 @@
       if (!stall.warned) { stall.warned = true; log('stall', label(t), pos); banner('stall', `“${label(t)}” seems stuck at ${fmt(pos)}. Trying to restart it…`); active.el.play().catch(() => {}); }
       if (nowMs - stall.at > 5000) { stall.at = nowMs; active.el.currentTime = pos + 0.05; active.el.play().catch(() => {}); }
     }
+    // The song's own fade out: the level follows how far it is from its end, so a pause, or a jump back while paused,
+    // can't leave it quiet. Fade out (Esc) and crossfades take over from wherever it has got to.
+    const fo = +t.fadeOut || 0;
+    if ((fo > 0 || active._tail < 1) && !L.fadingOut && !L.xfade) {
+      const lvl = fo > 0 && left < fo ? clamp(left / fo, 0, 1) : 1;
+      if (Math.abs(lvl - (active._tail == null ? 1 : active._tail)) > 0.004) { active._tail = lvl; E.ramp(active.fader.gain, lvl, 0.06); }
+    }
     if (L.fadingOut || L.xfade) { if (left <= 0.02 || active.el.ended) { if (!L.xfade) endOf(t); } return; }
     let next = nextAfter(t.id);
     // If the next song just failed to load, don't keep retrying 40 times a second: let this song finish and stand by.
@@ -517,7 +525,7 @@
       const xf = clamp(+t.xfade || 5, 0.5, Math.max(0.5, effLen(next) / 2));
       if (left <= xf) { startTrack(next, { xfade: Math.max(0.3, left) }); return; }
     } else if (next && t.transition === 'straight') {
-      if (left <= 0.045 || active.el.ended) { startTrack(next); return; }
+      if (left <= 0.045 || active.el.ended) { startTrack(next, { fadeIn: +next.fadeIn || 0 }); return; }
     }
     if (left <= 0.02 || active.el.ended) {
       if (t.endAt > 0 && !active.el.ended) active.stop(0.04); // a set end point: tiny fade, no click
@@ -674,6 +682,7 @@
     setv('iDance', t.dance); setv('iTitle', t.title); setv('iClass', t.cls); setv('iNotes', t.notes);
     $('iTrans').value = t.transition; setv('iXfade', t.xfade); $('iXfade').disabled = t.transition !== 'crossfade';
     setv('iStart', t.startAt ? fmt(t.startAt, true) : ''); setv('iEnd', t.endAt ? fmt(t.endAt, true) : ''); setv('iTrim', t.trimDb);
+    setv('iFadeIn', +t.fadeIn ? t.fadeIn : ''); setv('iFadeOut', +t.fadeOut ? t.fadeOut : '');
     $('iShowProps').checked = t.showProps !== false; $('iEnabled').checked = t.enabled;
     $('iLufs').textContent = t.an ? `Measured ${t.an.lufs} LUFS, peak ${t.an.peak} dBFS · plays at ${gainFor(t) >= 0 ? '+' : ''}${gainFor(t).toFixed(1)} dB · ${fmt(t.duration)}` : (t.anError || 'Measuring loudness…');
     renderCues();
@@ -934,7 +943,7 @@
     const css = themeCss;
     const wt = waveTrack();
     // Nothing moved by a whole pixel and nothing was edited: leave the picture as it is.
-    const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
+    const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.fadeIn, wt.t.fadeOut, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
     if (drawKey === waveKey) return;
     waveKey = drawKey;
     wctx.clearRect(0, 0, W, H);
@@ -969,6 +978,17 @@
     wctx.fillStyle = 'rgba(0,0,0,.45)';
     if (effStart(t) > 0) wctx.fillRect(0, 0, x(effStart(t)), H);
     if (effEnd(t) < dur) wctx.fillRect(x(effEnd(t)), 0, W - x(effEnd(t)), H);
+    // the song's own fades: a ramp up from its start and down to its end
+    const fIn = Math.min(+t.fadeIn || 0, effLen(t)), fOut = Math.min(+t.fadeOut || 0, effLen(t));
+    if (fIn > 0 || fOut > 0) {
+      wctx.fillStyle = 'rgba(0,0,0,.35)';
+      if (fIn > 0) { wctx.beginPath(); wctx.moveTo(x(effStart(t)), 0); wctx.lineTo(x(effStart(t) + fIn), 0); wctx.lineTo(x(effStart(t)), H); wctx.closePath(); wctx.fill(); }
+      if (fOut > 0) { wctx.beginPath(); wctx.moveTo(x(effEnd(t) - fOut), 0); wctx.lineTo(x(effEnd(t)), 0); wctx.lineTo(x(effEnd(t)), H); wctx.closePath(); wctx.fill(); }
+      wctx.strokeStyle = 'rgba(245,184,61,.9)'; wctx.lineWidth = 1.5 * dpr; wctx.beginPath();
+      if (fIn > 0) { wctx.moveTo(x(effStart(t)), H); wctx.lineTo(x(effStart(t) + fIn), 0); }
+      if (fOut > 0) { wctx.moveTo(x(effEnd(t) - fOut), 0); wctx.lineTo(x(effEnd(t)), H); }
+      wctx.stroke();
+    }
     if (t.transition === 'crossfade' && nextAfter(t.id)) { wctx.fillStyle = 'rgba(245,184,61,.16)'; wctx.fillRect(x(effEnd(t) - (+t.xfade || 0)), 0, x(+t.xfade || 0), H); }
     // cues
     // Each cue's name sits in a flag; flags that would overlap drop to the next row (up to 3 rows),
@@ -1704,6 +1724,20 @@
   bind('iXfade', 'change', (t, el) => { t.xfade = clamp(+el.value || 5, 0.5, 30); });
   bind('iStart', 'change', (t, el) => { const v = parseTime(el.value); t.startAt = isNaN(v) ? t.startAt : clamp(v, 0, Math.max(0, (t.duration || 0) - 1)); renderInspector(); });
   bind('iEnd', 'change', (t, el) => { const v = el.value.trim() ? parseTime(el.value) : 0; t.endAt = isNaN(v) ? t.endAt : (v > 0 ? clamp(v, (t.startAt || 0) + 1, t.duration || v) : 0); renderInspector(); });
+  bind('iFadeIn', 'change', (t, el) => { t.fadeIn = clamp(Math.round((+el.value || 0) * 10) / 10, 0, Math.min(30, effLen(t))); renderInspector(); });
+  bind('iFadeOut', 'change', (t, el) => { t.fadeOut = clamp(Math.round((+el.value || 0) * 10) / 10, 0, Math.min(30, effLen(t))); renderInspector(); });
+  // the song editor: a big zoomable waveform (js/song-editor.js)
+  const songEd = window.SongEditor({
+    mediaUrl: t => mediaUrl(t.path),
+    peaks: t => { if (!t.an || !t.an.peaks) return null; let pk = peakCache.get(t.an.peaks); if (!pk) { pk = i8FromB64(t.an.peaks); peakCache.set(t.an.peaks, pk); } return pk; },
+    changed: t => { changed(); renderListsSoon(); if (S.selectedId === t.id) renderInspector(); pushStatus(true); },
+    addCue: (t, at) => { const c = { id: uid(), t: Math.round(clamp(at, 0, t.duration || at) * 10) / 10, type: $('cueType').value, text: '' }; t.cues.push(c); t.cues.sort((a, b) => a.t - b.t); changed(); if (S.selectedId === t.id) renderInspector(); },
+    // Listening goes out of the show's output, so it's only allowed while nothing else is playing there.
+    canPreview: () => { const L = S.live; return L.state === 'playing' || L.state === 'paused' ? 'Listening is off while a song is playing or paused, so nothing extra goes out to the speakers.' : fillerState.playing ? 'Listening is off while the pre-show music plays.' : ''; },
+    sinkId: () => S.settings.outputId || '', volume: t => clamp(E.db2g(gainFor(t)), 0, 1),
+    fmt, parseTime, log: (...a) => log(...a)
+  });
+  on('iEditWave', 'click', () => { const t = sel(); if (!t) return; if (!t.path || t.missing) { toast('The file is missing, so there is no waveform to edit.'); return; } songEd.open(t); });
   bind('iTrim', 'change', (t, el) => { t.trimDb = clamp(+el.value || 0, -20, 12); if (active && active.track === t) E.ramp(active.trim.gain, E.db2g(gainFor(t)), 0.3); renderInspector(); });
   bind('iShowProps', 'change', (t, el) => { t.showProps = el.checked; renderPropsBox(); });
   bind('iEnabled', 'change', (t, el) => { if (!el.checked && t.id === S.live.currentId && S.live.state === 'playing') { el.checked = true; toast("The song that's playing stays in the show."); return; } t.enabled = el.checked; renderInspector(); });
@@ -1799,7 +1833,7 @@
   }
   // The main's show, with each file found on this laptop: the same path, or the same name in the chosen music folder.
   async function sbLoadShow(show) {
-    const key = JSON.stringify([show.id, show.name, show.tracks.map(t => [t.id, t.path, t.enabled, t.transition, t.xfade, t.startAt, t.endAt, t.dance, t.cues.length, (t.props || []).length]), show.filler.map(t => t.path), (show.breaks || []).map(b => [b.afterId, b.minutes, b.message]), (show.hotCues || []).map(h => h && h.path)]);
+    const key = JSON.stringify([show.id, show.name, show.tracks.map(t => [t.id, t.path, t.enabled, t.transition, t.xfade, t.startAt, t.endAt, t.fadeIn, t.fadeOut, t.dance, t.cues.length, (t.props || []).length]), show.filler.map(t => t.path), (show.breaks || []).map(b => [b.afterId, b.minutes, b.message]), (show.hotCues || []).map(h => h && h.path)]);
     if (key === sbS.showKey) return;
     sbS.showKey = key;
     const items = [...show.tracks, ...show.filler, ...(show.hotCues || []).filter(Boolean)];
@@ -3365,6 +3399,7 @@
       const blank = t.cues.filter(c => !c.text.trim()).length;
       if (blank) add('warn', `${name}: ${blank} cue${blank > 1 ? 's have' : ' has'} no text`);
       if (t.transition === 'crossfade' && +t.xfade > effLen(t) / 2) add('warn', `${name}: crossfade is longer than half the song`);
+      if ((+t.fadeIn || 0) + (+t.fadeOut || 0) > effLen(t)) add('warn', `${name}: its fade in and fade out together are longer than the song`, 'It never reaches full volume. Shorten one of them in the song details.');
       if (t.type === 'video' && pr && !pr.video) add('warn', `${name}: marked as video but has no picture`);
     });
     if (en.length && !probs) add('ok', `All ${en.length} songs found and playable`, `Total ${fmt(en.reduce((a, t) => a + effLen(t), 0))}${en.some(t => t.transition === 'stop') ? ' plus waits for GO' : ''}`);
@@ -5531,7 +5566,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 

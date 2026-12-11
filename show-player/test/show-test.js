@@ -1432,6 +1432,48 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.keyboard.press('Escape'); await sleep(200);
   plug.kill(); fakeSd.close();
 
+  // Song editor (wavesurfer.js): a big zoomable waveform of one song, to drag where it starts and ends, its fades and its cues
+  const we = await sp(async () => {
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+    SP.stopNow(false); await nap(200);
+    const t = SP.S.show.tracks.filter(x => x.enabled)[0], keep = JSON.parse(JSON.stringify({ startAt: t.startAt, endAt: t.endAt, fadeIn: t.fadeIn || 0, fadeOut: t.fadeOut || 0, cues: t.cues }));
+    t.startAt = 0; t.endAt = 0; SP.S.selectedId = t.id; SP.renderInspector();
+    document.getElementById('iEditWave').click();
+    const R = () => SP.songEd.ws && SP.songEd.ws.plugins.find(p => p.getRegions);
+    for (let i = 0; i < 150 && !(R() && R().getRegions().some(r => r.id === 'play')); i++) await nap(100);
+    const reg = id => R().getRegions().find(x => x.id === id), d = t.duration;
+    const out = { open: document.getElementById('dlgWave').open, ids: R().getRegions().map(r => r.id), cueMarks: R().getRegions().filter(r => r.id.startsWith('cue:')).length, cues: t.cues.length, canvas: !!SP.songEd.ws.getWrapper().querySelector('canvas') || !!SP.songEd.ws.getWrapper().shadowRoot };
+    // what wavesurfer reports when the regions are dragged
+    reg('play').setOptions({ start: 1, end: d - 1 }); SP.songEd.onRegion(reg('play'));
+    reg('fadein').setOptions({ start: 1, end: 3 }); SP.songEd.onRegion(reg('fadein'));
+    reg('fadeout').setOptions({ start: d - 3.5, end: d - 1 }); SP.songEd.onRegion(reg('fadeout'));
+    const n0 = t.cues.length; SP.songEd.ws.setTime(4.25); document.getElementById('weCue').click(); await nap(100);
+    const c = t.cues.find(x => Math.abs(x.t - 4.3) < 0.01); if (c) { reg('cue:' + c.id).setOptions({ start: 5.04 }); SP.songEd.onRegion(reg('cue:' + c.id)); }
+    document.getElementById('weFadeIn').value = '1.5'; document.getElementById('weFadeIn').dispatchEvent(new Event('change'));
+    Object.assign(out, { startAt: t.startAt, endAt: t.endAt, fadeIn: t.fadeIn, fadeOut: t.fadeOut, added: t.cues.length - n0, moved: c ? c.t : null, insp: [document.getElementById('iStart').value, document.getElementById('iFadeIn').value, document.getElementById('iFadeOut').value], listen: !document.getElementById('wePlay').disabled, dims: !!reg('cut-start') && !!reg('cut-end') });
+    document.getElementById('dlgWave').close(); await nap(100);
+    out.closed = !document.getElementById('dlgWave').open && !SP.songEd.ws;
+    // the fades when it plays: GO fades it up from its start point; it fades away into its end point
+    SP.cueNext(t.id); SP.go();
+    for (let i = 0; i < 60 && SP.S.live.state !== 'playing'; i++) await nap(50);
+    const g = () => Math.round(SP.active.fader.gain.value * 100) / 100;
+    await nap(250); out.gStart = g();
+    await nap(1700); out.gMid = g();
+    // playing: the editor can be opened, but listening there is off (it would go out to the speakers)
+    SP.songEd.open(t); await nap(700); out.listenPlaying = !document.getElementById('wePlay').disabled; out.note = document.getElementById('wePlayNote').textContent; document.getElementById('dlgWave').close(); await nap(100);
+    SP.active.el.currentTime = d - 2.25; await nap(400); out.gTail = g(); out.tailAt = Math.round(SP.active.time * 10) / 10;
+    SP.stopNow(false); await nap(200);
+    Object.assign(t, keep); SP.renderInspector();
+    return out;
+  });
+  ok(we.open && we.ids.includes('play') && we.ids.includes('fadein') && we.ids.includes('fadeout') && we.cueMarks === we.cues && we.canvas, `Edit on waveform opens the song editor with the part that plays, both fades and a mark per cue: ${JSON.stringify({ ids: we.ids, cues: we.cues })}`);
+  ok(we.startAt === 1 && Math.abs(we.endAt - (8 - 1)) < 0.11 && we.fadeOut === 2.5 && we.fadeIn === 1.5 && we.dims, `dragging the edges sets Start at and End at, and the fade handles set the fades (typing one works too): ${JSON.stringify({ startAt: we.startAt, endAt: we.endAt, fadeIn: we.fadeIn, fadeOut: we.fadeOut })}`);
+  ok(we.added === 1 && we.moved === 5, `"+ Cue here" adds a cue at the playhead, and dragging its flag moves it (to ${we.moved})`);
+  ok(we.insp[0] === '0:01.0' && we.insp[1] === '1.5' && we.insp[2] === '2.5' && we.listen && we.closed, `the song details show the new values; listening works while nothing plays; Done closes it: ${JSON.stringify(we.insp)}`);
+  ok(we.gStart < 0.6 && we.gMid > 0.95, `GO fades the song in over its fade-in time (level ${we.gStart} just after GO, ${we.gMid} after it)`);
+  ok(we.gTail > 0.2 && we.gTail < 0.75, `it fades away over its fade-out time into its end point (level ${we.gTail} at ${we.tailAt} s, ending at 7 s)`);
+  ok(!we.listenPlaying && /off while a song is playing/.test(we.note), 'while a song plays, listening in the song editor is off, so nothing extra goes out to the speakers');
+
   // A Stream Deck plugged straight in over USB (pretend decks: they record the reports the app sends)
   await sp(() => { SP.stopNow(false); SP.S.live.state = 'standby'; SP.cueNext(SP.S.show.tracks.filter(t => t.enabled)[1].id); window.__sd = SP.sdu.attachTest(0x0080); });
   // A slow computer can take several seconds to draw all 15 pictures, so wait for them rather than a fixed time.
@@ -1455,21 +1497,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.keyboard.press('Escape'); await sleep(200);
   const mini = await sp(async () => { __sd.detach(); const d = SP.sdu.attachTest(0x0063); for (let i = 0; i < 200 && new Set(d.sent.map(x => x.d[4])).size < 6; i++) await new Promise(r => setTimeout(r, 100)); const r = { feats: d.feats.map(f => [f.id, f.d[0]]), len: d.sent[0] && d.sent[0].d.length, hdr: d.sent[0] && d.sent[0].d.slice(0, 5), bm: d.sent[0] && [d.sent[0].d[15], d.sent[0].d[16]], keys: [...new Set(d.sent.map(x => x.d[4]))].length }; d.detach(); return r; });
   ok(mini.feats[0][0] === 0x0b && mini.feats[1][0] === 0x05 && mini.len === 1023 && mini.hdr[0] === 1 && mini.bm[0] === 0x42 && mini.bm[1] === 0x4d && mini.keys === 6, `a Stream Deck Mini gets its own format (BMP pictures in 1 KB pages, keys numbered from 1): ${JSON.stringify(mini)}`);
-  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); for (let i = 0; i < 200 && !d.sent.some(x => x.d[0] === 0x0c); i++) await new Promise(r => setTimeout(r, 100)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const r = { lcd: d.sent.some(x => x.d[0] === 0x0c), d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
-  ok(plus.lcd && Math.abs(plus.d - 1) < 0.01, 'a Stream Deck+ gets its touch strip drawn, and turning dial 1 two clicks turns the master up 1 dB');
+  const plus = await sp(async () => { const d = SP.sdu.attachTest(0x0084); for (let i = 0; i < 200 && !d.sent.some(x => x.d[0] === 0x0c); i++) await new Promise(r => setTimeout(r, 100)); const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0, 0, 0]); await new Promise(r => setTimeout(r, 300)); const strip = (d.sent.find(x => x.d[0] === 0x0c) || { d: [] }).d, r = { lcd: d.sent.some(x => x.d[0] === 0x0c), w: strip[5] | (strip[6] << 8), h: strip[7], d: (+SP.S.settings.masterDb || 0) - m0 }; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster(); d.detach(); return r; });
+  ok(plus.lcd && plus.w === 800 && plus.h === 100 && Math.abs(plus.d - 1) < 0.01, `a Stream Deck+ gets its whole touch strip drawn (${plus.w} x ${plus.h}), and turning dial 1 two clicks turns the master up 1 dB`);
   const neo = await sp(async () => {
     const d = SP.sdu.attachTest(0x009a);
     for (let i = 0; i < 200 && !d.sent.some(x => x.d[0] === 0x0b && x.d[2] === 1); i++) await new Promise(r => setTimeout(r, 100)); // until the info screen's last piece is sent
     const info = d.sent.filter(x => x.d[0] === 0x0b), snap = SP.sdSnapshot();
     const svg = SP.sdu.infoSvg(snap), clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const len = info.reduce((n, x) => n + (x.d[3] | (x.d[4] << 8)), 0), jpg = info.length ? info[0].d.slice(7, 9) : [];
-    const plusImg = await SP.sdu.encode('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="100"/>', { px: 120, tf: 'none', fmt: 'jpeg' }, 800, 'none', 'jpeg', 100);
-    let w = 0, h = 0; for (let i = 2; i < plusImg.length - 9; i++) if (plusImg[i] === 0xff && plusImg[i + 1] === 0xc0) { h = (plusImg[i + 5] << 8) | plusImg[i + 6]; w = (plusImg[i + 7] << 8) | plusImg[i + 8]; break; }
     d.detach();
-    return { n: info.length, last: info.length && info[info.length - 1].d[2] === 1, len, jpg, snapClock: snap.clock, clock, ends: snap.ends, hasEnds: svg.includes('SHOW ENDS') && svg.includes(snap.ends), hasTime: svg.includes(clock), off: SP.sdu.infoSvg(null).includes(clock) && !SP.sdu.infoSvg(null).includes('ENDS'), w, h };
+    return { n: info.length, last: info.length && info[info.length - 1].d[2] === 1, len, jpg, snapClock: snap.clock, clock, ends: snap.ends, hasEnds: svg.includes('SHOW ENDS') && svg.includes(snap.ends), hasTime: svg.includes(clock), off: SP.sdu.infoSvg(null).includes(clock) && !SP.sdu.infoSvg(null).includes('ENDS') };
   });
   ok(neo.n > 0 && neo.last && neo.len > 500 && neo.jpg[0] === 0xff && neo.jpg[1] === 0xd8, `a Stream Deck Neo gets a picture on its info screen (${neo.n} reports, ${neo.len} bytes of JPEG)`);
   ok(neo.snapClock === neo.clock && /\d:\d\d/.test(neo.ends) && neo.hasEnds && neo.hasTime && neo.off, `the Neo info screen shows the time (${neo.clock}) and when the show should end (${neo.ends}); with the deck switched off from the app it shows just the time`);
+  // (The pretend deck has no report descriptor, so the lights' report isn't padded to the 31 bytes a real Neo pads it to.)
   const leds = await sp(async () => {
     const d = SP.sdu.attachTest(0x009a);
     for (let i = 0; i < 100 && !(d.feats.some(f => f.d[0] === 0x06 && f.d[1] === 8) && d.feats.some(f => f.d[0] === 0x06 && f.d[1] === 9)); i++) await new Promise(r => setTimeout(r, 100));
@@ -1481,14 +1522,41 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       playing: C({ state: 'playing' })[0], waiting: C({ state: 'standby', ready: true })[0], paused: C({ state: 'paused' })[0], none: C({})[0], brk: C({ state: 'playing', intermission: true })[0],
       cueOn: C({ state: 'playing', cueSoon: true }, 0)[1], cueOff: C({ state: 'playing', cueSoon: true }, 500)[1], quiet: C({ state: 'playing' }, 0)[1], off: SP.sdu.ledColours(null) };
   });
-  ok(leds.left && leds.right && JSON.stringify(leds.left) === JSON.stringify(leds.want[0]) && leds.len === 31, `the Neo's two lights are set (left ${leds.left}, right ${leds.right}, as the show is now: ${JSON.stringify(leds.want)})`);
+  ok(leds.left && leds.right && JSON.stringify(leds.left) === JSON.stringify(leds.want[0]) && leds.len >= 5, `the Neo's two lights are set (left ${leds.left}, right ${leds.right}, as the show is now: ${JSON.stringify(leds.want)})`);
   ok(leds.playing.join() === '0,200,70' && leds.waiting.join() === '255,140,0' && leds.paused.join() === '255,140,0' && leds.none.join() === '220,0,0' && leds.brk.join() === '0,90,255',
     'Neo left light: green while a song plays, amber while one waits for GO or is paused, red with nothing to play, blue in an intermission');
   ok(leds.cueOn.join() === '255,200,0' && leds.cueOff.join() === '0,0,0' && leds.quiet.join() === '0,0,0' && leds.off.flat().every(v => v === 0),
     'Neo right light: flashes yellow just before a cue and is dark otherwise; both dark with the deck switched off');
   const soon = await sp(() => { const s = SP.sdSnapshot(); return 'cueSoon' in s && 'intermission' in s; });
   ok(soon, 'the Stream Deck snapshot says whether a cue is coming up and whether it\'s the intermission');
-  ok(neo.w === 800 && neo.h === 100, `the Stream Deck+ touch strip picture is 800 x 100 (got ${neo.w} x ${neo.h})`);
+  // Models the open-source Stream Deck library (@elgato-stream-deck/webhid) brought in: each opens, gets a picture on
+  // every key, and its keys and dials run the show.
+  const more = await sp(async () => {
+    const out = {};
+    for (const [id, want] of [[0x00aa, 32], [0x00c6, 36], [0x00b9, 15], [0x00e4, 15], [0x00ba, 32], [0x00b8, 6], ['1b1c:2b18', 12]]) {
+      const d = SP.sdu.attachTest(id); await d.opened;
+      const keyOf = r => d.model.model === '6-module' ? r.d[4] - 1 : r.d[1];
+      // every key's picture, and the strip or screen too where there is one (it's drawn after the keys)
+      for (let i = 0; i < 300 && (new Set(d.sent.filter(r => r.d[0] === 7 || r.d[0] === 1).map(keyOf)).size < want || (d.model.lcd && !d.sent.some(r => r.d[0] === 0x0c))); i++) await new Promise(r => setTimeout(r, 100));
+      out[id] = { name: d.model.name, keys: new Set(d.sent.filter(r => r.d[0] === 7 || r.d[0] === 1).map(keyOf)).size, lcd: d.sent.some(r => r.d[0] === 0x0c), grid: `${d.model.cols}x${d.model.rows}`, family: d.model.id };
+      if (id === 0x00aa) { // Stream Deck Studio: dial 1 turns the master, the GO key (second on the top row) is found by its place
+        const m0 = +SP.S.settings.masterDb || 0; d.input([0x03, 0, 0, 0x01, 2, 0]); await new Promise(r => setTimeout(r, 300));
+        out[id].dial = (+SP.S.settings.masterDb || 0) - m0; SP.S.settings.masterDb = m0; SP.applySettings(); SP.syncMaster();
+        out[id].go = SP.sdu.layoutOf(d.model)[1];
+      }
+      d.detach();
+    }
+    const snap = SP.sdSnapshot(), cnt = svg => (svg.match(/<rect width=/g) || []).length - 1;
+    out.strips = { plus: cnt(SP.sdu.stripSvg(snap, 800, 100, 4)), plusxl: cnt(SP.sdu.stripSvg(snap, 1200, 100, 6)), xlNext: SP.sdu.stripSvg(snap, 1200, 100, 6).includes('NEXT'), galleon: SP.sdu.stripSvg(snap, 720, 384, 2) };
+    out.galleonRows = (out.strips.galleon.match(/translate\([\d.]+,100\)/g) || []).length; delete out.strips.galleon;
+    return out;
+  });
+  ok(more[0x00aa].keys === 32 && more[0x00aa].grid === '16x2' && Math.abs(more[0x00aa].dial - 1) < 0.01 && more[0x00aa].go === 'go', `a Stream Deck Studio gets all 32 keys drawn (16 x 2), and its first dial turns the master: ${JSON.stringify(more[0x00aa])}`);
+  ok(more[0x00c6].keys === 36 && more[0x00c6].lcd && more[0x00c6].grid === '9x4', `a Stream Deck + XL gets all 36 keys and its touch strip drawn: ${JSON.stringify(more[0x00c6])}`);
+  ok(more[0x00b9].keys === 15 && more[0x00b9].family === 'mk2' && more[0x00e4].keys === 15 && more[0x00ba].keys === 32 && more[0x00ba].family === 'xl' && more[0x00b8].keys === 6 && more[0x00b8].family === 'mini',
+    `the Stream Deck Modules (6, 15, 15 scissor, 32) work and share the layouts of the decks with the same keys: ${JSON.stringify([more[0x00b8], more[0x00b9], more[0x00e4], more[0x00ba]])}`);
+  ok(more['1b1c:2b18'].keys === 12 && more['1b1c:2b18'].lcd && more['1b1c:2b18'].grid === '3x4', `the Corsair Galleon K100 SD's 12 Stream Deck keys and its screen are drawn: ${JSON.stringify(more['1b1c:2b18'])}`);
+  ok(more.strips.plus === 4 && more.strips.plusxl === 6 && more.strips.xlNext && more.galleonRows === 2, `the touch strip has a panel per dial (4 on the +, 6 on the + XL) and the Galleon's screen shows them two by two: ${JSON.stringify(more.strips)}`);
   ok(await sp(() => !SP.sdu.devices.length) && /No Stream Deck/.test(await sp(() => SP.sdu.status)), 'unplugging: the app says no Stream Deck is plugged in');
 
 

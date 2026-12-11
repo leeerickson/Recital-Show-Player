@@ -228,7 +228,9 @@
         <label>Crossfade seconds<input type="number" id="iXfade" min="0.5" max="30" step="0.5"></label>
         <label>Start at<input type="text" id="iStart" class="mono" placeholder="0:00"></label>
         <label>End at<input type="text" id="iEnd" class="mono" placeholder="end"></label>
-        <div class="wide inline"><button class="btn small" type="button" id="iTrimSil" title="Sets Start at and End at to skip silence at the start and end of the song">Skip silence</button><button class="btn small" type="button" id="iTrimReset" title="Play the whole file again">Whole song</button></div>
+        <label>Fade in (s)<input type="number" id="iFadeIn" min="0" max="30" step="0.5" placeholder="0" title="Fades the song up from silence when it starts on GO or plays straight on"></label>
+        <label>Fade out (s)<input type="number" id="iFadeOut" min="0" max="30" step="0.5" placeholder="0" title="Fades the song away to silence as it reaches its end"></label>
+        <div class="wide inline"><button class="btn small" type="button" id="iEditWave" title="A big waveform you can zoom into: drag where the song starts and ends, its fades and its cues">Edit on waveform…</button><button class="btn small" type="button" id="iTrimSil" title="Sets Start at and End at to skip silence at the start and end of the song">Skip silence</button><button class="btn small" type="button" id="iTrimReset" title="Play the whole file again">Whole song</button></div>
         <label>Volume trim (dB)<input type="number" id="iTrim" min="-20" max="12" step="0.5"></label>
         <div class="lufs mono muted" id="iLufs"></div>
       </div>
@@ -697,6 +699,34 @@
   </form>
 </dialog>
 
+<!-- Song editor: a big zoomable waveform of one song (js/song-editor.js, drawn by wavesurfer.js) -->
+<dialog id="dlgWave" class="dlg" aria-label="Song editor">
+  <form method="dialog" class="dlg-in">
+    <div class="dlg-head"><h2>Edit on waveform: <span id="weTitle"></span></h2><button class="btn small" value="close">Done</button></div>
+    <p class="muted we-help">Drag the edges of the lit part to set where the song starts and ends. Pull the yellow handles to set the fades. Drag a cue's flag to move it, or double-click to add one. Scroll the mouse wheel over it, or use the slider, to zoom in.</p>
+    <div class="we-wave" id="weWave"></div>
+    <div class="we-bar">
+      <button class="btn small primary" type="button" id="wePlay">Listen</button>
+      <button class="btn small" type="button" id="weFromStart" title="Move the playhead to where the song starts">⏮ Start</button>
+      <button class="btn small" type="button" id="weEndPreview" title="Move the playhead to 8 seconds before the end, to hear the ending and its fade">Last 8 s</button>
+      <span class="mono we-time" id="weTime"></span>
+      <span class="spacer"></span>
+      <button class="btn small" type="button" id="weSetStart" title="Start the song at the playhead">Start here</button>
+      <button class="btn small" type="button" id="weSetEnd" title="End the song at the playhead">End here</button>
+      <button class="btn small" type="button" id="weCue" title="Add a cue at the playhead">+ Cue here</button>
+      <label class="we-zoom">Zoom<input type="range" id="weZoom" min="0" max="600" step="1" value="0"></label>
+    </div>
+    <div class="fields we-fields">
+      <label>Start at<input type="text" id="weStart" class="mono"></label>
+      <label>End at<input type="text" id="weEnd" class="mono"></label>
+      <label>Fade in (s)<input type="number" id="weFadeIn" min="0" max="30" step="0.5"></label>
+      <label>Fade out (s)<input type="number" id="weFadeOut" min="0" max="30" step="0.5"></label>
+    </div>
+    <p class="muted mono" id="weLen"></p>
+    <p class="muted" id="wePlayNote"></p>
+  </form>
+</dialog>
+
 <!-- Keys -->
 <dialog id="dlgKeys" class="dlg small">
   <form method="dialog" class="dlg-in">
@@ -722,7 +752,14 @@
 <script src="js/engine.js"></script>
 <script src="js/launchpad.js"></script>
 <script src="js/sdkeys.js"></script>
+<script src="vendor/elgato-stream-deck.js"></script>
 <script src="js/streamdeck-usb.js"></script>
+<script src="vendor/wavesurfer/wavesurfer.min.js"></script>
+<script src="vendor/wavesurfer/regions.min.js"></script>
+<script src="vendor/wavesurfer/timeline.min.js"></script>
+<script src="vendor/wavesurfer/zoom.min.js"></script>
+<script src="vendor/wavesurfer/hover.min.js"></script>
+<script src="js/song-editor.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
