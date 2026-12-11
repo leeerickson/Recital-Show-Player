@@ -109,7 +109,7 @@ In Song details under **Props**, type each prop ("2 chairs stage left") and clic
 2. Choose **Add intermission after this song**.
 3. A ☕ marker appears under it. Right-click the marker to set the length (10–30 minutes) and a message, for example *"Intermission: 15 minutes. Snacks in the lobby!"*
 
-When that song ends, the intermission starts by itself: the lobby music plays, the countdown starts on the video screen and on phones, and the next number stands by. Press **GO** to end it: the music fades and the show carries on.
+When that song ends, the intermission starts: the lobby music plays, the countdown starts on the video screen and on phones, and the next number stands by. If the song is set to **Wait for GO** (After this song), the app stops when it ends and waits: the GO button says **Start the intermission**, and pressing GO starts it. If it's set to **Straight on** or **Crossfade**, the intermission starts by itself as soon as the song ends. Press **GO** again to end the intermission: the music fades and the show carries on.
 
 ## Step 8: Add lobby music (pre-show and intermission)
 
