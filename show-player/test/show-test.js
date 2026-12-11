@@ -837,6 +837,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const ab = await sp(id => ({ cur: SP.S.live.currentId === id, inBreak: SP.S.live.inBreak, ends: SP.S.phones.intermissionEnds, msg: SP.S.phones.message, inter: !SP.videoOut().document.getElementById('inter').hidden, fill: SP.fillerState.fading ? 'fading' : SP.fillerState.playing ? 'playing' : 'stopped' }), br.b);
   ok(ab.cur && !ab.inBreak && !ab.ends && !ab.msg && !ab.inter && ab.fill !== 'playing', `GO fades the pre-show music, ends the intermission and goes straight back to the show (pre-show music ${ab.fill})`);
   await sp(() => { SP.stopNow(false); });
+  // the same song set to Wait for GO: it stops and waits, GO starts the intermission, GO again carries on
+  await waitFor(() => !SP.fillerState.playing || SP.fillerState.fading, null, 5000).catch(() => {}); await sleep(3000);
+  await sp(id => { const a = SP.S.show.tracks.find(t => t.id === id); a.transition = 'stop'; SP.S.live.played = new Set(); SP.cueNext(id); }, br.a);
+  await sleep(400); await sp(() => SP.go());
+  await waitFor(() => !!SP.S.live.breakPending, null, 12000).catch(() => {});
+  const wg = await sp(id => ({ pending: !!SP.S.live.breakPending, inBreak: !!SP.S.live.inBreak, state: SP.S.live.state, sb: SP.S.live.standbyId === id, filler: SP.fillerState.playing && !SP.fillerState.fading, ends: SP.S.phones.intermissionEnds, go: document.getElementById('goSub').textContent }), br.b);
+  ok(wg.pending && !wg.inBreak && wg.state === 'standby' && !wg.filler && !wg.ends && /intermission/i.test(wg.go), `a song set to Wait for GO stops before the intermission: no pre-show music, no timer, GO says "${wg.go}"`);
+  await sleep(400); await sp(() => SP.go());
+  await waitFor(() => !!SP.S.live.inBreak && SP.fillerState.playing, null, 6000).catch(() => {});
+  const wg2 = await sp(id => ({ inBreak: !!SP.S.live.inBreak, pending: !!SP.S.live.breakPending, filler: SP.fillerState.playing, left: (SP.S.phones.intermissionEnds - Date.now()) / 60000, sb: SP.S.live.standbyId === id, state: SP.S.live.state }), br.b);
+  ok(wg2.inBreak && !wg2.pending && wg2.filler && wg2.left > 14.5 && wg2.sb && wg2.state === 'standby', 'then GO starts the intermission: pre-show music plays, the timer starts, the next number stands by');
+  await sleep(400); await sp(() => SP.go());
+  await waitFor(() => SP.S.live.state === 'playing', null, 8000).catch(() => {});
+  ok(await sp(id => SP.S.live.currentId === id && !SP.S.live.inBreak, br.b), 'and GO again ends the intermission and plays the next number');
+  await sp(() => { SP.stopNow(false); });
   // the intermission timer button also puts the countdown on the video screen (and it can be turned off)
   await win.click('#intGo'); await sleep(200); await sp(() => SP.updateOutTimes());
   ok(await sp(() => !SP.videoOut().document.getElementById('inter').hidden), 'starting the intermission timer by hand shows the countdown on the video screen too');

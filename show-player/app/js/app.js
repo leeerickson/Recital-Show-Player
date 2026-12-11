@@ -281,6 +281,10 @@
     if (L.state === 'playing') { toast('Already playing. Press F to fade into the next song, or Esc to fade out.'); return; }
     if (L.state === 'paused') return resume();
     if (sbS.following) { toast('This is the backup laptop, following the main one. To play from here, press Take over now (Ctrl+Shift+T).', 6000); return; }
+    if (L.breakPending && !L.inBreak) { // the song before the intermission was set to Wait for GO: this GO starts the intermission
+      const b = (S.show.breaks || []).find(x => x.id === L.breakPending); L.breakPending = null;
+      if (b) { log('GO: intermission', b.minutes + ' min'); startBreak(b); renderTransport(); return; }
+    }
     let t = byId(L.standbyId);
     if (!t || !t.enabled) t = L.state === 'idle' ? firstTrack() : null;
     if (!t) { toast(tracks().length ? 'Nothing is standing by. Click a song and choose "Play this next".' : 'Add songs to the show first.'); return; }
@@ -294,6 +298,7 @@
   // Starts a song on the free deck. With xfade, the current song fades out while this one fades in.
   async function startTrack(t, { xfade = 0, at = null, fadeIn = 0 } = {}) {
     const L = S.live;
+    if (L.breakPending) { L.breakPending = null; if (!L.inBreak) unbanner('break'); } // another song was started instead of the intermission
     L.busy = true; renderTransport();
     const deck = preload.id === t.id && preload.deck && preload.deck !== active ? preload.deck : freeDeck();
     try {
@@ -378,7 +383,12 @@
     const brk = t && !reh.running ? breakAfter(t.id) : null;
     if (next) { L.standbyId = next.id; setState('standby'); }
     else { L.standbyId = null; setState(t ? 'ended' : 'idle'); }
-    if (brk) startBreak(brk);
+    if (brk && t.transition === 'stop') { // Wait for GO: stop here; the next GO starts the intermission
+      L.breakPending = brk.id;
+      log('intermission waiting for GO', brk.minutes + ' min');
+      banner('break', `“${label(t)}” has ended. GO starts the intermission (${brk.minutes} min).`, 'info');
+      pushStatus(true); renderLists(); renderTransport();
+    } else if (brk) startBreak(brk);
     showVideo();
   }
   /* ---------- intermission markers ----------
@@ -387,7 +397,7 @@
      stands by. GO fades the music out, stops the timer and carries straight on with the show. */
   function startBreak(b) {
     const L = S.live, msg = b.message || `Intermission: ${b.minutes} minutes`;
-    L.inBreak = b.id;
+    L.inBreak = b.id; L.breakPending = null;
     S.phones.intermissionEnds = Date.now() + b.minutes * 60000; S.phones.breakMsg = msg;
     if (!S.phones.message) { S.phones.message = msg; $('phoneMsg').value = msg; }
     $('intMin').value = b.minutes; $('intGo').textContent = 'Stop timer';
@@ -411,7 +421,7 @@
     (S.show.breaks = S.show.breaks || []).push({ id: uid(), afterId: t.id, minutes, message: '' });
     changed(); renderLists(); toast(`Intermission added after “${label(t)}”.`);
   }
-  function removeBreak(b) { if (S.live.inBreak === b.id) endBreak(); S.show.breaks = S.show.breaks.filter(x => x !== b); changed(); renderLists(); }
+  function removeBreak(b) { if (S.live.inBreak === b.id) endBreak(); if (S.live.breakPending === b.id) { S.live.breakPending = null; unbanner('break'); renderTransport(); } S.show.breaks = S.show.breaks.filter(x => x !== b); changed(); renderLists(); }
   function cueNext(id) {
     const L = S.live, t = byId(id); if (!t) return;
     if (!t.enabled) { t.enabled = true; changed(); }
@@ -757,7 +767,7 @@
     go.classList.toggle('busy', L.state === 'playing' || L.busy);
     // GO says what it will do: the song it starts, or why it won't do anything right now.
     const nxGo = L.state === 'playing' && active && active.track ? nextAfter(active.track.id) : null;
-    $('goSub').textContent = L.state === 'paused' ? 'Resume' : L.state === 'playing' ? (nxGo ? `Playing · next: ${label(nxGo)}` : 'Playing the last song') : sb ? (fromOffset(sb) ? `From ${fmt(fromOffset(sb))} · ${label(sb)}` : `#${numberOf(sb)} ${label(sb)}`) : (L.state === 'ended' ? 'Show over' : 'Nothing standing by');
+    $('goSub').textContent = L.state === 'paused' ? 'Resume' : L.breakPending && !L.inBreak && L.state !== 'playing' ? 'Start the intermission' : L.state === 'playing' ? (nxGo ? `Playing · next: ${label(nxGo)}` : 'Playing the last song') : sb ? (fromOffset(sb) ? `From ${fmt(fromOffset(sb))} · ${label(sb)}` : `#${numberOf(sb)} ${label(sb)}`) : (L.state === 'ended' ? 'Show over' : 'Nothing standing by');
     go.classList.toggle('idle', !ready && L.state !== 'playing' && !L.busy);
     go.title = ready ? `GO (Space): ${L.state === 'paused' ? 'resume' : 'start ' + (sb ? label(sb) : '')}` : L.state === 'playing' ? 'GO does nothing while a song plays. F fades into the next song, Esc fades out.' : 'Nothing to start. Click a song and choose Play this next.';
     $('pauseIc').setAttribute('href', L.state === 'paused' ? '#i-play' : '#i-pause');
@@ -773,7 +783,7 @@
     $('nowDance').textContent = t ? label(t) : (L.state === 'ended' ? 'That was the last song' : tracks().length ? 'Nothing standing by' : 'Add songs to start');
     $('nowTitle').textContent = t ? [t.dance ? t.title : '', t.cls].filter(Boolean).join(' · ') : '';
     $('nowNum').textContent = t && t.enabled ? `#${numberOf(t)} of ${enabled().length}` : '';
-    $('nowTrans').textContent = t ? (breakAfter(t.id) ? `then: intermission (${breakAfter(t.id).minutes} min)` : `then: ${TR[t.transition]}${t.transition === 'crossfade' ? ` ${t.xfade}s` : ''}`) : '';
+    $('nowTrans').textContent = t ? (breakAfter(t.id) ? `then: ${t.transition === 'stop' ? 'Wait for GO, then ' : ''}intermission (${breakAfter(t.id).minutes} min)` : `then: ${TR[t.transition]}${t.transition === 'crossfade' ? ` ${t.xfade}s` : ''}`) : '';
     const nx = playing ? nextAfter(t.id) : (t ? nextAfter(t.id) : null);
     const showNext = playing ? nx : t;
     // "Up next": while playing, the song after this one; while standing by, the one that GO starts.
@@ -2044,7 +2054,7 @@
     for (const t of [...S.show.tracks, ...S.show.filler]) { t.props = t.props || []; t.cues = t.cues || []; if (t.enabled == null) t.enabled = true; }
     S.filePath = filePath; S.dirty = !!dirty; $('dirty').hidden = !S.dirty;
     S.selectedId = S.show.tracks[0] ? S.show.tracks[0].id : null;
-    const L = S.live; Object.assign(L, { state: 'idle', currentId: null, standbyId: null, nextId: null, lastId: null, cueFrom: null, lastCue: null, inBreak: null }); L.played = new Set();
+    const L = S.live; Object.assign(L, { state: 'idle', currentId: null, standbyId: null, nextId: null, lastId: null, cueFrom: null, lastCue: null, inBreak: null, breakPending: null }); L.played = new Set();
     active = null; decks.forEach(d => d.unload()); hotBuffers.clear(); fillerStop(); peakCache.clear();
     $('showName').value = S.show.name;
     $('fLevel').value = S.show.fillerOpts.levelDb; $('fLevelTxt').textContent = `${S.show.fillerOpts.levelDb} dB`;
