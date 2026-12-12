@@ -724,8 +724,12 @@ function fxInspect(bytes) {
   const str = p => { const b = new Uint8Array(e.memory.buffer); let s = ''; for (let i = p; b[i] && s.length < 200; i++) s += String.fromCharCode(b[i]); return s; };
   const abi = e.si_abi();
   if (abi !== FX_ABI) throw new Error(`made for a different app version (interface ${abi})`);
-  for (const k of ['si_init', 'si_set', 'si_get', 'si_process', 'si_in', 'si_out', 'si_bypass', 'si_param_count', 'si_param_symbol']) if (typeof e[k] !== 'function') throw new Error(`missing ${k}`);
-  return { id: str(e.si_id()), name: str(e.si_name()), version: str(e.si_version()) };
+  const id = str(e.si_id());
+  // Room EQ's module is a measurement tool (analysis and fit, no audio); the others are effects
+  const need = id === 'si.roomeq' ? ['rq_buf', 'rq_grid_freq', 'rq_spec', 'rq_spec_part', 'rq_sweep', 'rq_analyse', 'rq_layout', 'rq_fit', 'rq_curve']
+    : ['si_init', 'si_set', 'si_get', 'si_process', 'si_in', 'si_out', 'si_bypass', 'si_param_count', 'si_param_symbol'];
+  for (const k of need) if (typeof e[k] !== 'function') throw new Error(`missing ${k}`);
+  return { id, name: str(e.si_name()), version: str(e.si_version()) };
 }
 async function fxScan() {
   const best = {}, problems = [];

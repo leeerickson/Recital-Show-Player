@@ -104,6 +104,9 @@ const Engine = (() => {
     const params = []; for (let i = 0, n = e.si_param_count(); i < n; i++) params.push({ symbol: str(e.si_param_symbol(i)), min: e.si_param_min(i), max: e.si_param_max(i), def: e.si_param_def(i), flags: e.si_param_flags(i) });
     return { ...m, module, params, bytes: undefined };
   }
+  // Room EQ's measurement and fit, a module too (no audio: the Room EQ worker in app.js runs it). Kept compiled here.
+  const roomTool = { id: 'si.roomeq', mod: null, error: '' };
+  roomTool.info = () => roomTool.mod ? { id: roomTool.id, name: roomTool.mod.name, version: roomTool.mod.version, source: roomTool.mod.source, error: roomTool.error } : { id: roomTool.id, name: 'Room EQ', version: '', source: 'none', error: roomTool.error || 'not loaded' };
   let fxWorklet = null, fxLoads = 0;
   // Loads (or, after an update, reloads) the newest module of each effect. Resolves to what's running.
   async function loadEffects() {
@@ -111,12 +114,18 @@ const Engine = (() => {
     await fxWorklet;
     const r = await window.desk.fxModules();
     for (const m of (r && r.modules) || []) {
+      if (m.id === roomTool.id) {
+        if (roomTool.mod && roomTool.mod.version === m.version && roomTool.mod.source === m.source) continue;
+        try { roomTool.mod = { id: m.id, name: m.name, version: m.version, source: m.source, module: await WebAssembly.compile(m.bytes) }; roomTool.error = ''; }
+        catch (err) { roomTool.error = String(err.message || err); try { window.desk.log('effect failed to load', m.id, m.version, roomTool.error); } catch (_) {} }
+        continue;
+      }
       const s = slots[m.id]; if (!s) continue;
       if (s.mod && s.mod.version === m.version && s.mod.source === m.source) continue;
       try { s.load(await fxPrepare(m)); } catch (err) { s.error = String(err.message || err); try { window.desk.log('effect failed to load', m.id, m.version, s.error); } catch (_) {} }
     }
     fxLoads++;
-    return [fixer.info(), verb.info()];
+    return effects();
   }
   const fxReady = loadEffects().catch(err => { try { console.warn('Effects unavailable', err); window.desk.log('effects unavailable', String(err.message || err)); } catch (_) {} return []; });
   // The picture of the four bands: each band's level and gain reduction from the Fixer's meters, and the
@@ -611,7 +620,9 @@ const Engine = (() => {
     verb.setBypass(!v.on);
   }
   // What's running: [{ id, name, version, source ('built-in' or 'added'), error }]
-  const effects = () => [fixer.info(), verb.info()];
+  const effects = () => [fixer.info(), verb.info(), roomTool.info()];
+  // The compiled Room EQ module and its version, for the Room EQ worker (null if it didn't load)
+  const roomEqModule = () => roomTool.mod && !roomTool.error ? { module: roomTool.mod.module, version: roomTool.mod.version, source: roomTool.mod.source } : null;
 
   /* ---------- output device ---------- */
   async function outputs() {
@@ -670,5 +681,5 @@ const Engine = (() => {
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
     GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
     get liveStats() { const lufs = fixer.meter('lufs', -70); return { lufs, inLufs: lufs, rider: fixer.meter('rider', 0), gateGr: fixer.meter('gate_gr', 0), deGr: fixer.meter('deess_gr', 0) }; },
-    get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; } };
+    get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; }, get roomEqReady() { return !!roomEqModule(); }, roomEqModule };
 })();

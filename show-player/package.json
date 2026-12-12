@@ -1,7 +1,7 @@
 {
   "name": "recital-show-player",
   "productName": "Recital Show Player",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "Run a dance recital's music and video: playlist with GO, crossfades and fades, cues, props, hot sounds, filler music, preflight checks and live status for phones.",
   "main": "main.js",
   "author": "Choreography Workbook",
@@ -9,7 +9,8 @@
   "updates": { "github": "leeerickson/Recital-Show-Player", "tagPrefix": "show-v" },
   "effects": { "github": "leeerickson/SI-VST-Plugins", "assets": [
     { "id": "si.audiofixer", "name": "Audio Fixer", "file": "si-audio-fixer.wasm" },
-    { "id": "si.midverb", "name": "Mid Verb", "file": "si-mid-verb.wasm" } ] },
+    { "id": "si.midverb", "name": "Mid Verb", "file": "si-mid-verb.wasm" },
+    { "id": "si.roomeq", "name": "Room EQ", "file": "si-room-eq.wasm" } ] },
   "private": true,
   "scripts": {
     "start": "electron .",

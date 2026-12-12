@@ -1943,7 +1943,7 @@
       const r = await desk.fxCheck();
       if (!r.ok) { if (byHand) toast(r.error, 6000); return r; }
       if (!r.available) { if (byHand) toast(`The effects are up to date (${fxVersions()}).`, 4000); return r; }
-      if (byHand || !showBusy()) banner('effects', `New StreamingIdiot effects are out: ${r.names.join(' and ')} ${r.version}. You have ${fxVersions()}.`, 'info',
+      if (byHand || !showBusy()) banner('effects', `New StreamingIdiot effects are out: ${r.names.length > 1 ? r.names.slice(0, -1).join(', ') + ' and ' + r.names[r.names.length - 1] : r.names[0]} ${r.version}. You have ${fxVersions()}.`, 'info',
         [{ label: 'Update effects', fn: () => updateEffects() }, { label: 'What\'s new', fn: () => desk.fxPage() }]);
       return r;
     } catch (err) { if (byHand) toast(String(err.message || err), 6000); return { ok: false, error: String(err.message || err) }; }
@@ -3896,10 +3896,15 @@
   // the worker (made when first needed)
   let rqW = null, rqSeq = 0; const rqWait = new Map();
   function rqCall(op, data = {}, transfer = []) {
+    // After an effects update the worker is remade with the new Room EQ module, but only between jobs.
+    const want = E.roomEqModule();
+    if (rqW && want && rqW._mod !== want.module && !rqWait.size && !rqs.running) { try { rqW.terminate(); } catch (_) {} rqW = null; }
     if (!rqW) {
-      rqW = new Worker('js/roomeq-worker.js');
+      if (!want) return Promise.reject(new Error(`the Room EQ module isn't loaded (${(E.effects().find(e => e.id === 'si.roomeq') || {}).error || 'not found'})`));
+      rqW = new Worker('js/roomeq-worker.js'); rqW._mod = want.module;
       rqW.onmessage = e => { const p = rqWait.get(e.data.id); if (!p) return; rqWait.delete(e.data.id); if (e.data.ok) p.res(e.data.result); else p.rej(new Error(e.data.error)); };
       rqW.onerror = e => { const err = new Error(e.message || 'the Room EQ worker stopped'); for (const p of rqWait.values()) p.rej(err); rqWait.clear(); try { rqW.terminate(); } catch (_) {} rqW = null; };
+      rqW.postMessage({ id: ++rqSeq, op: 'init', module: want.module });   // its answer has no waiter; an error shows on the next call
     }
     return new Promise((res, rej) => { const id = ++rqSeq; rqWait.set(id, { res, rej }); rqW.postMessage({ id, op, ...data }, transfer); });
   }

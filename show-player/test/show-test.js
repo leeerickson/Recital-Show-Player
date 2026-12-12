@@ -42,7 +42,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // Effects as a newer release would have them: the built-in modules with every digit of their version made a 9
   const fxNew = {};
-  for (const n of ['si-audio-fixer.wasm', 'si-mid-verb.wasm']) {
+  for (const n of ['si-audio-fixer.wasm', 'si-mid-verb.wasm', 'si-room-eq.wasm']) {
     const b = Buffer.from(fs.readFileSync(path.join(__dirname, '..', 'app', 'modules', n)));
     const inst = new WebAssembly.Instance(new WebAssembly.Module(b), { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 } }), e = inst.exports; e._initialize();
     const mem = new Uint8Array(e.memory.buffer); let ver = ''; for (let p = e.si_version(); mem[p]; p++) ver += String.fromCharCode(mem[p]);
@@ -64,7 +64,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         { tag_name: 'show-v99.0.0-build7', html_url: `${wpUrl}/r/7`, assets: [a('Recital-Show-Player-Setup-99.0.0.exe'), a('Recital-Show-Player-99.0.0-mac.dmg'), a('Recital-Show-Player-99.0.0.AppImage')] },
         { tag_name: 'show-v0.17.1-build30', html_url: `${wpUrl}/r/old`, assets: [] }]); }
       if (req.url === '/fxrelease') { const a = n => ({ name: n, size: fxNew[n].length, browser_download_url: `${wpUrl}/fx/${n}` }); return send(200,
-        { tag_name: 'v9.99.9', html_url: `${wpUrl}/r/fx`, draft: false, prerelease: false, assets: [a('si-audio-fixer.wasm'), a('si-mid-verb.wasm'), { name: 'StreamingIdiot-Plugins-Setup.exe', browser_download_url: `${wpUrl}/dl/x` }] }); }
+        { tag_name: 'v9.99.9', html_url: `${wpUrl}/r/fx`, draft: false, prerelease: false, assets: [a('si-audio-fixer.wasm'), a('si-mid-verb.wasm'), a('si-room-eq.wasm'), { name: 'StreamingIdiot-Plugins-Setup.exe', browser_download_url: `${wpUrl}/dl/x` }] }); }
       if (req.url.startsWith('/fx/')) { const b = fxNew[req.url.slice(4)]; got.fxdl = (got.fxdl || 0) + 1; if (!b) return send(404, {}); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': b.length }); return res.end(b); }
       if (req.url.startsWith('/dl/')) { got.dl = (got.dl || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 }); return res.end(Buffer.alloc(4096, 7)); }
       if (req.url.endsWith('/ping')) return send(200, { ok: true, plugin: 'recital-live', version: '0.1.0', server_now: Date.now() });
@@ -303,25 +303,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const dlFile = fs.readdirSync(dlDir).find(f => /99\.0\.0/.test(f) && !/\.part$/.test(f));
   ok(dlFile && fs.statSync(path.join(dlDir, dlFile)).size === 4096 && /Install/.test(await win.textContent('.banner[data-id="update"]')), `Download fetches the installer for this computer and offers Install (${dlFile || 'nothing'})`);
   await sp(() => document.querySelector('.banner[data-id="update"]') && document.querySelector('.banner[data-id="update"]').remove());
-  // Effects: the Audio Fixer and Mid Verb are the plugins' modules, built in, and update on their own
-  await waitFor(() => SP.E.fixerReady && SP.E.verbReady);
+  // Effects: the Audio Fixer, Mid Verb and Room EQ are the plugins' modules, built in, and update on their own
+  await waitFor(() => SP.E.fixerReady && SP.E.verbReady && SP.E.roomEqReady);
   const fx0 = await sp(() => SP.E.effects());
-  ok(fx0.length === 2 && fx0.every(e => e.source === 'built-in' && /^\d+\.\d+\.\d+$/.test(e.version) && !e.error), `the Audio Fixer and Mid Verb run the plugins' own modules (${fx0.map(e => `${e.name} ${e.version}`).join(', ')})`);
+  ok(fx0.length === 3 && fx0.every(e => e.source === 'built-in' && /^\d+\.\d+\.\d+$/.test(e.version) && !e.error), `the Audio Fixer, Mid Verb and Room EQ run the plugins' own modules (${fx0.map(e => `${e.name} ${e.version}`).join(', ')})`);
   fs.mkdirSync(path.join(tmp, 'data', 'Effects'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'data', 'Effects', 'broken.wasm'), 'not a module');
   const fxc = await sp(() => SP.checkEffects(true));
   const fxBanner = await sp(() => (document.querySelector('.banner[data-id="effects"]') || {}).textContent || '');
-  ok(fxc.ok && fxc.available && fxc.version === '9.99.9' && /Audio Fixer and Mid Verb 9\.99\.9/.test(fxBanner) && /Update effects/.test(fxBanner), `newer effects are offered in their own banner (${fxBanner.slice(0, 90)})`);
+  ok(fxc.ok && fxc.available && fxc.version === '9.99.9' && /Audio Fixer, Mid Verb and Room EQ 9\.99\.9/.test(fxBanner) && /Update effects/.test(fxBanner), `newer effects are offered in their own banner (${fxBanner.slice(0, 90)})`);
   // never during a show; otherwise they download and swap in (the show's state is set just for the moment of the check)
   const fxRefused = await sp(async () => { const st = SP.S.live.state; SP.S.live.state = 'playing'; const p = SP.updateEffects(); SP.S.live.state = st; return { r: await p, v: SP.E.effects().map(e => e.version) }; });
   ok(fxRefused.r === false && !fxRefused.v.includes('9.99.9'), 'effects are not swapped while the show is running');
   await sp(() => { const L = SP.S.live, st = L.state, pl = L.played; L.state = 'idle'; L.played = new Set(); const p = SP.updateEffects(); L.state = st; L.played = pl; return p; });
   await waitFor(() => SP.E.effects().every(e => e.version === '9.99.9'), null, 20000).catch(() => {});
-  const fx1 = await sp(() => ({ e: SP.E.effects(), ready: SP.E.fixerReady && SP.E.verbReady, banner: !!document.querySelector('.banner[data-id="effects"]') }));
+  const fx1 = await sp(() => ({ e: SP.E.effects(), ready: SP.E.fixerReady && SP.E.verbReady && SP.E.roomEqReady, banner: !!document.querySelector('.banner[data-id="effects"]') }));
   const fxFiles = fs.readdirSync(path.join(tmp, 'data', 'Effects')).sort();
   ok(fx1.ready && fx1.e.every(e => e.version === '9.99.9' && e.source === 'added') && !fx1.banner, `Update effects downloads them and swaps them in without restarting (${fx1.e.map(e => `${e.name} ${e.version}`).join(', ')})`);
-  ok(fxFiles.includes('si-audio-fixer-9.99.9.wasm') && fxFiles.includes('si-mid-verb-9.99.9.wasm') && fxFiles.includes('broken.wasm'), `they're kept in the Effects folder, and a file there that isn't an effect is skipped (${fxFiles.join(', ')})`);
+  ok(fxFiles.includes('si-audio-fixer-9.99.9.wasm') && fxFiles.includes('si-mid-verb-9.99.9.wasm') && fxFiles.includes('si-room-eq-9.99.9.wasm') && fxFiles.includes('broken.wasm'), `they're kept in the Effects folder, and a file there that isn't an effect is skipped (${fxFiles.join(', ')})`);
   const fxc2 = await sp(() => SP.checkEffects(false));
   ok(fxc2.ok && !fxc2.available, 'after updating, the same release isn\'t offered again');
+  const rqNew = await sp(async () => { const g = await SP.rqCall('grid'); return { n: g.length, v: SP.E.roomEqModule().version }; });
+  ok(rqNew.n === 240 && rqNew.v === '9.99.9', `Room EQ's measurement runs the updated module (${rqNew.v}, ${rqNew.n}-point grid)`);
 
   // Run sheet: a PDF of the running order with times, cues, props and intermissions
   const rsPath = path.join(tmp, 'Run sheet.pdf');
