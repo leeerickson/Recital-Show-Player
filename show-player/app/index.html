@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: show:; media-src 'self' blob: data: show:; font-src 'self'; connect-src 'self' show: blob: data:; worker-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: show:; media-src 'self' blob: data: show:; font-src 'self'; connect-src 'self' show: blob: data:; worker-src 'self'">
 <title>Recital Show Player</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
@@ -379,6 +379,11 @@
         <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
         <p>Built in: the Room EQ 2.0 plugin's measurement and per-speaker correction, in Settings → EQ. It measures each speaker with a sweep and your measurement mic (the Dayton UMM-6 profile is preloaded) and corrects it with its own filters. <span id="vbRoomState" class="afx-val"></span></p>
         <div class="inline"><button class="btn small" type="button" id="afxRoomCal">Measure the room…</button><button class="btn small" type="button" id="afxRoomEq">Open the Room EQ</button></div>
+      </div>
+      <div class="afx afx-room" id="afxMods">
+        <div class="afx-title"><b>Effect versions</b><span class="afx-by">StreamingIdiot plugins</span></div>
+        <p>The Audio Fixer, Mid Verb and Room EQ are the StreamingIdiot plugins' own processing, and they update separately from the app: newer versions are offered with app updates, or drop a module (<code>.wasm</code>) into the Effects folder. Now running: <span id="fxModInfo" class="afx-val"></span></p>
+        <div class="inline"><button class="btn small" type="button" id="fxModCheck">Check for effect updates</button><button class="btn small" type="button" id="fxModFolder">Open the Effects folder</button></div>
       </div>
       </section>
       <section class="set-pane dlg-grid" data-pane="playback" role="tabpanel" hidden>
