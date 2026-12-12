@@ -1916,6 +1916,7 @@
       if (byHand && !r.ok) toast(r.error, 6000);
     } catch (err) { $('sUpdMsg').textContent = String(err.message || err); }
     finally { upd.checking = false; }
+    await checkEffects(false);
   }
   function offerUpdate(r) {
     const acts = r.canDownload ? [{ label: 'Download', fn: () => downloadUpdate() }] : [];
@@ -1934,6 +1935,28 @@
     if (S.dirty) await save().catch(() => {});
     const r = await desk.updateInstall();
     if (!r.ok) toast(`Couldn't install: ${r.error}`, 6000);
+  }
+  /* Effects updates: newer Audio Fixer and Mid Verb modules from the StreamingIdiot plugins' latest release, offered
+     like app updates (in a banner, never during a show). Updating swaps them in at once, with a short crossfade. */
+  async function checkEffects(byHand) {
+    try {
+      const r = await desk.fxCheck();
+      if (!r.ok) { if (byHand) toast(r.error, 6000); return r; }
+      if (!r.available) { if (byHand) toast(`The effects are up to date (${fxVersions()}).`, 4000); return r; }
+      if (byHand || !showBusy()) banner('effects', `New StreamingIdiot effects are out: ${r.names.length > 1 ? r.names.slice(0, -1).join(', ') + ' and ' + r.names[r.names.length - 1] : r.names[0]} ${r.version}. You have ${fxVersions()}.`, 'info',
+        [{ label: 'Update effects', fn: () => updateEffects() }, { label: 'What\'s new', fn: () => desk.fxPage() }]);
+      return r;
+    } catch (err) { if (byHand) toast(String(err.message || err), 6000); return { ok: false, error: String(err.message || err) }; }
+  }
+  async function updateEffects() {
+    if (showBusy()) { toast('Update the effects after the show: the show is running.', 5000); return false; }
+    banner('effects', 'Downloading the new effects…', 'info');
+    const r = await desk.fxDownload();
+    if (!r.ok) { banner('effects', `The effects update didn't finish: ${r.error}`, 'warn', [{ label: 'Try again', fn: () => updateEffects() }]); return false; }
+    await E.loadEffects(); applySettings();
+    unbanner('effects'); fxModRender();
+    toast(`Effects updated: ${fxVersions()}.`, 5000);
+    return true;
   }
   desk.onUpdateProgress(p => { const b = document.querySelector('.banner[data-id="update"] span'); if (b && p) b.textContent = `Downloading the new version… ${Math.round(p * 100)}%`; });
   on('sUpdCheck', 'click', () => checkUpdates(true));
@@ -3873,10 +3896,15 @@
   // the worker (made when first needed)
   let rqW = null, rqSeq = 0; const rqWait = new Map();
   function rqCall(op, data = {}, transfer = []) {
+    // After an effects update the worker is remade with the new Room EQ module, but only between jobs.
+    const want = E.roomEqModule();
+    if (rqW && want && rqW._mod !== want.module && !rqWait.size && !rqs.running) { try { rqW.terminate(); } catch (_) {} rqW = null; }
     if (!rqW) {
-      rqW = new Worker('js/roomeq-worker.js');
+      if (!want) return Promise.reject(new Error(`the Room EQ module isn't loaded (${(E.effects().find(e => e.id === 'si.roomeq') || {}).error || 'not found'})`));
+      rqW = new Worker('js/roomeq-worker.js'); rqW._mod = want.module;
       rqW.onmessage = e => { const p = rqWait.get(e.data.id); if (!p) return; rqWait.delete(e.data.id); if (e.data.ok) p.res(e.data.result); else p.rej(new Error(e.data.error)); };
       rqW.onerror = e => { const err = new Error(e.message || 'the Room EQ worker stopped'); for (const p of rqWait.values()) p.rej(err); rqWait.clear(); try { rqW.terminate(); } catch (_) {} rqW = null; };
+      rqW.postMessage({ id: ++rqSeq, op: 'init', module: want.module });   // its answer has no waiter; an error shows on the next call
     }
     return new Promise((res, rej) => { const id = ++rqSeq; rqWait.set(id, { res, rej }); rqW.postMessage({ id, op, ...data }, transfer); });
   }
@@ -4546,7 +4574,7 @@
     $('fxOn').onchange = safe(() => { fxSet('on', $('fxOn').checked); box.classList.toggle('off', !f.on); });
     // simple view
     const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
-    $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Adds an octave below your bass', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
+    $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Deepens and fills out your bass: an octave below plus its harmonics', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
     $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
     $('afxRow').replaceChildren(
       K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
@@ -4571,17 +4599,16 @@
         h('div', { class: 'afx-grid' },
           fxKnob({ label: 'Threshold', min: -60, max: 0, step: 0.5, def: d.thr, get: g('thr'), set: st('thr'), fmt: v => `${v} dB` }).el,
           fxKnob({ label: 'Ratio', min: 1, max: 20, step: 0.1, def: d.ratio, get: g('ratio'), set: st('ratio'), fmt: v => `${v.toFixed(1)}:1` }).el,
-          fxKnob({ label: 'Attack', min: 0.5, max: 200, step: 0.5, def: d.att, get: g('att'), set: st('att'), fmt: v => `${v} ms` }).el,
+          fxKnob({ label: 'Attack', min: 0.5, max: 100, step: 0.5, def: d.att, get: g('att'), set: st('att'), fmt: v => `${v} ms` }).el,
           fxKnob({ label: 'Release', min: 10, max: 1000, step: 5, def: d.rel, get: g('rel'), set: st('rel'), fmt: v => `${v} ms` }).el,
           fxKnob({ label: 'Gain', min: -12, max: 12, step: 0.5, def: d.gain, bipolar: true, get: g('gain'), set: st('gain'), fmt: dbTxt }).el,
           fxKnob({ label: 'Width', min: 0, max: 2, step: 0.01, def: d.width, zeroAt: 1, get: g('width'), set: st('width'), fmt: fxPct }).el));
     });
     const xo = (i, lo, hi) => fxKnob({ label: `Crossover ${i + 1}`, min: lo, max: hi, step: lo < 200 ? 1 : 10, def: E.FX_DEFAULT.xover[i], get: () => S.settings.fx.xover[i], set: v => { S.settings.fx.xover[i] = v; applySettings(); saveSettings(); fxRanges(); fxRangeText(); }, fmt: fxHz }).el;
     $('afxBands').replaceChildren(...cols);
-    $('afxMore').replaceChildren(xo(0, 40, 400), xo(1, 400, 4000), xo(2, 2000, 16000),
-      fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
-      fxKnob({ label: 'Depth from', desc: 'Bass below this makes the harmonics', min: 60, max: 200, step: 1, def: 120, get: () => S.settings.fx.depthSrc, set: fs('depthSrc'), fmt: fxHz }).el,
-      fxKnob({ label: 'Air from', desc: 'Highs above this make the octave up (the exciter starts a little lower)', min: 1500, max: 12000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
+    $('afxMore').replaceChildren(xo(0, 40, 500), xo(1, 300, 4000), xo(2, 2000, 14000),
+      fxKnob({ label: 'Weight from', desc: 'Bass below this makes the sub octave and the harmonics (Weight and Depth)', min: 50, max: 250, step: 1, def: 120, get: () => S.settings.fx.weightSrc, set: fs('weightSrc'), fmt: fxHz }).el,
+      fxKnob({ label: 'Air from', desc: 'Highs above this make the octave up and the exciter', min: 2000, max: 10000, step: 50, def: 5000, get: () => S.settings.fx.airSrc, set: fs('airSrc'), fmt: fxHz }).el,
       fxKnob({ label: 'Ceiling', desc: 'The safety limiter', min: -9, max: 0, step: 0.5, def: -1.5, get: () => S.settings.ceiling, set: v => { S.settings.ceiling = v; applySettings(); saveSettings(); }, fmt: v => `${v} dBFS` }).el);
     const humSel = h('select', { id: 'fxHum', 'aria-label': 'Hum' }, ...[['0', 'Off'], ['50', '50 Hz'], ['60', '60 Hz']].map(([v, t]) => h('option', { value: v, selected: String(f.hum || 0) === v }, t)));
     humSel.onchange = safe(() => fxSet('hum', +humSel.value));
@@ -4590,9 +4617,10 @@
       h('div', { class: 'afx-pick' }, h('b', null, 'Hum'), humSel, h('span', null, 'Mains hum and its harmonics (Clean)')),
       fxKnob({ label: 'Gate opens', desc: 'Quieter than this is room noise', min: -80, max: -20, step: 1, def: -50, get: () => S.settings.fx.gateThr, set: fs('gateThr'), fmt: v => `${v} dB` }).el,
       fxKnob({ label: 'Gate closes', desc: 'How fast the noise fades out', min: 20, max: 1000, step: 5, def: 150, get: () => S.settings.fx.gateRel, set: fs('gateRel'), fmt: v => `${v} ms` }).el,
-      fxKnob({ label: 'S sounds', desc: 'Where the S sounds sit (Smooth)', min: 3000, max: 12000, step: 100, def: 6500, get: () => S.settings.fx.deFreq, set: fs('deFreq'), fmt: fxHz }).el,
-      fxKnob({ label: 'Level speed', desc: 'How quickly Level rides', min: 0.5, max: 20, step: 0.5, def: 3, get: () => S.settings.fx.levelSpeed, set: fs('levelSpeed'), fmt: v => `${v} s` }).el);
+      fxKnob({ label: 'S sounds', desc: 'Where the S sounds sit (Smooth)', min: 3000, max: 10000, step: 100, def: 6500, get: () => S.settings.fx.deFreq, set: fs('deFreq'), fmt: fxHz }).el,
+      fxKnob({ label: 'Level speed', desc: 'How quickly Level rides', min: 0.5, max: 10, step: 0.5, def: 3, get: () => S.settings.fx.levelSpeed, set: fs('levelSpeed'), fmt: v => `${v} s` }).el);
     verbRender();
+    fxModRender();
     $('afxRoomCal').onclick = () => rqOpenMeasure();
     $('afxRoomEq').onclick = () => showPane('tone');
     $('vbRoomState').textContent = rqStateText();
@@ -4660,6 +4688,15 @@
     });
   }
 
+  // Which versions of the effects are running, with a check for newer ones and the Effects folder
+  const fxVersions = () => E.effects().map(e => `${e.name} ${e.version || '(not loaded)'}`).join(', ');
+  function fxModRender() {
+    const el = $('fxModInfo'); if (!el) return;
+    el.textContent = E.effects().map(e => e.error ? `${e.name}: ${e.error}` : `${e.name} ${e.version}${e.source === 'added' ? ' (updated)' : ''}`).join(', ');
+    $('fxModCheck').onclick = safe(() => checkEffects(true));
+    $('fxModFolder').onclick = safe(() => desk.fxFolder());
+  }
+
   /* ---------- Mid Verb (on the Audio Fixer page) ---------- */
   const VB_MIN = 20, VB_MAX = 20000, vbX = (f, W) => 12 + (W - 24) * Math.log(f / VB_MIN) / Math.log(VB_MAX / VB_MIN), vbF = (x, W) => VB_MIN * Math.pow(VB_MAX / VB_MIN, clamp((x - 12) / (W - 24), 0, 1));
   const vbSet = (k, v) => { S.settings.verb[k] = v; applySettings(); saveSettings(); };
@@ -4674,13 +4711,13 @@
       VK('mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
       VK('length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
       VK('predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
-      VK('width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 2, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }));
+      VK('width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 1.5, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }));
     const cv = $('vbBand');
     if (!cv._wired) {
       cv._wired = true; cv.tabIndex = 0;
       let drag = null;
       const which = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, W = r.width, v2 = S.settings.verb; return Math.abs(x - vbX(v2.lo, W)) <= Math.abs(x - vbX(v2.hi, W)) ? 'lo' : 'hi'; };
-      const setF = (k, f) => { const v2 = S.settings.verb; f = k === 'lo' ? clamp(f, 40, Math.min(2000, v2.hi / 1.5)) : clamp(f, Math.max(1000, v2.lo * 1.5), 16000); vbSet(k, Math.round(f)); };
+      const setF = (k, f) => { const v2 = S.settings.verb; f = k === 'lo' ? clamp(f, 100, 1000) : clamp(f, 2000, 12000); vbSet(k, Math.round(f)); };
       cv.addEventListener('pointerdown', e => { drag = which(e); fx.vbFocus = drag; cv.setPointerCapture(e.pointerId); cv.focus(); e.preventDefault(); });
       cv.addEventListener('pointermove', e => { if (!drag) return; const r = cv.getBoundingClientRect(); setF(drag, vbF(e.clientX - r.left, r.width)); });
       const end = () => { drag = null; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -5531,7 +5568,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, checkEffects, updateEffects, fxModRender, sdS, sdu, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 

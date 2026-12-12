@@ -50,7 +50,7 @@ const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('
   ok(pub.rev === 1, 'the studio publishes version 1 on the website');
 
   const shows = path.join(tmp, 'shows');
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd'), SHOW_PLAYER_PL_DIR: shows, SHOW_PLAYER_NO_OPEN: '1' } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd'), SHOW_PLAYER_PL_DIR: shows, SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_NO_SPLASH: '1' /* firstWindow is then the main window */ } });
   const win = await app.firstWindow();
   const errs = []; win.on('pageerror', e => errs.push(e.message));
   await win.waitForFunction(() => window.SP);

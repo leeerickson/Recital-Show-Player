@@ -1,14 +1,15 @@
-// Room EQ worker: runs the Room EQ plugin's measurement analysis and correction fit (roomeq-wasm.js, built from
-// show-player/native/roomeq) off the page's thread, so a fit never makes the screen stutter.
+// Room EQ worker: runs the Room EQ plugin's measurement analysis and correction fit (the si-room-eq.wasm module from
+// SI-VST-Plugins, built in or updated with the effects) off the page's thread, so a fit never makes the screen stutter.
 // Messages: { id, op, ... } in, { id, ok, result } or { id, ok: false, error } out.
+//   init    { module }                      → takes the compiled module (WebAssembly.Module); must come first
 //   spec    { fs, sec, levelDb }            → the measurement signal: { total, pre, sweepLen, gap, amp, sweep }
 //   analyse { rec, cal }                    → one measurement: { problem, peakDbfs, noiseDbfs, ch: [L, R] }
 //   fit     { settings, spots, verify, custom } → the correction and everything to draw
 //   curve   { fit, ch, freqs, amount, fs }  → the correction's response (dB) for one speaker
 'use strict';
-function RoomEqCore(bytes) {
+function RoomEqCore(mod) {
   const noop = () => 0;
-  const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), { wasi_snapshot_preview1: { fd_close: noop, fd_seek: noop, fd_write: noop } });
+  const inst = new WebAssembly.Instance(mod instanceof WebAssembly.Module ? mod : new WebAssembly.Module(mod), { wasi_snapshot_preview1: { fd_close: noop, fd_seek: noop, fd_write: noop } });
   const X = inst.exports;
   if (X._initialize) X._initialize();
   const L = i => X.rq_layout(i);
@@ -85,16 +86,14 @@ function RoomEqCore(bytes) {
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { RoomEqCore };
 else {
-  importScripts('roomeq-wasm.js');
-  const bin = atob(self.ROOMEQ_WASM), bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const core = RoomEqCore(bytes);
-  self.ROOMEQ_WASM = null;
+  let core = null;
   self.onmessage = e => {
     const { id, op } = e.data;
     try {
       let result;
-      if (op === 'grid') result = core.grid;
+      if (op === 'init') { core = RoomEqCore(e.data.module); result = true; }
+      else if (!core) throw new Error('the Room EQ module is not loaded');
+      else if (op === 'grid') result = core.grid;
       else if (op === 'spec') { result = core.setSpec(e.data); self.postMessage({ id, ok: true, result }, [result.sweep.buffer]); return; }
       else if (op === 'analyse') { const r = core.analyse(e.data); result = { ...r, spot: core.spotOf(r) }; }
       else if (op === 'fit') result = core.fit(e.data);
