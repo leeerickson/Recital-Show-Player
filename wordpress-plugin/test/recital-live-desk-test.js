@@ -30,7 +30,7 @@ const secs = txt => { const m = /(\d+):(\d+)(?::(\d+))?/.exec(txt || ''); if (!m
   const names = [['Rise Up', 'Senior Jazz', 'Jazz 4'], ['Hallelujah', 'Senior Lyrical', 'Lyrical 3'], ['Happy Feet', 'Tiny Tots Tap', 'Tap 1']];
   const files = names.map(([t], i) => { const f = path.join(tmp, `${t}.wav`); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=${330 + i * 80}:duration=${[30, 40, 50][i]}`, '-af', 'volume=10dB', f]); return f; });
 
-  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd') } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [path.join(root, 'show-player'), '--no-sandbox', `--user-data-dir=${path.join(tmp, 'p')}`], env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'd'), SHOW_PLAYER_NO_SPLASH: '1' /* firstWindow is then the main window */ } });
   const win = await app.firstWindow();
   const errs = []; win.on('pageerror', e => errs.push('desk: ' + e.message));
   await win.waitForFunction(() => window.SP);
