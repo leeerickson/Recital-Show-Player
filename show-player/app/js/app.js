@@ -3912,15 +3912,18 @@
   const rqTargetOf = id => RQ_TARGETS.find(t => t.id === id) || RQ_TARGETS[1];
   // Presets for the kind of speakers (the plugin's limits, boost and cut, for a venue's PA)
   const RQ_PRESETS = [
-    { id: 'pa', name: 'PA speakers', about: 'natural, the usual choice', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0 } },
-    { id: 'small', name: 'Small portable PA', about: 'no bass chasing', v: { target: 'natural', lowLimit: 70, highLimit: 15000, maxBoost: 4, maxCut: 12, amount: 100, bassShelf: 0 } },
-    { id: 'subs', name: 'Full range with subwoofers', about: 'flat, full range', v: { target: 'flat', lowLimit: 30, highLimit: 18000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0 } },
-    { id: 'boomy', name: 'Boomy hall or gym', about: 'tames bass build-up', v: { target: 'natural', lowLimit: 30, highLimit: 16000, maxBoost: 2, maxCut: 18, amount: 100, bassShelf: 0 } },
-    { id: 'cuts', name: 'Cuts only', about: 'never boosts, safest', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 0, maxCut: 12, amount: 100, bassShelf: 0 } },
-    { id: 'gentle', name: 'Gentle touch', about: 'light correction', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 3, maxCut: 8, amount: 60, bassShelf: 0 } }
+    { id: 'pa', name: 'PA speakers', about: 'natural, the usual choice', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0, decay: 70 } },
+    { id: 'small', name: 'Small portable PA', about: 'no bass chasing', v: { target: 'natural', lowLimit: 70, highLimit: 15000, maxBoost: 4, maxCut: 12, amount: 100, bassShelf: 0, decay: 70 } },
+    { id: 'subs', name: 'Full range with subwoofers', about: 'flat, full range', v: { target: 'flat', lowLimit: 30, highLimit: 18000, maxBoost: 6, maxCut: 12, amount: 100, bassShelf: 0, decay: 70 } },
+    { id: 'boomy', name: 'Boomy hall or gym', about: 'tames bass build-up', v: { target: 'natural', lowLimit: 30, highLimit: 16000, maxBoost: 2, maxCut: 18, amount: 100, bassShelf: 0, decay: 100 } },
+    { id: 'cuts', name: 'Cuts only', about: 'never boosts, safest', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 0, maxCut: 12, amount: 100, bassShelf: 0, decay: 70 } },
+    { id: 'gentle', name: 'Gentle touch', about: 'light correction', v: { target: 'natural', lowLimit: 40, highLimit: 16000, maxBoost: 3, maxCut: 8, amount: 60, bassShelf: 0, decay: 70 } }
   ];
-  const RQ_DEFAULT = { on: false, preset: 'pa', ...RQ_PRESETS[0].v, align: true, flip: [false, false], spots: [], checks: [], fit: null, at: 0, mic: '', notes: null };
-  const RQ_PRESET_KEYS = ['target', 'lowLimit', 'highLimit', 'maxBoost', 'maxCut', 'amount', 'bassShelf'];
+  const RQ_DEFAULT = { on: false, preset: 'pa', ...RQ_PRESETS[0].v, align: true, flip: [false, false], spots: [], checks: [], fit: null, at: 0, mic: '', notes: null, wrap: null };
+  // Surround Wrap (the Room EQ plugin's virtual surround on two speakers): its own settings, kept with the room
+  const WRAP_DEFAULT = { amount: 0, rear: 50, height: 30, angle: 30, seat: 1 };
+  const wrapOf = r => ({ ...WRAP_DEFAULT, ...(r && r.wrap || {}) });
+  const RQ_PRESET_KEYS = ['target', 'lowLimit', 'highLimit', 'maxBoost', 'maxCut', 'amount', 'bassShelf', 'decay'];
   function rq() {
     const r = S.settings.room && typeof S.settings.room === 'object' ? S.settings.room : (S.settings.room = {});
     for (const [k, v] of Object.entries(RQ_DEFAULT)) if (r[k] === undefined) r[k] = Array.isArray(v) ? v.slice() : v;
@@ -3945,7 +3948,7 @@
   }
   async function rqGrid() { if (!rqs.grid) rqs.grid = await rqCall('grid'); return rqs.grid; }
   const r2 = v => Math.round(v * 100) / 100;
-  const rqSettings = r => ({ lowLimit: r.lowLimit, highLimit: r.highLimit, maxBoost: r.maxBoost, maxCut: r.maxCut, target: rqTargetOf(r.target).code, bassShelfDb: r.bassShelf || 0, align: r.align !== false, amount: (r.amount == null ? 100 : r.amount) / 100 });
+  const rqSettings = r => ({ lowLimit: r.lowLimit, highLimit: r.highLimit, maxBoost: r.maxBoost, maxCut: r.maxCut, target: rqTargetOf(r.target).code, bassShelfDb: r.bassShelf || 0, align: r.align !== false, amount: (r.amount == null ? 100 : r.amount) / 100, decay: (r.decay == null ? 70 : r.decay) / 100 });
   // Works the correction out again from the spots (no new measurement). Puts it on unless apply is false.
   async function rqRefit({ apply = true, keepChecks = false } = {}) {
     const r = rq();
@@ -4011,9 +4014,9 @@
         if (okL === okR) { rqMsg('Too quiet. Turn the speakers up a little (or move the mic closer) and measure again.', 'bad'); return; }
         // one speaker only (a mono PA fed from one side): the same correction goes on both sides
         const g = okL ? 0 : 1, b = 1 - g; mono = g ? 'R' : 'L';
-        for (const k of ['db', 'arrivalMs', 'polarity', 'thdPct', 'snrDb']) spot[k][b] = Array.isArray(spot[k][g]) ? spot[k][g].slice() : spot[k][g];
+        for (const k of ['db', 'arrivalMs', 'polarity', 'thdPct', 'snrDb', 'modes']) if (spot[k]) spot[k][b] = Array.isArray(spot[k][g]) ? spot[k][g].slice() : spot[k][g];
       }
-      const keep = { db: spot.db.map(d => d.map(r2)), arrivalMs: spot.arrivalMs.map(v => Math.round(v * 1000) / 1000), polarity: spot.polarity, thdPct: spot.thdPct.map(r2), snrDb: spot.snrDb.map(v => Math.round(v * 10) / 10), mono, flip: r.flip.map(Boolean), at: Date.now() };
+      const keep = { db: spot.db.map(d => d.map(r2)), arrivalMs: spot.arrivalMs.map(v => Math.round(v * 1000) / 1000), polarity: spot.polarity, thdPct: spot.thdPct.map(r2), snrDb: spot.snrDb.map(v => Math.round(v * 10) / 10), ...(spot.modes ? { modes: spot.modes.map(l => l.map(m => ({ f: Math.round(m.f * 100) / 100, t60: Math.round(m.t60 * 1000) / 1000, promDb: r2(m.promDb) }))) } : {}), mono, flip: r.flip.map(Boolean), at: Date.now() };
       if (kind === 'check') {
         r.checks.push(keep);
         await rqRefit({ apply: false });
@@ -4088,6 +4091,12 @@
     else if (flipped.length) out.push({ t: `${flipped.length === 2 ? 'Both speakers are' : `The ${side(flipped[0])} speaker is`} flipped here (Polarity), to make up for wiring that's backwards.`, cls: 'info' });
     const tr = fit.trimDb;
     if (Math.abs(res.balanceDb) >= 0.3 && !mono) out.push({ t: `The ${res.balanceDb > 0 ? 'left' : 'right'} speaker was ${Math.abs(res.balanceDb).toFixed(1)} dB louder (evened out${Math.abs(res.balanceDb) > 6 ? ' by up to 3 dB; check the amplifier levels' : ''}).` });
+    // Bass decay, as the plugin words it
+    const dec = (res.decay || []).filter((k, i, a) => a.findIndex(o => Math.abs(k.f / o.f - 1) < 0.03) === i);
+    if (dec.length) {
+      const w = (res.decay || []).reduce((a, k) => k.before > a.before ? k : a);
+      out.push({ t: dec.length === 1 ? `Bass decay: the ${Math.round(w.f)} Hz boom rang ${w.before.toFixed(2)} s. Now about ${w.after.toFixed(2)} s.` : `Bass decay: ${dec.length} booming notes shortened. Worst: ${Math.round(w.f)} Hz, ${w.before.toFixed(2)} s to ${w.after.toFixed(2)} s.` });
+    } else if (!res.modeData && (r.decay == null ? 70 : r.decay) > 0) out.push({ t: 'Measure again to use Bass decay (older measurement).', cls: 'info' });
     const d = res.arrivalDiffMs;
     if (!mono && Math.abs(d) > 0.05) {
       const cm = Math.abs(d) * 34.3, far = d > 0 ? 'right' : 'left', near = d > 0 ? 'left' : 'right';
@@ -4155,6 +4164,22 @@
       glow(avg(res.predicted), res.check ? 'rgba(90,240,196,0.6)' : '#5af0c4', res.check ? 1.6 : 2.2, !res.check);
       if (res.check) glow(avg(res.check), '#ffd666', 2.2, true);
     }
+    // Bass decay: a pink marker at each ringing note it shortens, with the ringing time before and after
+    const shown = [];
+    if (res && r.fit && (r.amount == null ? 100 : r.amount) > 0)
+      for (const d of (res.decay || []).filter(d => chans.includes(d.ch)).sort((a, b) => a.f - b.f)) if (!shown.some(o => Math.abs(d.f / o.f - 1) < 0.03)) shown.push(d);
+    let lastX = -1e9, row = 0;
+    for (const d of shown) {
+      const mx = X(d.f);
+      g.strokeStyle = 'rgba(255,150,214,0.5)'; g.lineWidth = 1.2; g.setLineDash([3, 3]);
+      g.beginPath(); g.moveTo(mx, T + 18); g.lineTo(mx, H - B); g.stroke(); g.setLineDash([]);
+      row = mx - lastX < 92 ? row ^ 1 : 0; lastX = mx;
+      const lb = `${d.before.toFixed(2)} → ${d.after.toFixed(2)} s`, lw = 84, ly = T + 4 + row * 20;
+      g.fillStyle = 'rgba(10,13,21,0.82)'; g.strokeStyle = 'rgba(255,150,214,0.35)'; g.lineWidth = 1;
+      g.beginPath(); g.roundRect ? g.roundRect(mx - lw / 2, ly, lw, 17, 8.5) : g.rect(mx - lw / 2, ly, lw, 17); g.fill(); g.stroke();
+      g.fillStyle = '#ff96d6'; g.textAlign = 'center'; g.fillText(lb, mx, ly + 12); g.textAlign = 'left';
+    }
+    c.dataset.decay = shown.length;
   }
   const RQ_PANEL = `
     <div class="afx afx-rq">
@@ -4169,15 +4194,26 @@
         <canvas class="rq-canvas" aria-label="The room's response, the correction and the result"></canvas>
         <p class="rq-empty" data-rq="empty">Your room will show up here. Measure it in Test &amp; calibrate.</p>
       </div>
-      <p class="rq-legend"><span class="k loud"></span>too loud <span class="k quiet"></span>too quiet <span class="k corr"></span>correction <span class="k pred"></span>predicted <span class="k chk"></span>measured after <span class="k skip"></span>dips left alone <span class="k tgt"></span>target</p>
+      <p class="rq-legend"><span class="k loud"></span>too loud <span class="k quiet"></span>too quiet <span class="k corr"></span>correction <span class="k pred"></span>predicted <span class="k chk"></span>measured after <span class="k skip"></span>dips left alone <span class="k tgt"></span>target<span data-rq="decayKey" hidden> <span class="k decay"></span>bass decay (s)</span></p>
       <div class="rq-ctl">
         <label>Target<select data-rq="target"></select></label>
         <label class="rq-sl">Extra bass <input type="range" min="0" max="8" step="0.5" data-rq="bassShelf"><b data-rq="bassShelfV"></b></label>
         <label class="rq-sl">Strength <input type="range" min="0" max="100" step="5" data-rq="amount"><b data-rq="amountV"></b></label>
+        <label class="rq-sl" title="Shortens bass notes that keep ringing in the room after the music moves on (boom). 0% leaves them alone.">Bass decay <input type="range" min="0" max="100" step="5" data-rq="decay"><b data-rq="decayV"></b></label>
         <label class="rq-cb" title="Delays the nearer speaker so both arrive at the same time where you measured"><input type="checkbox" data-rq="align"> Align speakers</label>
         <label title="For a speaker wired backwards (+ and − swapped) when you can't rewire the room: flips it here, like swapping its wires back. Only the speakers; the stream and recordings aren't affected.">Polarity<select data-rq="flip"><option value="none">Normal</option><option value="L">Flip left</option><option value="R">Flip right</option><option value="both">Flip both</option></select></label>
       </div>
       <ul class="rq-notes" data-rq="notes"></ul>
+      <div class="rq-wrap" data-rq="wrapBox">
+        <div class="rq-wrap-head"><b>Surround Wrap</b><span class="muted">Puts the wide sound (reverb, ambience) beside, behind and above the audience, from the two speakers. Centred sound is untouched.</span></div>
+        <div class="rq-ctl">
+          <label class="rq-sl" title="How much of the wide sound is wrapped around. 0% is off.">Surround Wrap <input type="range" min="0" max="100" step="5" data-rq="wrapAmount"><b data-rq="wrapAmountV"></b></label>
+          <label class="rq-sl" title="How much goes behind the audience">Behind <input type="range" min="0" max="100" step="5" data-rq="wrapRear"><b data-rq="wrapRearV"></b></label>
+          <label class="rq-sl" title="How much goes above the audience">Above <input type="range" min="0" max="100" step="5" data-rq="wrapHeight"><b data-rq="wrapHeightV"></b></label>
+          <label class="rq-sl" title="How far each speaker is from straight ahead, seen from the middle of the audience">Speaker angle <input type="range" min="5" max="45" step="1" data-rq="wrapAngle"><b data-rq="wrapAngleV"></b></label>
+          <label title="Focused: strongest for the middle seats. Wide: gentler, for a wide audience.">Seats<select data-rq="wrapSeat"><option value="0">Focused</option><option value="1">Normal</option><option value="2">Wide</option></select></label>
+        </div>
+      </div>
       <div class="afx-foot"><span class="muted" data-rq="when"></span><span class="grow"></span><button class="btn small" type="button" data-rq="measure">Measure the room…</button><button class="btn small danger" type="button" data-rq="clear">Clear correction</button></div>
     </div>`;
   function rqBuild(host) {
@@ -4189,9 +4225,14 @@
     q('preset').onchange = safe(() => { const p = RQ_PRESETS.find(x => x.id === q('preset').value); if (!p) return; const r = rq(); Object.assign(r, p.v, { preset: p.id }); saveSettings(); rqRender(); rqRefitSoon(); });
     q('on').onchange = safe(() => { const r = rq(); if (!r.fit) { q('on').checked = false; rqOpenMeasure(); return; } r.on = q('on').checked; roomChanged(); applySettings(); saveSettings(); rqRender(); });
     q('target').onchange = safe(() => { const r = rq(); r.target = q('target').value; rqPresetSync(); saveSettings(); rqRender(); rqRefitSoon(); });
-    for (const k of ['bassShelf', 'amount']) {
+    for (const k of ['bassShelf', 'amount', 'decay']) {
       q(k).oninput = safe(() => { const r = rq(); r[k] = +q(k).value; rqPresetSync(); rqRender(true); if (k === 'amount') { applySettings(); } rqRefitSoon(); });
       q(k).onchange = safe(() => saveSettings());
+    }
+    for (const [k, key] of [['wrapAmount', 'amount'], ['wrapRear', 'rear'], ['wrapHeight', 'height'], ['wrapAngle', 'angle'], ['wrapSeat', 'seat']]) {
+      const el = q(k), set = () => { const r = rq(); r.wrap = { ...wrapOf(r), [key]: +el.value }; applySettings(); rqRender(true); };
+      if (el.tagName === 'SELECT') el.onchange = safe(() => { set(); saveSettings(); });
+      else { el.oninput = safe(set); el.onchange = safe(() => saveSettings()); }
     }
     q('align').onchange = safe(() => { const r = rq(); r.align = q('align').checked; applySettings(); saveSettings(); rqRefitSoon(); });
     q('flip').onchange = safe(() => { const r = rq(), v = q('flip').value; r.flip = [v === 'L' || v === 'both', v === 'R' || v === 'both']; applySettings(); saveSettings(); rqRender(); });
@@ -4210,10 +4251,16 @@
       rqBuild(host);
       const q = k => host.querySelector(`[data-rq="${k}"]`);
       q('bassShelfV').textContent = `${r.bassShelf ? '+' : ''}${r.bassShelf} dB`; q('amountV').textContent = `${r.amount}%`;
+      const dv = r.decay == null ? 70 : r.decay, w = wrapOf(r);
+      q('decayV').textContent = `${dv}%`;
+      q('wrapAmountV').textContent = w.amount ? `${w.amount}%` : 'Off'; q('wrapRearV').textContent = `${w.rear}%`; q('wrapHeightV').textContent = `${w.height}%`; q('wrapAngleV').textContent = `${w.angle}°`;
+      q('wrapBox').hidden = !E.wrapReady;
+      q('wrapBox').classList.toggle('off', !w.amount);
       const cnv = host.querySelector('.rq-canvas');
       if (!light) {
         q('preset').value = r.preset || 'custom'; q('on').checked = !!(r.on && r.fit); q('target').value = rqTargetOf(r.target).id;
-        q('bassShelf').value = r.bassShelf; q('amount').value = r.amount; q('align').checked = r.align !== false;
+        q('bassShelf').value = r.bassShelf; q('amount').value = r.amount; q('align').checked = r.align !== false; q('decay').value = dv;
+        q('wrapAmount').value = w.amount; q('wrapRear').value = w.rear; q('wrapHeight').value = w.height; q('wrapAngle').value = w.angle; q('wrapSeat').value = String(w.seat);
         host.querySelector('.afx').classList.toggle('off', !(r.on && r.fit));
         host.querySelectorAll('.rq-view button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === rqs.view)));
         q('empty').hidden = !!(res || r.fit);
@@ -4230,6 +4277,7 @@
       } else if (r.fit) acc = 'Measured earlier';
       q('acc').textContent = acc;
       rqDraw(cnv, res, r, rqs.view);
+      q('decayKey').hidden = !(+cnv.dataset.decay > 0);
     }
     // Test & calibrate: the buttons and the spots
     const go = $('rcGo'); if (!go) return;

@@ -118,6 +118,9 @@ const Engine = (() => {
         if (roomTool.mod && roomTool.mod.version === m.version && roomTool.mod.source === m.source) continue;
         try { roomTool.mod = { id: m.id, name: m.name, version: m.version, source: m.source, module: await WebAssembly.compile(m.bytes) }; roomTool.error = ''; }
         catch (err) { roomTool.error = String(err.message || err); try { window.desk.log('effect failed to load', m.id, m.version, roomTool.error); } catch (_) {} }
+        // Surround Wrap is the same module's live part (modules from 1.12.0 have it)
+        if (!roomTool.error && WebAssembly.Module.exports(roomTool.mod.module).some(x => x.name === 'si_process'))
+          try { wrapFx.load(await fxPrepare(m)); } catch (err) { wrapFx.error = String(err.message || err); try { window.desk.log('Surround Wrap failed to load', m.version, wrapFx.error); } catch (_) {} }
         continue;
       }
       const s = slots[m.id]; if (!s) continue;
@@ -159,7 +162,19 @@ const Engine = (() => {
                         ├─ correction B ─┤
                         └─ straight ─────┘                                              */
   const roomIn = stereo(), roomSum = gain(), roomStraight = gain(1);
-  merger.connect(roomIn); roomIn.connect(roomStraight); roomStraight.connect(roomSum);
+  // Surround Wrap (the Room EQ plugin's virtual surround, from its module) goes just before the correction, as in the
+  // plugin; speakers only, like the correction. Off (bypassed) by default and while the room is being measured.
+  const wrapIn = stereo(), wrapOut = stereo();
+  merger.connect(wrapIn); wrapOut.connect(roomIn);
+  const wrapFx = fxSlot('si.roomeq', wrapIn, wrapOut);
+  let wrapWant = false, wrapMeasuring = false;
+  const wrapBypassUpdate = () => wrapFx.setBypass(!wrapWant || wrapMeasuring);
+  function wrapApply(w) {
+    w = w || {};
+    wrapFx.set({ wrap: +w.amount || 0, wraprear: w.rear == null ? 50 : +w.rear, wrapheight: w.height == null ? 30 : +w.height, spkangle: w.angle == null ? 30 : +w.angle, seat: w.seat == null ? 1 : +w.seat });
+    wrapWant = (+w.amount || 0) > 0; wrapBypassUpdate();
+  }
+  roomIn.connect(roomStraight); roomStraight.connect(roomSum);
   const spkLim = ctx.createDynamicsCompressor();
   spkLim.threshold.value = -0.3; spkLim.knee.value = 0; spkLim.ratio.value = 20; spkLim.attack.value = 0.001; spkLim.release.value = 0.1;
   // Chromium's compressor adds make-up gain ((1/gain at 0 dBFS)^0.6); this takes it back off, so below the threshold nothing changes
@@ -215,6 +230,7 @@ const Engine = (() => {
   function roomApply(r) { roomLast = r; roomSet(r); }
   // Takes the correction out (for measuring the room as it is) and puts it back.
   function roomBypass(b) { roomBypassed = !!b; roomKey = ''; roomSet(roomLast); }
+  function wrapMeasure(b) { wrapMeasuring = !!b; wrapBypassUpdate(); }
   // The correction as built, in dB at the given frequencies, for one speaker (0 left, 1 right). For checks and tests.
   function roomResponse(freqs, ch = 0) {
     const out = freqs.map(() => 0); if (!roomCur) return out;
@@ -372,6 +388,7 @@ const Engine = (() => {
   // kind: tone | pink | sweep | voice ; channel: L | R | both | phase ; levelDb: RMS level in dBFS
   function testStart(kind, channel = 'both', levelDb = -20, { viaGeq = false } = {}) {
     testStop();
+    wrapMeasure(true);   // test sounds skip Surround Wrap, as in the plugin (Left only must stay on the left)
     let src;
     if (kind === 'pink') { pinkBuf = pinkBuf || pinkNoise(); src = ctx.createBufferSource(); src.buffer = pinkBuf; src.loop = true; }
     else {
@@ -395,6 +412,7 @@ const Engine = (() => {
     return src;
   }
   function testStop() {
+    if (!sweepRec) wrapMeasure(false);
     const nodes = testNodes; testNodes = [];
     if (!nodes.length) return;
     ramp(nodes.env.gain, 0, 0.05);
@@ -490,12 +508,12 @@ const Engine = (() => {
     const silent = gain(0); node.connect(silent); silent.connect(ctx.destination);
     micNode.connect(node, 0, 0); refTap.connect(node, 0, 1);
     const env = gain(1); src.connect(env); env.connect(testBus); src.connect(refTap);
-    roomBypass(!through);
+    roomBypass(!through); wrapMeasure(true);
     return new Promise(res => {
       const cleanup = () => {
         try { src.stop(); } catch (_) {} [src, env].forEach(x => { try { x.disconnect(); } catch (_) {} });
         try { micNode.disconnect(node); } catch (_) {} try { refTap.disconnect(node); } catch (_) {} try { node.disconnect(); silent.disconnect(); } catch (_) {}
-        node.port.onmessage = null; sweepRec = null; roomBypass(false);
+        node.port.onmessage = null; sweepRec = null; roomBypass(false); if (!testNodes.length) wrapMeasure(false);
       };
       sweepRec = { cancel: () => { try { node.port.postMessage('stop'); } catch (_) {} cleanup(); res(null); } };
       node.port.onmessage = e => {
@@ -579,6 +597,7 @@ const Engine = (() => {
     updateDuck();
     const rm = s.room;
     roomApply(rm && rm.fit ? { on: !!rm.on, fit: rm.fit, amount: (rm.amount == null ? 100 : +rm.amount) / 100, align: rm.align !== false } : null);
+    wrapApply(rm && rm.wrap);
     speakerFlip(rm && rm.flip);
   }
   const setMasterDb = db => ramp(master.gain, db2g(db), 0.2);
@@ -681,5 +700,6 @@ const Engine = (() => {
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
     GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
     get liveStats() { const lufs = fixer.meter('lufs', -70); return { lufs, inLufs: lufs, rider: fixer.meter('rider', 0), gateGr: fixer.meter('gate_gr', 0), deGr: fixer.meter('deess_gr', 0) }; },
-    get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; }, get roomEqReady() { return !!roomEqModule(); }, roomEqModule };
+    get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; }, get roomEqReady() { return !!roomEqModule(); }, roomEqModule,
+    get wrapReady() { return !!wrapFx.node && !wrapFx.error; }, wrapApply, wrapMeasure, wrapInfo: () => ({ ...wrapFx.info(), bypass: wrapFx.bypass, vals: { ...wrapFx.vals } }) };
 })();
