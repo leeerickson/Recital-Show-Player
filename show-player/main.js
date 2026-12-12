@@ -232,9 +232,11 @@ function createWindow() {
   });
   // Stream Deck plugged straight in (WebHID): the page may open Elgato's Stream Decks, and nothing else over USB.
   const ses = win.webContents.session;
-  ses.setDevicePermissionHandler(d => d.deviceType === 'hid' && d.device && d.device.vendorId === 0x0fd9);
+  // (Elgato's vendor id, and Corsair's for the Galleon K100 SD keyboard's Stream Deck keys.)
+  const isDeck = d => !!d && (d.vendorId === 0x0fd9 || (d.vendorId === 0x1b1c && d.productId === 0x2b18));
+  ses.setDevicePermissionHandler(d => d.deviceType === 'hid' && isDeck(d.device));
   ses.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'hid' ? !details || !details.deviceType || details.deviceType === 'hid' : true);
-  ses.on('select-hid-device', (e, details, cb) => { e.preventDefault(); const d = (details.deviceList || []).find(x => x.vendorId === 0x0fd9); cb(d ? d.deviceId : ''); });
+  ses.on('select-hid-device', (e, details, cb) => { e.preventDefault(); const d = (details.deviceList || []).find(isDeck); cb(d ? d.deviceId : ''); });
   // The main window stays hidden behind the splash screen until the page says it has finished opening
   // (or 25 seconds at most, so a problem can never leave the app invisible).
   createSplash();
