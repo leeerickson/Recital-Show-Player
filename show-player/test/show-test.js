@@ -40,6 +40,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const logoPng = path.join(media, 'Studio Logo.png'); execFileSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=#E8508A:s=400x160:d=1', '-frames:v', '1', logoPng]);
   const longVideo = ff('Long Video.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=20', '-f', 'lavfi', '-i', 'sine=frequency=700:duration=20', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']);
 
+  // Effects as a newer release would have them: the built-in modules with every digit of their version made a 9
+  const fxNew = {};
+  for (const n of ['si-audio-fixer.wasm', 'si-mid-verb.wasm']) {
+    const b = Buffer.from(fs.readFileSync(path.join(__dirname, '..', 'app', 'modules', n)));
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(b), { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 } }), e = inst.exports; e._initialize();
+    const mem = new Uint8Array(e.memory.buffer); let ver = ''; for (let p = e.si_version(); mem[p]; p++) ver += String.fromCharCode(mem[p]);
+    const i = b.indexOf(Buffer.from('\0' + ver + '\0', 'latin1'));
+    if (i < 0) throw new Error(`can't find the version of ${n}`);
+    for (let k = 1; k <= ver.length; k++) if (b[i + k] !== 46) b[i + k] = 57;
+    fxNew[n] = b;
+  }
+
   // Stand-in WordPress site: records what the desk sends.
   const got = { program: [], status: [], badKey: 0 };
   const wp = http.createServer((req, res) => {
@@ -51,6 +63,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         { tag_name: 'recital-live-v9.9.9-build1', html_url: `${wpUrl}/r/plugin`, assets: [] },
         { tag_name: 'show-v99.0.0-build7', html_url: `${wpUrl}/r/7`, assets: [a('Recital-Show-Player-Setup-99.0.0.exe'), a('Recital-Show-Player-99.0.0-mac.dmg'), a('Recital-Show-Player-99.0.0.AppImage')] },
         { tag_name: 'show-v0.17.1-build30', html_url: `${wpUrl}/r/old`, assets: [] }]); }
+      if (req.url === '/fxrelease') { const a = n => ({ name: n, size: fxNew[n].length, browser_download_url: `${wpUrl}/fx/${n}` }); return send(200,
+        { tag_name: 'v9.99.9', html_url: `${wpUrl}/r/fx`, draft: false, prerelease: false, assets: [a('si-audio-fixer.wasm'), a('si-mid-verb.wasm'), { name: 'StreamingIdiot-Plugins-Setup.exe', browser_download_url: `${wpUrl}/dl/x` }] }); }
+      if (req.url.startsWith('/fx/')) { const b = fxNew[req.url.slice(4)]; got.fxdl = (got.fxdl || 0) + 1; if (!b) return send(404, {}); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': b.length }); return res.end(b); }
       if (req.url.startsWith('/dl/')) { got.dl = (got.dl || 0) + 1; res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': 4096 }); return res.end(Buffer.alloc(4096, 7)); }
       if (req.url.endsWith('/ping')) return send(200, { ok: true, plugin: 'recital-live', version: '0.1.0', server_now: Date.now() });
       const m = /\/shows\/([^/]+)\/(program|status)$/.exec(req.url);
@@ -68,7 +83,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--user-data-dir=${path.join(tmp, 'profile')}`],
-    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases` }
+    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases`, SHOW_PLAYER_EFFECTS_URL: `${wpUrl}/fxrelease` }
   });
   let win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app); // the main window, not the startup splash
   const errors = []; const watch = w => w.on('pageerror', e => errors.push(e.message));
@@ -288,6 +303,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const dlFile = fs.readdirSync(dlDir).find(f => /99\.0\.0/.test(f) && !/\.part$/.test(f));
   ok(dlFile && fs.statSync(path.join(dlDir, dlFile)).size === 4096 && /Install/.test(await win.textContent('.banner[data-id="update"]')), `Download fetches the installer for this computer and offers Install (${dlFile || 'nothing'})`);
   await sp(() => document.querySelector('.banner[data-id="update"]') && document.querySelector('.banner[data-id="update"]').remove());
+  // Effects: the Audio Fixer and Mid Verb are the plugins' modules, built in, and update on their own
+  await waitFor(() => SP.E.fixerReady && SP.E.verbReady);
+  const fx0 = await sp(() => SP.E.effects());
+  ok(fx0.length === 2 && fx0.every(e => e.source === 'built-in' && /^\d+\.\d+\.\d+$/.test(e.version) && !e.error), `the Audio Fixer and Mid Verb run the plugins' own modules (${fx0.map(e => `${e.name} ${e.version}`).join(', ')})`);
+  fs.mkdirSync(path.join(tmp, 'data', 'Effects'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'data', 'Effects', 'broken.wasm'), 'not a module');
+  const fxc = await sp(() => SP.checkEffects(true));
+  const fxBanner = await sp(() => (document.querySelector('.banner[data-id="effects"]') || {}).textContent || '');
+  ok(fxc.ok && fxc.available && fxc.version === '9.99.9' && /Audio Fixer and Mid Verb 9\.99\.9/.test(fxBanner) && /Update effects/.test(fxBanner), `newer effects are offered in their own banner (${fxBanner.slice(0, 90)})`);
+  // never during a show; otherwise they download and swap in (the show's state is set just for the moment of the check)
+  const fxRefused = await sp(async () => { const st = SP.S.live.state; SP.S.live.state = 'playing'; const p = SP.updateEffects(); SP.S.live.state = st; return { r: await p, v: SP.E.effects().map(e => e.version) }; });
+  ok(fxRefused.r === false && !fxRefused.v.includes('9.99.9'), 'effects are not swapped while the show is running');
+  await sp(() => { const L = SP.S.live, st = L.state, pl = L.played; L.state = 'idle'; L.played = new Set(); const p = SP.updateEffects(); L.state = st; L.played = pl; return p; });
+  await waitFor(() => SP.E.effects().every(e => e.version === '9.99.9'), null, 20000).catch(() => {});
+  const fx1 = await sp(() => ({ e: SP.E.effects(), ready: SP.E.fixerReady && SP.E.verbReady, banner: !!document.querySelector('.banner[data-id="effects"]') }));
+  const fxFiles = fs.readdirSync(path.join(tmp, 'data', 'Effects')).sort();
+  ok(fx1.ready && fx1.e.every(e => e.version === '9.99.9' && e.source === 'added') && !fx1.banner, `Update effects downloads them and swaps them in without restarting (${fx1.e.map(e => `${e.name} ${e.version}`).join(', ')})`);
+  ok(fxFiles.includes('si-audio-fixer-9.99.9.wasm') && fxFiles.includes('si-mid-verb-9.99.9.wasm') && fxFiles.includes('broken.wasm'), `they're kept in the Effects folder, and a file there that isn't an effect is skipped (${fxFiles.join(', ')})`);
+  const fxc2 = await sp(() => SP.checkEffects(false));
+  ok(fxc2.ok && !fxc2.available, 'after updating, the same release isn\'t offered again');
 
   // Run sheet: a PDF of the running order with times, cues, props and intermissions
   const rsPath = path.join(tmp, 'Run sheet.pdf');
@@ -434,7 +468,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.keyboard.press('Escape');
 
   // Audio Fixer: width (a left-only 1 kHz tone at the output meters), Weight, Air, Glue, Tone, and the panel
-  ok(await sp(() => SP.E.subReady), 'the Weight (sub octave) worklet loaded');
+  ok(await sp(() => SP.E.fixerReady), 'the Audio Fixer module is running');
   const levels = await sp(async () => {
     const E = SP.E, ctx = E.ctx, n = ctx.sampleRate * 2;
     const make = (chans, hz = 1000, amp = 0.2) => { const b = ctx.createBuffer(chans, n, ctx.sampleRate); const d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = amp * Math.sin(2 * Math.PI * hz * i / ctx.sampleRate); return b; };
@@ -491,14 +525,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(levels.sub1.sp[0] - levels.sub0.sp[0] > 12, `Weight adds an octave below: 40 Hz rises ${db(levels.sub1.sp[0] - levels.sub0.sp[0])} dB for an 80 Hz note`);
   ok(levels.sub3.sp[0] > levels.sub3.sp[1] - 8 && levels.sub1.sp[0] > levels.sub1.sp[1] - 2, `Weight is clearly there: the sub note is ${db(levels.sub3.sp[0] - levels.sub3.sp[1])} dB against the bass at 30%, ${db(levels.sub1.sp[0] - levels.sub1.sp[1])} dB at 100%`);
   ok(levels.air3.sp[1] > levels.air3.sp[0] - 14 && levels.air1.sp[1] > levels.air1.sp[0] - 8, `Air is clearly there: the octave up is ${db(levels.air3.sp[1] - levels.air3.sp[0])} dB against the highs at 30%, ${db(levels.air1.sp[1] - levels.air1.sp[0])} dB at 100%`);
-  ok(await sp(() => SP.E.depthReady), 'the Depth (bass harmonics) worklet loaded');
   const hm = v => Math.max(v.sp[1], v.sp[2], v.sp[3]);
   console.log(`INFO depth (60 Hz note): ${['dep0', 'dep3', 'dep1', 'depQ'].map(k => `${k} ${levels[k].sp.map(db).join('/')}`).join(' | ')}`);
   ok(hm(levels.dep1) - hm(levels.dep0) > 20 && hm(levels.dep1) > levels.dep1.sp[0] - 6, `Depth adds the bass's harmonics: for a 60 Hz note, 120-240 Hz rises ${db(hm(levels.dep1) - hm(levels.dep0))} dB, to ${db(hm(levels.dep1) - levels.dep1.sp[0])} dB against the note`);
   ok(hm(levels.dep3) > levels.dep3.sp[0] - 12, `at 30% the harmonics are clearly there (${db(hm(levels.dep3) - levels.dep3.sp[0])} dB against the note)`);
   ok(levels.dep1.sp[4] < hm(levels.dep1) - 15, `Depth stays in the 90-320 Hz range (500 Hz is ${db(hm(levels.dep1) - levels.dep1.sp[4])} dB under the harmonics)`);
   ok(Math.abs((hm(levels.depQ) - levels.depQ.sp[0]) - (hm(levels.dep1) - levels.dep1.sp[0])) < 3, `a quiet bass gets the same mix of harmonics as a loud one (${db(hm(levels.depQ) - levels.depQ.sp[0])} vs ${db(hm(levels.dep1) - levels.dep1.sp[0])} dB)`);
-  ok(await sp(() => SP.E.excReady), 'the Air exciter worklet loaded');
   console.log(`INFO air exciter (3.5 kHz note): ${['ex0', 'ex1'].map(k => `${k} ${levels[k].sp.map(db).join('/')}`).join(' | ')}; 12 kHz ${db(levels.lift0.sp[0])} -> ${db(levels.lift1.sp[0])}`);
   ok(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]) > 15, `Air's exciter adds harmonics in the high end: for a 3.5 kHz note, 7-10.5 kHz rises ${db(Math.max(levels.ex1.sp[1], levels.ex1.sp[2]) - Math.max(levels.ex0.sp[1], levels.ex0.sp[2]))} dB`);
   ok(levels.lift1.sp[0] - levels.lift0.sp[0] > 2.5 && levels.lift1.sp[0] - levels.lift0.sp[0] < 6.5, `Air's gentle lift raises 12 kHz by ${db(levels.lift1.sp[0] - levels.lift0.sp[0])} dB`);
@@ -527,7 +559,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(mig[2].clean === 0 && mig[2].hum === 60 && mig[2].lufs === -16, 'Fixer settings saved by the last version get the new live tools, off');
   ok(mig[2].air === 0.4 && mig[2].bands[0].thr === -30 && mig[2].bands[0].ratio === 2.5 && mig[2].bands.length === 4 && mig[2].xover.length === 3, 'saved Fixer settings fill in anything missing');
 
-  ok(await sp(() => SP.E.liveReady), 'the live tools (gate, de-esser, level rider) loaded');
+  ok(await sp(() => SP.E.fixerReady), 'the live tools (gate, de-esser, level rider) are in the Audio Fixer module');
   const live = await sp(async () => {
     const E = SP.E, ctx = E.ctx, n = ctx.sampleRate * 8;
     const make = (hz, amp) => { const b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = amp * Math.sin(2 * Math.PI * hz * i / ctx.sampleRate); return b; };
@@ -611,7 +643,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => { SP.S.settings.verb = { ...SP.E.VERB_DEFAULT }; SP.applySettings(); SP.verbRender(); });
   await win.click('.afx-seg button[data-view=detailed]');
   ok(await win.isVisible('#afxDetail') && !(await win.isVisible('#afxSimple')), 'Detailed shows every band');
-  ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 7, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources (Weight, Depth, Air) and ceiling');
+  ok((await win.$$('#afxBands .afx-knob')).length === 24 && (await win.$$('#afxMore .afx-knob')).length === 6, 'each band has threshold, ratio, attack, release, gain and width, plus crossovers, sources (Weight, Air) and ceiling');
   ok((await win.textContent('#afxBands')).includes('120 to 1.0k Hz'), 'each band shows its range');
   ok((await win.$$('#afxLiveMore .afx-knob')).length === 5 && await win.isVisible('#fxHum'), 'Detailed has the live tools: low cut, hum, gate opens and closes, S sounds and level speed');
   await win.selectOption('#fxHum', '50');

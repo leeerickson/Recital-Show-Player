@@ -704,6 +704,102 @@ ipcMain.handle('update:install', async () => {
 });
 ipcMain.handle('update:page', () => update.found && shell.openExternal(update.found.page));
 
+/* ---------- effects (StreamingIdiot app modules) ----------
+   The Audio Fixer and Mid Verb are the StreamingIdiot plugins' own processing, as WebAssembly modules built by
+   SI-VST-Plugins (wasm/README.md there). One copy of each ships in app/modules. Newer ones live in the Effects
+   folder (in the app's data folder): downloaded from SI-VST-Plugins' latest release, or dropped in by hand.
+   For each effect the newest valid module wins; one that doesn't load, or speaks an interface version this app
+   doesn't know, is skipped. */
+const FXM = (() => { try { return require('./package.json').effects || {}; } catch (_) { return {}; } })();
+const FX_ABI = 1;
+const fxBuiltinDir = path.join(__dirname, 'app', 'modules');
+const fxUserDir = () => path.join(userDir, 'Effects');
+const fxVer = v => String(v || '').split('.').map(n => +n || 0).concat([0, 0, 0]).slice(0, 3).reduce((a, n) => a * 10000 + n, 0);
+const fxWasi = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => 0 } };
+// Reads a module's id, name, version and interface version. Throws if it isn't a usable module.
+function fxInspect(bytes) {
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), fxWasi), e = inst.exports;
+  if (typeof e.si_abi !== 'function') throw new Error('not a StreamingIdiot effect');
+  if (e._initialize) e._initialize();
+  const str = p => { const b = new Uint8Array(e.memory.buffer); let s = ''; for (let i = p; b[i] && s.length < 200; i++) s += String.fromCharCode(b[i]); return s; };
+  const abi = e.si_abi();
+  if (abi !== FX_ABI) throw new Error(`made for a different app version (interface ${abi})`);
+  for (const k of ['si_init', 'si_set', 'si_get', 'si_process', 'si_in', 'si_out', 'si_bypass', 'si_param_count', 'si_param_symbol']) if (typeof e[k] !== 'function') throw new Error(`missing ${k}`);
+  return { id: str(e.si_id()), name: str(e.si_name()), version: str(e.si_version()) };
+}
+async function fxScan() {
+  const best = {}, problems = [];
+  for (const [dir, source] of [[fxBuiltinDir, 'built-in'], [fxUserDir(), 'added']]) {
+    let names = []; try { names = (await fs.promises.readdir(dir)).filter(n => /\.wasm$/i.test(n)); } catch (_) {}
+    for (const n of names) {
+      const file = path.join(dir, n);
+      try {
+        const bytes = await fs.promises.readFile(file), info = fxInspect(bytes);
+        const cur = best[info.id];
+        if (!cur || fxVer(info.version) > fxVer(cur.version)) best[info.id] = { ...info, source, file, bytes };
+      } catch (err) { problems.push(`${n}: ${friendly(err)}`); }
+    }
+  }
+  if (problems.length) log('effects skipped', problems.join('; '));
+  return { list: Object.values(best), problems };
+}
+ipcMain.handle('fx:modules', async () => {
+  const { list, problems } = await fxScan();
+  log('effects', list.map(m => `${m.id} ${m.version} (${m.source})`).join(', '));
+  return { modules: list.map(m => ({ id: m.id, name: m.name, version: m.version, source: m.source, bytes: m.bytes.buffer.slice(m.bytes.byteOffset, m.bytes.byteOffset + m.bytes.byteLength) })), problems };
+});
+ipcMain.handle('fx:folder', async () => { await fs.promises.mkdir(fxUserDir(), { recursive: true }); return shell.openPath(fxUserDir()); });
+const fxUpd = { found: null, busy: false };
+// Is there a newer release of the effects than the ones in use? Only full releases count, never test builds.
+ipcMain.handle('fx:check', async () => {
+  if (!FXM.github) return { ok: false, error: 'No effects address is set.' };
+  try {
+    const res = await net.fetch(process.env.SHOW_PLAYER_EFFECTS_URL /* the test's stand-in */ || `https://api.github.com/repos/${FXM.github}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Recital-Show-Player' } });
+    if (res.status === 404) return { ok: true, available: false };
+    if (!res.ok) return { ok: false, error: res.status === 403 ? 'GitHub is limiting checks right now; it tries again later.' : `GitHub answered ${res.status}.` };
+    const r = await res.json();
+    if (!r || r.draft || r.prerelease) return { ok: true, available: false };
+    const version = String(r.tag_name || '').replace(/^v/i, '');
+    const { list } = await fxScan(), have = Object.fromEntries(list.map(m => [m.id, m]));
+    const wanted = (FXM.assets || []).map(a => ({ ...a, asset: (r.assets || []).find(x => x.name === a.file) })).filter(a => a.asset);
+    const newer = wanted.filter(a => !have[a.id] || fxVer(version) > fxVer(have[a.id].version));
+    fxUpd.found = newer.length ? { version, page: r.html_url, items: newer } : null;
+    return { ok: true, available: !!newer.length, version, names: newer.map(a => a.name), page: r.html_url };
+  } catch (err) { return { ok: false, error: `Couldn't reach GitHub (${friendly(err)}).` }; }
+});
+// Downloads the newer modules, checks each one loads and is what it should be, then puts it in the Effects folder.
+ipcMain.handle('fx:download', async () => {
+  const f = fxUpd.found; if (!f) return { ok: false, error: 'There is nothing to download.' };
+  if (fxUpd.busy) return { ok: false, error: 'Already downloading.' };
+  fxUpd.busy = true;
+  try {
+    const dir = fxUserDir(); await fs.promises.mkdir(dir, { recursive: true });
+    const got = [];
+    for (const a of f.items) {
+      const res = await net.fetch(a.asset.browser_download_url, { headers: { 'User-Agent': 'Recital-Show-Player' } });
+      if (!res.ok) throw new Error(`${a.name}: download failed (${res.status})`);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      let info; try { info = fxInspect(bytes); } catch (err) { throw new Error(`${a.name}: ${friendly(err)}`); }
+      if (info.id !== a.id) throw new Error(`${a.name}: the download is a different effect (${info.id})`);
+      got.push({ a, info, bytes });
+    }
+    for (const { a, info, bytes } of got) {
+      const file = path.join(dir, `${a.file.replace(/\.wasm$/i, '')}-${info.version.replace(/[^\d.]/g, '')}.wasm`);
+      await fs.promises.writeFile(file + '.part', bytes); await fs.promises.rename(file + '.part', file);
+      // older downloads of the same effect aren't needed any more (hand-added files are left alone)
+      for (const n of await fs.promises.readdir(dir)) {
+        const m = new RegExp(`^${a.file.replace(/\.wasm$/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-([\\d.]+)\\.wasm$`, 'i').exec(n);
+        if (m && fxVer(m[1]) < fxVer(info.version)) await fs.promises.unlink(path.join(dir, n)).catch(() => {});
+      }
+      log('effect updated', info.id, info.version);
+    }
+    fxUpd.found = null;
+    return { ok: true, version: f.version, names: got.map(g => g.a.name) };
+  } catch (err) { log('effects download failed', friendly(err)); return { ok: false, error: friendly(err) }; }
+  finally { fxUpd.busy = false; }
+});
+ipcMain.handle('fx:page', () => fxUpd.found && shell.openExternal(fxUpd.found.page));
+
 // Run sheet: the page builds the sheet as HTML; it's printed to a PDF here (in a hidden window with scripts off),
 // saved where the user chooses and opened.
 ipcMain.handle('runsheet:pdf', async (_e, html, name) => {

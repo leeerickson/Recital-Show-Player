@@ -470,7 +470,7 @@ Open **Settings** with the gear icon or Ctrl+, (comma). The ▲ mark shows the r
 
 Makes the music sound fuller and clearer. Tick **On** to use it. Start with a **Preset** (for example *Dance recital (all-round)* or *Small speakers / portable PA*), then adjust by ear.
 
-- **Weight:** adds deep bass an octave below (needs speakers or a subwoofer that go low).
+- **Weight:** deepens and fills out the bass: an octave below (needs speakers or a subwoofer that go low) plus its harmonics.
 - **Air:** adds sparkle to the top end.
 - **Depth:** makes the bass heard on small speakers.
 - **Glue:** evens out loud and quiet parts.
@@ -484,6 +484,8 @@ Drag a knob up or down, scroll on it or use the arrow keys. Double-click puts it
 **Mid Verb** (further down) adds a little reverb for a very "dead" room. It has its own **On** switch.
 
 ![Mid Verb](docs/help/img/settings-midverb.png)
+
+**Effect versions** (at the bottom of the page): the Audio Fixer and Mid Verb are the StreamingIdiot plugins' own processing, and they get updates of their own. When you check for updates, newer effects are offered in a banner (**Update effects**), never during a show, and swap in straight away with no restart. **Check for effect updates** looks now. **Open the Effects folder** shows where updated effects are kept: you can also drop an effect file (`.wasm`) from a StreamingIdiot Plugins release in there and restart the app.
 
 ## Playback
 

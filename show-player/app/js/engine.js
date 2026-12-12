@@ -1,11 +1,11 @@
 // Audio engine: two show decks (so one song can crossfade into the next), a filler deck,
-// hot sounds with ducking, EQ, the Audio Fixer (4-band compressor, width, sub and air octaves), a safety limiter, L/R balance,
-// meters, test signals and microphone calibration. Uses the Web Audio API only.
+// hot sounds with ducking, EQ, the Audio Fixer and Mid Verb (the StreamingIdiot plugins, run as effect modules), a safety
+// limiter, L/R balance, meters, test signals and microphone calibration. Uses the Web Audio API (and WebAssembly for the effects).
 //
 //  deck A ─┐
 //  deck B ─┼─ program ─ duck ─┐
-//  filler ─┘                  ├─ mix ─ high-pass ─ EQ ×5 ─ 32-band EQ ─┬─ dry ────────┬─ limiter ─ master ─ balance ─ out
-//  hot sounds ─ hotBus ───────┘                           └─ 3-band comp ─┘
+//  filler ─┘                  ├─ mix ─ high-pass ─ EQ ×5 ─ 32-band EQ ─ Audio Fixer ─ Mid Verb ─ limiter ─ master ─ balance ─ out
+//  hot sounds ─ hotBus ───────┘
 //  test signals ───────────────────────────────────────────────────────────────── master
 'use strict';
 const Engine = (() => {
@@ -53,118 +53,86 @@ const Engine = (() => {
     return Array.from(out);
   }
 
-  /* Audio Fixer (the StreamingIdiot plugin's processing): tone tilt, then four bands split by Linkwitz-Riley
-     crossovers (allpass-compensated, so the bands add back up flat), each with its own compressor and stereo
-     width, plus Weight (an octave below the bass) and Air (an octave above the highs). Off = a straight dry path.
-       tone ─┬─ LR4 low/high at X2 ─┬─ allpass X3 ─ split X1 ─ lows, low mids  ─┐
-             │                      └─ allpass X1 ─ split X3 ─ high mids, highs ─┼─ each: compressor ─ gain ─ width ─┐
-             ├─ low-pass (Weight source) ─ sub octave ─ smooth ─ Weight ─────────────────────────────────────────────┤
-             └─ high-pass (Air source) ─ rectify (octave up) ─ high-pass ─ Air ──────────────────────────────────────┴─ sum */
-  const fxDry = gain(1), fxWet = gain(0), fxOut = gain(), limiterIn = fxOut;
-  eqOut.connect(fxDry); fxDry.connect(fxOut);
-  // Butterworth sections. Low/high-pass Q is in dB in Web Audio (−3.01 dB = Q 0.707); all-pass Q is plain.
-  const BW_DB = 20 * Math.log10(Math.SQRT1_2);
-  const biq = (type, f) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = type === 'allpass' ? Math.SQRT1_2 : BW_DB; return n; };
-  const lr4 = (type, f) => { const a = biq(type, f), b = biq(type, f); a.connect(b); return { in: a, out: b, set: v => { a.frequency.value = b.frequency.value = v; } }; };
-  const fxIn = stereo(); eqOut.connect(fxIn);
-  const toneLo = biq('lowshelf', 250), toneHi = biq('highshelf', 4000); toneLo.gain.value = 0; toneHi.gain.value = 0;
-  // Live tools, first in line: Clean's low cut and hum notches here, then the gate, de-esser and level rider (worklet)
-  const cleanHp = [biq('highpass', 10), biq('highpass', 10)];
-  const hum = [1, 2, 3, 4, 5].map(() => { const n = ctx.createBiquadFilter(); n.type = 'peaking'; n.frequency.value = 60; n.Q.value = 18; n.gain.value = 0; return n; });
-  fxIn.connect(cleanHp[0]); cleanHp[0].connect(cleanHp[1]);
-  [cleanHp[1], ...hum].reduce((a, b) => { a.connect(b); return b; });
-  const humOut = hum[hum.length - 1];
-  humOut.connect(toneLo); toneLo.connect(toneHi);
-  let liveNode = null, liveStats = { lufs: -70, inLufs: -70, rider: 0, gateGr: 0, deGr: 0 }, livePending = null;
-  ctx.audioWorklet.addModule('js/live-worklet.js').then(() => {
-    liveNode = new AudioWorkletNode(ctx, 'live-tools', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-    liveNode.port.onmessage = e => { liveStats = e.data; };
-    if (livePending) liveNode.port.postMessage(livePending);
-    humOut.disconnect(); humOut.connect(liveNode); liveNode.connect(toneLo);
-  }).catch(err => { try { console.warn('Live tools unavailable', err); } catch (_) {} });
-  // Weight, Air and Depth are added to the bands after their compressors (fxSum), before the limiter.
-  // Air's gentle lift (a high shelf, rising from about 6 kHz) is on that sum too.
-  const fxSum = gain(), airShelf = ctx.createBiquadFilter(); airShelf.type = 'highshelf'; airShelf.frequency.value = 9000; airShelf.gain.value = 0;
-  fxSum.connect(airShelf); airShelf.connect(fxWet); fxWet.connect(fxOut);
-  // per-band stereo width: mid = (L+R)/2, side = (L-R)/2, L' = mid + side·w, R' = mid - side·w
-  const widthStage = () => {
-    const inp = stereo(), split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2);
-    const lm = gain(0.5), rm = gain(0.5), ls = gain(0.5), rs = gain(-0.5), mid = gain(), side = gain(), w = gain(1), inv = gain(-1);
-    inp.connect(split); split.connect(lm, 0); split.connect(rm, 1); split.connect(ls, 0); split.connect(rs, 1);
-    lm.connect(mid); rm.connect(mid); ls.connect(side); rs.connect(side); side.connect(w);
-    mid.connect(out, 0, 0); mid.connect(out, 0, 1); w.connect(out, 0, 0); w.connect(inv); inv.connect(out, 0, 1);
-    return { in: inp, out, w };
-  };
-  const X = { lowHigh: [lr4('lowpass', 1000), lr4('highpass', 1000)], ap3: biq('allpass', 6000), ap1: biq('allpass', 120),
-    s1: [lr4('lowpass', 120), lr4('highpass', 120)], s3: [lr4('lowpass', 6000), lr4('highpass', 6000)] };
-  toneHi.connect(X.lowHigh[0].in); toneHi.connect(X.lowHigh[1].in);
-  X.lowHigh[0].out.connect(X.ap3); X.ap3.connect(X.s1[0].in); X.ap3.connect(X.s1[1].in);
-  X.lowHigh[1].out.connect(X.ap1); X.ap1.connect(X.s3[0].in); X.ap1.connect(X.s3[1].in);
-  const bandSrc = [X.s1[0].out, X.s1[1].out, X.s3[0].out, X.s3[1].out];
-  const fxBand = bandSrc.map(src => {
-    const c = ctx.createDynamicsCompressor(); c.threshold.value = -24; c.knee.value = 6; c.ratio.value = 1; c.attack.value = 0.01; c.release.value = 0.25;
-    const g = gain(), ws = widthStage();
-    src.connect(c); c.connect(g); g.connect(ws.in); ws.out.connect(fxSum);
-    // for the picture: left and right of this band after everything
-    const sp = ctx.createChannelSplitter(2), aL = ctx.createAnalyser(), aR = ctx.createAnalyser(); aL.fftSize = aR.fftSize = 1024;
-    ws.out.connect(sp); sp.connect(aL, 0); sp.connect(aR, 1);
-    return { c, g, ws, aL, aR, bL: new Float32Array(1024), bR: new Float32Array(1024), lvl: -90, wid: 0 };
-  });
-  // Air: an octave above the highs (full-wave rectifying the highs doubles their frequency)
-  const airSrc = lr4('highpass', 5000), airShape = ctx.createWaveShaper(), airHp1 = biq('highpass', 8000), airHp2 = biq('highpass', 8000), airGain = gain(0);
-  { const n = 2049, cv = new Float32Array(n); for (let i = 0; i < n; i++) cv[i] = Math.abs(i / (n - 1) * 2 - 1); airShape.curve = cv; airShape.oversample = '4x'; }
-  toneHi.connect(airSrc.in); airSrc.out.connect(airShape); airShape.connect(airHp1); airHp1.connect(airHp2); airHp2.connect(airGain); airGain.connect(fxSum);
-  // Air's exciter: harmonics of the highs above ~3 kHz (worklet, stereo), keeping only what lands above ~5 kHz
-  const excSrc = lr4('highpass', 3000), excHp = lr4('highpass', 5000), excGain = gain(0);
-  toneHi.connect(excSrc.in); excHp.out.connect(excGain); excGain.connect(fxSum);
-  // Weight: an octave below the bass (AudioWorklet), smoothed to a round tone and kept above 28 Hz
-  const subSrc = lr4('lowpass', 120), subSmooth = lr4('lowpass', 90), subHp = biq('highpass', 28), subGain = gain(0);
-  toneHi.connect(subSrc.in); subSmooth.out.connect(subHp); subHp.connect(subGain); subGain.connect(fxSum);
-  // Depth: harmonics of the bass (worklet), kept between 90 and 320 Hz
-  const depthSrc = lr4('lowpass', 120), depthHp = lr4('highpass', 90), depthLp = lr4('lowpass', 320), depthGain = gain(0);
-  toneHi.connect(depthSrc.in); depthHp.out.connect(depthLp.in); depthLp.out.connect(depthGain); depthGain.connect(fxSum);
-  let subNode = null, subReady = false, depthNode = null, excNode = null;
-  ctx.audioWorklet.addModule('js/octave-worklet.js').then(() => {
-    subNode = new AudioWorkletNode(ctx, 'sub-octave', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-    subSrc.out.connect(subNode); subNode.connect(subSmooth.in); subReady = true;
-    depthNode = new AudioWorkletNode(ctx, 'bass-harmonics', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-    depthSrc.out.connect(depthNode); depthNode.connect(depthHp.in);
-    excNode = new AudioWorkletNode(ctx, 'high-exciter', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
-    excSrc.out.connect(excNode); excNode.connect(excHp.in);
-  }).catch(err => { try { console.warn('Weight (sub octave) unavailable', err); } catch (_) {} });
-  // Live picture of the four bands: level, stereo width (side against mid) and how much each is compressing.
+  /* Audio Fixer and Mid Verb: the StreamingIdiot plugins' own processing, run as effect modules (WebAssembly built
+     by SI-VST-Plugins, loaded by main.js from app/modules or the Effects folder) in an AudioWorklet each.
+     Settings reach a module by the plugin's parameter symbols, so a newer module with more parameters still works.
+     Off is the plugin's own click-free bypass. While no module is running the sound goes straight through.
+       eqOut ─ Audio Fixer ─ fxOut ─ Mid Verb ─ verbOut ─ limiter */
+  const fxIn = stereo(), fxOut = gain(), verbIn = stereo(), verbOut = gain();
+  eqOut.connect(fxIn); fxOut.connect(verbIn);
+  function fxSlot(id, input, output) {
+    const dry = gain(1); input.connect(dry); dry.connect(output);
+    const s = { id, mod: null, node: null, wet: null, vals: {}, sym: {}, meters: {}, bypass: true, error: '' };
+    s.load = mod => {
+      const sym = {}; mod.params.forEach((p, i) => { sym[p.symbol] = i; });
+      const params = Object.entries(s.vals).filter(([k]) => k in sym).map(([k, v]) => [sym[k], v]);
+      const node = new AudioWorkletNode(ctx, 'si-module', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+        processorOptions: { module: mod.module, params, bypass: s.bypass } });
+      const wet = gain(0), meters = {};
+      node.port.onmessage = e => {
+        const d = e.data || {};
+        if (d.meters) for (const [i, v] of d.meters) meters[i] = v;
+        if (d.error) { s.error = d.error; try { console.warn(`${mod.name} stopped`, d.error); window.desk && window.desk.log('effect error', mod.id, d.error); } catch (_) {} }
+      };
+      input.connect(node); node.connect(wet); wet.connect(output);
+      // crossfade from what was running (nothing, or the older module) to the new one
+      ramp(wet.gain, 1, 0.03); ramp(dry.gain, 0, 0.03);
+      if (s.node) { const on = s.node, ow = s.wet; ramp(ow.gain, 0, 0.03); setTimeout(() => { try { input.disconnect(on); on.disconnect(); ow.disconnect(); on.port.close(); } catch (_) {} }, 300); }
+      Object.assign(s, { mod, node, wet, sym, meters, error: '' });
+    };
+    // values by parameter symbol; only changes are sent
+    s.set = vals => {
+      const list = [];
+      for (const [k, v] of Object.entries(vals)) {
+        if (!isFinite(v) || s.vals[k] === v) continue;
+        s.vals[k] = v; if (k in s.sym) list.push([s.sym[k], v]);
+      }
+      if (s.node && list.length) s.node.port.postMessage({ set: list });
+    };
+    s.setBypass = b => { b = !!b; if (b === s.bypass) return; s.bypass = b; if (s.node) s.node.port.postMessage({ bypass: b }); };
+    s.meter = (k, d = -140) => { const i = s.sym[k], v = i == null ? undefined : s.meters[i]; return isFinite(v) ? v : d; };
+    s.info = () => s.mod ? { id: s.mod.id, name: s.mod.name, version: s.mod.version, source: s.mod.source, error: s.error } : { id, name: id, version: '', source: 'none', error: s.error || 'not loaded' };
+    return s;
+  }
+  const fixer = fxSlot('si.audiofixer', fxIn, fxOut), verb = fxSlot('si.midverb', verbIn, verbOut);
+  const slots = { 'si.audiofixer': fixer, 'si.midverb': verb };
+  const fxWasi = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => 0 } };
+  async function fxPrepare(m) { // compile, and read the parameter table
+    const module = await WebAssembly.compile(m.bytes), inst = await WebAssembly.instantiate(module, fxWasi), e = inst.exports;
+    if (e._initialize) e._initialize();
+    const str = p => { const b = new Uint8Array(e.memory.buffer); let s = ''; for (let i = p; b[i] && s.length < 200; i++) s += String.fromCharCode(b[i]); return s; };
+    const params = []; for (let i = 0, n = e.si_param_count(); i < n; i++) params.push({ symbol: str(e.si_param_symbol(i)), min: e.si_param_min(i), max: e.si_param_max(i), def: e.si_param_def(i), flags: e.si_param_flags(i) });
+    return { ...m, module, params, bytes: undefined };
+  }
+  let fxWorklet = null, fxLoads = 0;
+  // Loads (or, after an update, reloads) the newest module of each effect. Resolves to what's running.
+  async function loadEffects() {
+    if (!fxWorklet) fxWorklet = ctx.audioWorklet.addModule('js/si-module-worklet.js');
+    await fxWorklet;
+    const r = await window.desk.fxModules();
+    for (const m of (r && r.modules) || []) {
+      const s = slots[m.id]; if (!s) continue;
+      if (s.mod && s.mod.version === m.version && s.mod.source === m.source) continue;
+      try { s.load(await fxPrepare(m)); } catch (err) { s.error = String(err.message || err); try { window.desk.log('effect failed to load', m.id, m.version, s.error); } catch (_) {} }
+    }
+    fxLoads++;
+    return [fixer.info(), verb.info()];
+  }
+  const fxReady = loadEffects().catch(err => { try { console.warn('Effects unavailable', err); window.desk.log('effects unavailable', String(err.message || err)); } catch (_) {} return []; });
+  // The picture of the four bands: each band's level and gain reduction from the Fixer's meters, and the
+  // stereo width it is set to (shown only while the band has sound).
+  let fxWidths = [1, 1, 1, 1];
   function fxBands() {
-    return fxBand.map(b => {
-      b.aL.getFloatTimeDomainData(b.bL); b.aR.getFloatTimeDomainData(b.bR);
-      let m = 0, sd = 0; for (let i = 0; i < b.bL.length; i++) { const l = b.bL[i], r = b.bR[i]; m += (l + r) * (l + r); sd += (l - r) * (l - r); }
-      m = Math.sqrt(m / b.bL.length) / 2; sd = Math.sqrt(sd / b.bL.length) / 2;
-      const lvl = g2db(Math.sqrt(m * m + sd * sd)), wid = m + sd > 1e-6 ? sd / (m + sd) : 0;
-      return { level: lvl, width: wid, gr: b.c.reduction || 0 };
+    return [1, 2, 3, 4].map(n => {
+      const level = fixer.meter(`lvl${n}`, -90);
+      return { level, width: level > -59 ? clamp01(0.25 * fxWidths[n - 1]) : 0, gr: -fixer.meter(`gr${n}`, 0) };
     });
   }
+  const clamp01 = v => Math.max(0, Math.min(1, v));
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.15;
   const limiterBypass = gain(0), limiterOn = gain(1);
-  /* Mid Verb: a reverb that stays out of the lows and highs. Pre-delay, a band filter (12 dB/octave each side),
-     a generated room tail, the band filter again (24 dB/octave overall), stereo width, then an equal-power mix. */
-  const verbDry = gain(1), verbWetG = gain(0), verbOut = gain(), verbPre = ctx.createDelay(0.25);
-  const vHp1 = biq('highpass', 300), vLp1 = biq('lowpass', 5000), vHp2 = biq('highpass', 300), vLp2 = biq('lowpass', 5000);
-  const verbConv = ctx.createConvolver(); verbConv.normalize = false;
-  const verbW = widthStage(), verbAn = ctx.createAnalyser(); verbAn.fftSize = 2048; const verbBuf = new Float32Array(2048);
-  fxOut.connect(verbDry); verbDry.connect(verbOut);
-  fxOut.connect(verbPre); verbPre.connect(vHp1); vHp1.connect(vLp1); vLp1.connect(verbConv); verbConv.connect(vHp2); vHp2.connect(vLp2);
-  vLp2.connect(verbW.in); verbW.out.connect(verbWetG); verbWetG.connect(verbOut); verbWetG.connect(verbAn);
-  let verbLen = 0, verbTimer = 0;
-  function verbTail(len) { // decorrelated noise per side, falling 60 dB over the length, scaled to unit energy
-    const sr = ctx.sampleRate, n = Math.max(256, Math.round(sr * len)), b = ctx.createBuffer(2, n, sr);
-    for (let c = 0; c < 2; c++) {
-      const d = b.getChannelData(c); let e = 0;
-      for (let i = 0; i < n; i++) { const t = i / sr, v = (Math.random() * 2 - 1) * Math.exp(-6.91 * t / len) * Math.min(1, t / 0.004); d[i] = v; e += v * v; }
-      const k = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= k;
-    }
-    return b;
-  }
-  function verbLevel() { verbAn.getFloatTimeDomainData(verbBuf); let s = 0; for (const v of verbBuf) s += v * v; return g2db(Math.sqrt(s / verbBuf.length)); }
+  function verbLevel() { return verb.bypass ? -140 : verb.meter('wetlvl', -140); }
   const wideOut = verbOut;
   wideOut.connect(limiter); limiter.connect(limiterOn); wideOut.connect(limiterBypass);
   const master = gain();
@@ -610,54 +578,40 @@ const Engine = (() => {
     bands: [{ thr: -24, ratio: 2.5, att: 30, rel: 300, gain: 0, width: 1 }, { thr: -22, ratio: 2.5, att: 15, rel: 200, gain: 0, width: 1 },
       { thr: -22, ratio: 2.5, att: 8, rel: 150, gain: 0, width: 1.15 }, { thr: -24, ratio: 2.5, att: 4, rel: 120, gain: 0, width: 1.3 }] };
   const cl = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
-  // Glue, Tone and Width (the simple knobs) scale the detailed settings, as in the plugin.
+  // The page's settings, as the plugin's parameters. Glue, Tone and Width scale the detailed settings in the plugin.
+  // The plugin's own limiter stays off: the app's safety limiter (with its Ceiling) comes after Mid Verb.
+  const LUFS_TARGETS = [-14, -16, -18, -23];
   function applyFx(f) {
     const on = !!f.on;
-    ramp(fxDry.gain, on ? 0 : 1, 0.08); ramp(fxWet.gain, on ? 1 : 0, 0.08);
-    const tone = cl(f.tone, -1, 1, 0); ramp(toneLo.gain, -tone * 4, 0.1); ramp(toneHi.gain, tone * 4, 0.1);
-    const xo = (f.xover || FX_DEFAULT.xover), x1 = cl(xo[0], 40, 400, 120), x2 = cl(xo[1], x1 * 1.5, 4000, 1000), x3 = cl(xo[2], x2 * 1.5, 16000, 6000);
-    X.lowHigh[0].set(x2); X.lowHigh[1].set(x2); X.s1[0].set(x1); X.s1[1].set(x1); X.s3[0].set(x3); X.s3[1].set(x3); X.ap1.frequency.value = x1; X.ap3.frequency.value = x3;
-    const scale = cl(f.glue, 0, 1, 0.5) / 0.5, W = cl(f.width, 0, 2, 1), bassC = f.bassCentre !== false;
-    fxBand.forEach((b, i) => {
-      const p = (f.bands || [])[i] || FX_DEFAULT.bands[i];
-      b.c.threshold.value = cl(p.thr, -60, 0, -24);
-      b.c.ratio.value = Math.max(1, Math.min(20, 1 + (cl(p.ratio, 1, 20, 2.5) - 1) * scale));
-      b.c.attack.value = cl(p.att, 0.5, 500, 10) / 1000; b.c.release.value = cl(p.rel, 10, 2000, 200) / 1000;
-      ramp(b.g.gain, db2g(cl(p.gain, -12, 12, 0)), 0.1);
-      let w = Math.min(3, cl(p.width, 0, 2, 1) * W); if (i === 0 && bassC) w = Math.min(1, w); // lows stay centred
-      ramp(b.ws.w.gain, w, 0.1);
-    });
-    subSrc.set(cl(f.weightSrc, 50, 250, 120)); ramp(subGain.gain, Math.pow(cl(f.weight, 0, 1, 0), 0.6) * 1.8, 0.1); // strong early on the knob: 30% is clearly there
-    depthSrc.set(cl(f.depthSrc, 60, 200, 120)); ramp(depthGain.gain, Math.pow(cl(f.depth, 0, 1, 0), 0.6) * 1.6, 0.1);
-    const as = cl(f.airSrc, 1500, 12000, 5000); airSrc.set(as); airHp1.frequency.value = airHp2.frequency.value = Math.min(18000, as * 1.6);
-    const air = cl(f.air, 0, 1, 0);
-    ramp(airGain.gain, Math.pow(air, 0.6) * 4.5, 0.1);
-    excSrc.set(Math.max(1500, as * 0.6)); excHp.set(Math.min(16000, as)); ramp(excGain.gain, Math.pow(air, 0.6) * 0.9, 0.1);
-    ramp(airShelf.gain, air * 4.5, 0.1); // the gentle lift: up to +4.5 dB in the top end, starting around 6 kHz
-    // Live tools. Clean scales the low cut (up to its frequency) and how deep the hum notches go.
-    const clean = cl(f.clean, 0, 1, 0), humHz = f.hum === 50 || f.hum === '50' ? 50 : f.hum === 60 || f.hum === '60' ? 60 : 0;
-    const lc = clean > 0 ? Math.max(10, cl(f.lowCut, 20, 200, 80) * Math.sqrt(clean)) : 10;
-    cleanHp.forEach(n => { n.frequency.value = lc; });
-    hum.forEach((n, i) => { if (humHz) n.frequency.value = humHz * (i + 1); ramp(n.gain, humHz ? -30 * clean / (1 + i * 0.35) : 0, 0.1); });
-    const msg = { clean, gateThr: cl(f.gateThr, -80, -20, -50), gateRel: cl(f.gateRel, 20, 1000, 150), smooth: cl(f.smooth, 0, 1, 0),
-      deFreq: cl(f.deFreq, 3000, 12000, 6500), level: on ? cl(f.level, 0, 1, 0) : 0, target: cl(f.lufs, -30, -8, -16), speed: cl(f.levelSpeed, 0.5, 20, 3) };
-    if (liveNode) liveNode.port.postMessage(msg); else livePending = msg;
+    const xo = (f.xover || FX_DEFAULT.xover), x1 = cl(xo[0], 40, 500, 120), x2 = cl(xo[1], 300, 4000, 1000), x3 = cl(xo[2], 2000, 14000, 6000);
+    const v = { input: 0, output: 0, limiter: 0, ceiling: 0,
+      glue: cl(f.glue, 0, 1, 0.5) * 100, tone: cl(f.tone, -1, 1, 0) * 100, width: cl(f.width, 0, 2, 1) * 100,
+      sub_amt: cl(f.weight, 0, 1, 0) * 100, sub_freq: cl(f.weightSrc, 50, 250, 120), depth: cl(f.depth, 0, 1, 0) * 100,
+      air_amt: cl(f.air, 0, 1, 0) * 100, air_freq: cl(f.airSrc, 2000, 10000, 5000), xover1: x1, xover2: x2, xover3: x3,
+      clean: cl(f.clean, 0, 1, 0) * 100, smooth: cl(f.smooth, 0, 1, 0) * 100, level: cl(f.level, 0, 1, 0) * 100,
+      lowcut: cl(f.lowCut, 20, 200, 80), hum: f.hum == 50 ? 1 : f.hum == 60 ? 2 : 0, gate_thr: cl(f.gateThr, -80, -20, -50),
+      gate_rel: cl(f.gateRel, 20, 1000, 150), deess: cl(f.deFreq, 3000, 10000, 6500), lvl_spd: cl(f.levelSpeed, 0.5, 10, 3) };
+    // the loudness target: the nearest of the plugin's four
+    const lufs = cl(f.lufs, -30, -8, -16); v.lvl_tgt = LUFS_TARGETS.reduce((b, t, i) => Math.abs(t - lufs) < Math.abs(LUFS_TARGETS[b] - lufs) ? i : b, 0);
+    const bassC = f.bassCentre !== false, W = cl(f.width, 0, 2, 1);
+    for (let i = 0; i < 4; i++) {
+      const p = (f.bands || [])[i] || FX_DEFAULT.bands[i], n = i + 1;
+      let w = cl(p.width, 0, 2, 1); if (i === 0 && bassC) w = Math.min(1, w); // lows stay centred
+      Object.assign(v, { [`b${n}_thr`]: cl(p.thr, -60, 0, -24), [`b${n}_ratio`]: cl(p.ratio, 1, 20, 2.5), [`b${n}_att`]: cl(p.att, 0.1, 100, 10),
+        [`b${n}_rel`]: cl(p.rel, 10, 1000, 200), [`b${n}_gain`]: cl(p.gain, -12, 12, 0), [`b${n}_width`]: w * 100 });
+      fxWidths[i] = i === 0 ? w * Math.min(1, W) : Math.min(2.5, w * W);
+    }
+    fixer.set(v); fixer.setBypass(!on);
   }
   const VERB_DEFAULT = { on: false, mix: 0.2, length: 1.8, predelay: 20, width: 1, lo: 300, hi: 5000 };
   function applyVerb(v) {
     v = { ...VERB_DEFAULT, ...(v || {}) };
-    const on = !!v.on, mix = cl(v.mix, 0, 1, 0.2);
-    ramp(verbDry.gain, on ? Math.cos(mix * Math.PI / 2) : 1, 0.08); ramp(verbWetG.gain, on ? Math.sin(mix * Math.PI / 2) : 0, 0.08);
-    verbPre.delayTime.setTargetAtTime(cl(v.predelay, 0, 200, 20) / 1000, now(), 0.02);
-    const lo = cl(v.lo, 40, 2000, 300), hi = Math.max(lo * 1.5, cl(v.hi, 1000, 16000, 5000));
-    [vHp1, vHp2].forEach(n => { n.frequency.value = lo; }); [vLp1, vLp2].forEach(n => { n.frequency.value = hi; });
-    ramp(verbW.w.gain, cl(v.width, 0, 2, 1), 0.1);
-    const len = Math.round(cl(v.length, 0.3, 10, 1.8) * 10) / 10;
-    if (on && len !== verbLen) { // a new tail only when the length changes (and not on every step of a drag)
-      clearTimeout(verbTimer);
-      verbTimer = setTimeout(() => { verbLen = len; verbConv.buffer = verbTail(len); }, verbConv.buffer ? 150 : 0);
-    }
+    const lo = cl(v.lo, 100, 1000, 300), hi = cl(v.hi, 2000, 12000, 5000);
+    verb.set({ mix: cl(v.mix, 0, 1, 0.2) * 100, length: cl(v.length, 0.3, 10, 1.8), predelay: cl(v.predelay, 0, 200, 20), lowcut: lo, highcut: hi, width: cl(v.width, 0, 1.5, 1) * 100 });
+    verb.setBypass(!v.on);
   }
+  // What's running: [{ id, name, version, source ('built-in' or 'added'), error }]
+  const effects = () => [fixer.info(), verb.info()];
 
   /* ---------- output device ---------- */
   async function outputs() {
@@ -714,5 +668,7 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, get liveStats() { return liveStats; }, get liveReady() { return !!liveNode; }, get verbReady() { return !!verbConv.buffer; }, get subReady() { return subReady; }, get depthReady() { return !!depthNode; }, get excReady() { return !!excNode; } };
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
+    get liveStats() { const lufs = fixer.meter('lufs', -70); return { lufs, inLufs: lufs, rider: fixer.meter('rider', 0), gateGr: fixer.meter('gate_gr', 0), deGr: fixer.meter('deess_gr', 0) }; },
+    get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; } };
 })();
