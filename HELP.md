@@ -2,6 +2,8 @@
 
 Everything you need to run a dance recital's music, video and phone updates from one laptop: building the show, setting up the sound at the venue, running it on the night, a backup laptop, and live updates on phones with the Recital Live WordPress plugin.
 
+> **In the app:** this guide's fuller, searchable version, with a tickable show setup tutorial, opens from **Help → Help guide** (or **F1**, or the **?** button in the top bar).
+
 > **How to use this guide.** Part 1 gets you started. Part 2 builds a show step by step. Part 3 sets up the venue. Part 4 is show night. Parts 5 to 7 cover the backup laptop, phones and live streaming. Part 8 explains every Settings screen, and Part 9 is for when something goes wrong.
 
 ---

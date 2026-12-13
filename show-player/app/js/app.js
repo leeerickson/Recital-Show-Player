@@ -2130,9 +2130,23 @@
   on('bAdd', 'click', async () => addFiles(await desk.chooseMedia(), 'show'));
   on('bAddFill', 'click', async () => addFiles(await desk.chooseMedia('Add pre-show and intermission music'), 'filler'));
   desk.onIncomingShow(safe(p => openShow(p)));
+  /* ---------- help guide ----------
+     Opens in its own window (main.js). F1 opens it at the part you're looking at: the open window, or Settings' page. */
+  const HELP_FOR = { dlgTest: 'test', dlgVideo: 'video', dlgSys: 'system-monitor', dlgPreflight: 'preflight-check', dlgWeb: 'website', dlgReh: 'rehearsal',
+    dlgHot: 'hot-setup', dlgWave: 'song-editor', dlgKeys: 'shortcuts', dlgCue: 'cues' };
+  const HELP_PANES = { output: 'settings-output', volume: 'settings-volume', tone: 'settings-eq', fixer: 'settings-fixer', playback: 'settings-playback', phones: 'settings-phones', stream: 'settings-stream', reliability: 'settings-reliability' };
+  function helpTopic() {
+    const open = [...document.querySelectorAll('dialog[open]')].map(d => d.id);
+    if (open.includes('dlgSettings')) return HELP_PANES[setPane] || 'settings';
+    for (const id of open) if (HELP_FOR[id]) return HELP_FOR[id];
+    return tracks().length ? 'welcome' : 'tutorial';
+  }
+  function openHelp(topic) { desk.openHelp(topic || helpTopic()); }
+  on('bHelp', 'click', () => openHelp());
+  document.addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); if (!e.repeat) openHelp(); } }, true);
   desk.onMenu(safe(name => {
     const acts = { new: () => $('bNew').click(), open: () => openShow(), save: () => save(), saveas: () => save(true), add: () => $('bAdd').click(),
-      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), website: () => openWeb(), showmode: () => setShowMode(), keys: () => $('dlgKeys').showModal() };
+      preflight: () => openPreflight(), runsheet: () => printRunSheet(), takeover: () => sbTakeOver('by hand'), test: () => openTest(), settings: () => openSettings(), video: () => toggleVideo(), collect: () => collectFiles(), website: () => openWeb(), showmode: () => setShowMode(), keys: () => $('dlgKeys').showModal(), help: () => openHelp() };
     (acts[name] || (() => {}))();
   }));
 
@@ -5651,7 +5665,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 

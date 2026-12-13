@@ -7,7 +7,7 @@ Run a dance recital's music and video from one laptop, and let teachers, parents
 
 Downloads are on the [Releases](../../releases) page.
 
-**New here? Read the [Help Guide](HELP.md)** (also as a [PDF](docs/Recital-Show-Player-Help.pdf)): building a show step by step, setting up at the venue, show night, the backup laptop, the Recital Live plugin, streaming and every Settings screen.
+**New here? Open the help guide in the app: Help → Help guide, the ? button or F1.** It covers every part of the app with step-by-step instructions and a show setup tutorial you can tick off as you go (source: `show-player/app/help/`). There's also the [Help Guide](HELP.md) (also as a [PDF](docs/Recital-Show-Player-Help.pdf)): building a show step by step, setting up at the venue, show night, the backup laptop, the Recital Live plugin, streaming and every Settings screen.
 
 ## Recital Show Player (`show-player/`)
 
