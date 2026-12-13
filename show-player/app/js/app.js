@@ -2740,6 +2740,7 @@
     nm('sTrimL', 'trimL', -12, 12, ' dB'); nm('sTrimR', 'trimR', -12, 12, ' dB');
     ck('sEqOn', 'eqOn'); ck('sHpf', 'hpf');
     renderGeqSettings();
+    smOpen();
     $('sEq').replaceChildren(...E.EQ_BANDS.map((b, i) => {
       const val = h('span', null, `${S.settings.eq[i] > 0 ? '+' : ''}${S.settings.eq[i]} dB`);
       const inp = h('input', { type: 'range', min: -12, max: 12, step: 0.5, value: S.settings.eq[i], 'aria-label': `EQ ${b.f} Hz` });
@@ -3496,6 +3497,11 @@
     { const r = rq(); if (r.fit && r.on) add('ok', `Room EQ correction is on: ${rqStateText().replace(/^The correction is on: /, '')}`, r.mic ? `Measured with ${r.mic}.` : '');
       else if (r.fit) add('warn', 'Room EQ correction is off', 'It was measured but is switched off. Turn it on in Settings → EQ.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
       else add('ok', 'The room hasn\'t been measured', 'Optional: Room EQ in Test & calibrate tunes the speakers to this room with a microphone.', { label: 'Room EQ', fn: () => { $('dlgPreflight').close(); rqOpenMeasure(); } });
+      { const m = smS(); if (m.on) {
+        if (!sm.running) add('warn', 'Show mic is on but isn\'t listening', sm.err || 'It may still be starting. Check the microphone in Settings → EQ → Show mic.', { label: 'Show mic', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
+        else if (!smBaseline()) add('warn', 'Show mic hasn\'t learned the room yet', 'At sound check, play a song at show level and click Learn the room now (Settings → EQ → Show mic). Otherwise it learns from the first minute of the show.', { label: 'Show mic', fn: () => { $('dlgPreflight').close(); openSettings('tone'); } });
+        else add('ok', 'Show mic is listening', `Room learned ${new Date(smBaseline().at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Touch-ups: ${{ ask: 'ask between numbers', auto: 'automatic between numbers', off: 'only tell me' }[m.touch]}${m.ride ? `; crowd ride up to +${m.rideMax} dB` : ''}.`);
+      } }
       if (S.settings.sdUsbOn !== false && sdu.devices.length) add('ok', `${sdu.devices.map(d => d.name).join(' and ')} connected (USB)`, 'Its keys run the show. Stop needs a half-second hold.');
       if (S.settings.sdOn !== false && sdS.clients) add('ok', 'Stream Deck connected', 'Its keys run the show. Stop needs a half-second hold.');
       if (S.settings.lpOn !== false && lp.devices.length) add('ok', `${lp.devices.join(' and ')} connected`, 'The pads run the show. Stop needs a half-second hold.');
@@ -4413,6 +4419,256 @@
   on('rcReset', 'click', () => rqStartOver());
   on('rcStop', 'click', () => { if (rqs.running) rqs.abort = true; E.sweepStop(); E.testStop(); });
   window.addEventListener('resize', () => { if ($('dlgTest').open || $('dlgSettings').open) rqRender(true); });
+
+  /* ---------- show mic (live room monitoring) ----------
+     The Room EQ microphone left where the audience sits, during the show. The analysis (showmic-dsp.js, in its
+     own worker; the audio reaches it straight from the audio thread) reports twice a second; this decides what
+     to do about it, always gently:
+       watch     the room against sound check (learned once, kept with the room); a touch-up of five broad
+                 filters, at most ±3 dB, offered or applied only between numbers, gliding in over 4 s;
+       ride      the music raised at most rideMax dB, half a dB per 10 s at most, while the crowd is loud against
+                 it, and back down when they quiet; held while the speaker limiter is working;
+       ring      a microphone on the mixer starting to feed back: a banner with its pitch;
+       speakers  one speaker gone quiet, both much quieter, the two now cancelling (one rewired): a banner.
+     It gives way before the music: an audio dropout pauses it for a minute; a busy computer (screen pauses,
+     a busy processor, or the analysis itself taking long) makes it look at every 2nd, 4th or 8th frame. Each
+     part has its own switch; touch-up and ride glide back to nothing when turned off. */
+  const SM_DEFAULT = { on: false, mic: '', watch: true, touch: 'ask', ride: true, rideMax: 3, ring: true, spk: true };
+  const SM_BANDS = Array.from({ length: 25 }, (_, i) => 1000 * Math.pow(2, (i - 13) / 3));
+  const SM_TARGET_SNR = 20; // how far the music should stay above the crowd at the mic (dB)
+  function smS() {
+    const s = S.settings.showMic && typeof S.settings.showMic === 'object' ? S.settings.showMic : (S.settings.showMic = {});
+    for (const [k, v] of Object.entries(SM_DEFAULT)) if (s[k] === undefined) s[k] = v;
+    return s;
+  }
+  const sm = { running: false, starting: null, rep: null, label: '', err: '', every: 1, pauseUntil: 0, pauseWhy: '', calmSince: 0, glitchSeen: 0,
+    ride: 0, snr: null, driftSince: 0, offeredKey: '', snoozeKey: '', cnt: { L: 0, R: 0, both: 0, pol: 0, ok: 0, silent: 0 }, ringOffAt: 0, ringLogged: {}, learnAuto: false, lastRep: 0, busy: 0, lastingMs: 30000 };
+  const smBaseline = () => rq().live || null;
+  const smPlaying = () => S.live.state === 'playing';
+  async function smStart() {
+    const s = smS(); if (sm.running || sm.starting) return sm.starting;
+    sm.starting = (async () => {
+      try {
+        const r = await E.showMicStart({ deviceId: s.mic || undefined, baseline: smBaseline(), onReport: safe(smOnMsg) });
+        Object.assign(sm, { running: true, label: r.label, err: '', every: 1, lastRep: performance.now(), learnAuto: !smBaseline() });
+        unbanner('showmic-mic');
+        log('show mic on', r.label, smBaseline() ? 'room learned ' + new Date(smBaseline().at).toISOString() : 'room not learned yet');
+      } catch (err) { sm.err = String(err && err.message || err); sm.errAt = performance.now(); log('show mic failed', sm.err); }
+      finally { sm.starting = null; smRender(); }
+    })();
+    return sm.starting;
+  }
+  function smStop(why = '') {
+    if (!sm.running) return;
+    E.showMicStop(); sm.running = false; sm.rep = null; sm.snr = null;
+    smRideTo(0, 8); if (E.touchNow.some(g => g)) E.touchSet([0, 0, 0, 0, 0], 8);
+    ['showmic-ring', 'showmic-spk', 'showmic-room', 'showmic-mic'].forEach(unbanner);
+    log('show mic off', why); smRender();
+  }
+  function smRideTo(db, sec = 1) { sm.ride = db; E.rideSet(db, sec); }
+  function smOnMsg(d) {
+    if (d.error) { sm.err = d.error; log('show mic analysis error', d.error); smRender(); return; }
+    if (!d.report) return;
+    sm.lastRep = performance.now();
+    const rep = sm.rep = d.report, s = smS();
+    if (rep.learned) {
+      rq().live = rep.learned; roomChanged(); saveSettings(); sm.learnAuto = false;
+      log('show mic learned the room', { delayMs: rep.delayMs, during: smPlaying() ? 'show' : 'sound check' });
+      toast('The show mic has learned how the room sounds. It will watch for changes from now on.', 5000);
+    }
+    smBackoff(rep);
+    // nothing learned yet: learn from the first minute of music
+    if (sm.learnAuto && rep.music && !rep.baseline && !rep.learning && rep.delayMs != null) { E.showMicCmd({ op: 'learn', sec: 60 }); sm.learnAuto = false; log('show mic learning the room'); }
+    const t = performance.now();
+    // --- the room: a touch-up between numbers ---
+    if (s.watch && rep.drift && rep.touch) {
+      sm.driftSince = rep.driftMax >= 2 ? sm.driftSince || t : 0;
+      const target = rep.touch.gains.map(g => clamp(g, -3, 3)), cur = E.touchNow, diff = Math.max(...target.map((g, i) => Math.abs(g - cur[i])));
+      const key = target.map(g => Math.round(g)).join(',');
+      sm.target = target;
+      const lasting = (sm.driftSince && t - sm.driftSince > sm.lastingMs) || (rep.driftMax < 1.5 && cur.some(g => Math.abs(g) >= 1)); // a real change in the room, or it's back to how it was
+      if (diff >= 1 && lasting && !smPlaying() && key !== sm.snoozeKey) {
+        if (s.touch === 'auto') { smApplyTouch(target, 'automatic'); }
+        else if (s.touch === 'ask' && key !== sm.offeredKey) {
+          sm.offeredKey = key;
+          banner('showmic-room', `The room sounds different from sound check: ${smDriftWords(rep.drift)}. A gentle touch-up (at most 3 dB) would bring it back.`, 'info',
+            [{ label: 'Touch up', fn: safe(() => { unbanner('showmic-room'); smApplyTouch(sm.target || target, 'asked'); }) }, { label: 'Not now', fn: () => { sm.snoozeKey = key; unbanner('showmic-room'); } }]);
+        }
+      }
+      if (diff < 1) unbanner('showmic-room');
+    }
+    // --- the crowd: ride the music a little ---
+    if (s.ride && rep.crowd && rep.music && rep.delayMs != null) {
+      sm.snr = sm.snr == null ? rep.crowd.snrDb : sm.snr + (rep.crowd.snrDb - sm.snr) * 0.07;
+      let want = sm.ride;
+      if (sm.snr < SM_TARGET_SNR - 3) want = Math.min(s.rideMax, sm.ride + 0.025);
+      else if (sm.snr > SM_TARGET_SNR + 5 && sm.ride > 0) want = Math.max(0, sm.ride - 0.025);
+      if (want > sm.ride && E.speakerLimiterGr() < -1) want = sm.ride; // the limiter is already working: no louder
+      want = Math.min(want, s.rideMax);
+      if (Math.abs(want - sm.ride) > 1e-6) { smRideTo(+want.toFixed(3), 0.6); if (Math.abs(Math.round(want * 2) - Math.round(sm.loggedRide * 2 || 0)) >= 1) { sm.loggedRide = want; log('show mic ride', want.toFixed(1) + ' dB', 'crowd ' + sm.snr.toFixed(1) + ' dB below the music'); } }
+    } else if (!s.ride && sm.ride) smRideTo(0, 8);
+    // --- feedback ---
+    if (s.ring && rep.ringing && rep.ringing.length) {
+      const f = rep.ringing[0].f, txt = hz(f);
+      banner('showmic-ring', `Feedback starting: a steady ${txt} tone. A microphone on the mixer is ringing: pull it down, or cut ${txt} on its EQ.`, 'warn');
+      sm.ringOffAt = t + 4000;
+      if (!sm.ringLogged[Math.round(f / 20)] || t - sm.ringLogged[Math.round(f / 20)] > 30000) { sm.ringLogged[Math.round(f / 20)] = t; log('show mic feedback', f + ' Hz', rep.ringing[0]); }
+    } else if (sm.ringOffAt && t > sm.ringOffAt) { unbanner('showmic-ring'); sm.ringOffAt = 0; }
+    // --- the speakers and the mic ---
+    const c = sm.cnt;
+    c.silent = rep.micSilent ? c.silent + 1 : 0;
+    if (c.silent === 2) { banner('showmic-mic', 'The show mic has gone silent (unplugged, or muted?). Room watching is paused until it hears again.', 'warn'); log('show mic silent'); }
+    if (!rep.micSilent && c.silent === 0) unbanner('showmic-mic');
+    if (s.spk && rep.spk && rep.music && !rep.micSilent) {
+      const k = rep.spk, L = k.L, R = k.R;
+      c.L = L != null && L < -12 && (R == null || R > -6) ? c.L + 1 : 0;
+      c.R = R != null && R < -12 && (L == null || L > -6) ? c.R + 1 : 0;
+      c.both = k.both != null && k.both < -15 && !(c.L || c.R) ? c.both + 1 : 0;
+      c.pol = k.pol != null && k.pol < -0.5 ? c.pol + 1 : k.pol != null && k.pol > 0 ? 0 : c.pol;
+      const side = c.L >= 4 ? 'left' : c.R >= 4 ? 'right' : '';
+      if (side) { banner('showmic-spk', `The ${side} speaker has gone quiet (${Math.abs(side === 'left' ? L : R).toFixed(0)} dB below sound check). Check its cable, power and amplifier.`, 'warn'); if (c.L === 4 || c.R === 4) log('show mic speaker quiet', side, k); c.ok = 0; }
+      else if (c.both >= 6) { banner('showmic-spk', `The mic hears far less music than at sound check (${Math.abs(k.both).toFixed(0)} dB). Are both speakers on, or was the mic moved?`, 'warn'); if (c.both === 6) log('show mic speakers quiet', k); c.ok = 0; }
+      else if (c.pol >= 6) { banner('showmic-spk', 'The two speakers now cancel each other in the bass: one was rewired backwards since sound check. Swap its + and − wires, or flip one here.', 'warn', [{ label: 'Flip the right speaker', fn: safe(() => { rqFlip(1); unbanner('showmic-spk'); c.pol = 0; }) }]); if (c.pol === 6) log('show mic polarity changed', k); c.ok = 0; }
+      else if (++c.ok >= 10) unbanner('showmic-spk');
+    }
+    if ($('dlgSettings').open && setPane === 'tone') smRender(true);
+  }
+  // Gives way before the music: a dropout pauses the analysis for a minute; a busy computer thins it out.
+  function smBackoff(rep) {
+    const t = performance.now(), busy = [];
+    if (glitch.count > sm.glitchSeen) { sm.glitchSeen = glitch.count; smPause(60000, 'the sound card ran dry'); return; }
+    if (sys.lagNow > 250) busy.push('screen pauses');
+    if (sys.last && sys.last.cpu > 90) busy.push('processor busy');
+    sm.cost = sm.cost == null ? rep.costMsPerSec : sm.cost + (rep.costMsPerSec - sm.cost) * 0.15; // smoothed: finding the delay now and then takes a moment
+    if (sm.cost > 40) busy.push('analysis slow');
+    if (busy.length) {
+      sm.calmSince = 0;
+      if (t - (sm.busyAt || 0) > 5000) { sm.busyAt = t; if (sm.every < 8) { sm.every *= 2; E.showMicCmd({ op: 'every', n: sm.every }); log('show mic lighter', sm.every, busy.join(', ')); } else smPause(30000, busy.join(', ')); }
+    } else {
+      sm.calmSince = sm.calmSince || t;
+      if (sm.every > 1 && t - sm.calmSince > 30000) { sm.every /= 2; sm.calmSince = t; E.showMicCmd({ op: 'every', n: sm.every }); log('show mic back up', sm.every); }
+    }
+  }
+  function smPause(ms, why) { sm.pauseUntil = Math.max(sm.pauseUntil, performance.now() + ms); sm.pauseWhy = why; E.showMicPause(true); log('show mic paused', Math.round(ms / 1000) + ' s', why); smRender(true); }
+  // once a second: start or stop with the switch, resume after a pause, step aside for test sounds and room measuring
+  setInterval(safe(() => {
+    const s = smS();
+    // starts a few seconds after the app is up (never slowing the start), and tries again every half minute if
+    // the mic isn't there
+    if (s.on && !sm.running && !sm.starting && loopsStarted && performance.now() > 10000 && (!sm.err || performance.now() - sm.errAt > 30000)) smStart();
+    if (!s.on && sm.running) smStop('switched off');
+    if (!sm.running) return;
+    if (!E.showMicInfo().live) { // unplugged: stop, say so, and keep trying
+      smStop('microphone unplugged'); sm.err = 'the microphone was unplugged'; sm.errAt = performance.now();
+      banner('showmic-mic', 'The show mic was unplugged. Room watching is off until it\'s back (the app keeps trying).', 'warn'); return;
+    }
+    const testing = E.testRunning() || rqs.running;
+    const paused = testing || performance.now() < sm.pauseUntil;
+    if (!testing && sm.pauseUntil && performance.now() >= sm.pauseUntil) { sm.pauseUntil = 0; sm.pauseWhy = ''; log('show mic resumed'); }
+    E.showMicPause(paused);
+    if (glitch.count > sm.glitchSeen && !paused) { sm.glitchSeen = glitch.count; smPause(60000, 'the sound card ran dry'); }
+  }), 1000);
+  function smApplyTouch(gains, how) {
+    E.touchSet(gains, smPlaying() ? 8 : 4);
+    sm.snoozeKey = ''; sm.offeredKey = gains.map(g => Math.round(g)).join(',');
+    log('show mic touch-up', how, gains.join(' '));
+    toast(gains.every(g => !g) ? 'Touch-up taken off: the room sounds as it did at sound check.' : `Room touch-up applied (${smTouchWords(gains)}).`, 4500);
+    smRender();
+  }
+  const smSign = v => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+  function smDriftWords(drift) {
+    const parts = [['bass', 60, 250], ['low mids', 250, 800], ['middle', 800, 2500], ['presence', 2500, 6000], ['treble', 6000, 12500]].map(([n, a, b]) => {
+      const v = drift.filter((d, i) => d != null && SM_BANDS[i] >= a && SM_BANDS[i] < b); return [n, v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0];
+    }).filter(([, v]) => Math.abs(v) >= 1.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
+    return parts.length ? parts.map(([n, v]) => `${n} ${smSign(v)}`).join(', ') : 'small changes';
+  }
+  function smTouchWords(g) { const n = ['bass', 'low mids', 'middle', 'presence', 'treble']; return g.map((v, i) => Math.abs(v) >= 0.5 ? `${n[i]} ${smSign(v)}` : '').filter(Boolean).join(', ') || 'none'; }
+  function smStateText() {
+    const s = smS(), r = sm.rep, bl = smBaseline();
+    if (!s.on) return ['Off.', ''];
+    if (sm.err) return [`Couldn't listen: ${sm.err}`, 'bad'];
+    if (!sm.running) return ['Starting…', ''];
+    if (performance.now() < sm.pauseUntil) return [`Paused for a moment: ${sm.pauseWhy}. The music comes first.`, 'warn'];
+    if (E.testRunning() || rqs.running) return ['Paused while test sounds play.', ''];
+    if (!r) return [`Listening with ${sm.label || 'the microphone'}…`, ''];
+    if (r.micSilent) return ['The microphone is silent.', 'bad'];
+    const light = sm.every > 1 ? ` · light mode (the computer is busy)` : '';
+    if (r.learning) return [`Learning the room: ${Math.round(r.learning.done * 100)}%. Keep the song playing at show level.${light}`, ''];
+    if (r.delayMs == null) return [`Listening with ${sm.label}. Play some music so it can find the speakers.${light}`, ''];
+    if (!bl) return [`Listening with ${sm.label} (sound ${r.delayMs.toFixed(0)} ms away). Not learned yet: it learns from the next minute of music, or click Learn the room now at sound check.${light}`, 'warn'];
+    return [`Listening with ${sm.label} · sound ${r.delayMs.toFixed(0)} ms away · room learned ${new Date(bl.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}${light}`, 'ok'];
+  }
+  // The panel in Settings → EQ. light: only the readouts
+  let smBound = false;
+  function smRender(light) {
+    const box = $('smBox'); if (!box) return;
+    const s = smS(), r = sm.rep;
+    if (!light) {
+      $('smOn').checked = !!s.on; $('smWatch').checked = !!s.watch; $('smRide').checked = !!s.ride; $('smRing').checked = !!s.ring; $('smSpk').checked = !!s.spk;
+      $('smTouch').value = s.touch; $('smRideMax').value = s.rideMax; $('smRideMaxTxt').textContent = `+${s.rideMax} dB`;
+      $('smForget').hidden = !smBaseline();
+      box.classList.toggle('off', !s.on);
+    }
+    const [st, cls] = smStateText(); $('smState').textContent = st; $('smState').className = 'sm-state ' + cls;
+    const cur = E.touchNow, on = cur.some(g => Math.abs(g) >= 0.05);
+    $('smUndo').hidden = !on;
+    $('smApply').hidden = !(r && r.touch && sm.target && Math.max(...sm.target.map((g, i) => Math.abs(g - cur[i]))) >= 0.5);
+    $('smDrift').textContent = !s.watch ? 'Off.' : !r || !r.drift ? (smBaseline() ? 'Waiting for a few seconds of music…' : '') : `Since sound check: ${smDriftWords(r.drift)}.${on ? ` Touch-up on: ${smTouchWords(cur)}.` : ''}`;
+    $('smCrowd').textContent = !s.ride ? '' : sm.snr == null ? (sm.ride ? `Music raised ${smSign(sm.ride)}.` : '') : `The music is ${Math.round(sm.snr)} dB above the crowd at the mic${sm.ride ? `; raised ${smSign(sm.ride)}` : ''}.`;
+    $('smRingTxt').textContent = !s.ring || !r ? '' : r.ringing && r.ringing.length ? `Ringing now at ${hz(r.ringing[0].f)}.` : 'No ringing heard.';
+    $('smSpkTxt').textContent = !s.spk || !r || !r.spk ? '' : `Against sound check: left ${r.spk.L == null ? '?' : smSign(r.spk.L)}, right ${r.spk.R == null ? '?' : smSign(r.spk.R)}${r.spk.pol != null ? r.spk.pol > 0.5 ? ', polarity as it was' : r.spk.pol < -0.5 ? ', polarity CHANGED' : '' : ''}.`;
+    smDraw();
+  }
+  function smDraw() {
+    const c = $('smCv'); if (!c || !c.getContext) return;
+    const g = c.getContext('2d'), W = c.width, H = c.height, r = sm.rep;
+    const X = f => 6 + (W - 12) * Math.log(f / 50) / Math.log(12500 / 50), Y = d => H / 2 - d * (H / 2 - 8) / 6;
+    g.clearRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+    for (const d of [-6, -3, 0, 3, 6]) { g.beginPath(); g.moveTo(0, Y(d)); g.lineTo(W, Y(d)); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,255,.45)'; g.font = '10px Inter, sans-serif';
+    for (const f of [100, 1000, 10000]) g.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, X(f) + 2, H - 3);
+    const line = (vals, color, dash = []) => { g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(dash); g.beginPath(); let pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } const x = X(SM_BANDS[i]), y = Y(clamp(v, -6, 6)); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; }); g.stroke(); g.setLineDash([]); };
+    if (r && r.drift) line(r.drift, '#F5B83D');
+    if (sm.target && r && r.touch) line(r.touch.resp, 'rgba(92,150,255,.9)', [5, 4]);
+    const cur = E.touchNow; if (cur.some(v => v)) line(E.touchResponse(SM_BANDS), '#5af0c4');
+  }
+  function smBind() {
+    if (smBound) return; smBound = true;
+    const s = () => smS(), set = (k, v) => { s()[k] = v; saveSettings(); smRender(); };
+    on('smOn', 'change', () => { set('on', $('smOn').checked); sm.err = ''; if ($('smOn').checked) smStart(); else smStop('switched off'); });
+    on('smWatch', 'change', () => { set('watch', $('smWatch').checked); if (!$('smWatch').checked) { unbanner('showmic-room'); if (E.touchNow.some(g => g)) smApplyTouch([0, 0, 0, 0, 0], 'watch off'); } });
+    on('smTouch', 'change', () => set('touch', $('smTouch').value));
+    on('smRide', 'change', () => { set('ride', $('smRide').checked); if (!$('smRide').checked) { sm.snr = null; smRideTo(0, 8); } });
+    on('smRideMax', 'input', () => { set('rideMax', +$('smRideMax').value); if (sm.ride > s().rideMax) smRideTo(s().rideMax, 4); });
+    on('smRing', 'change', () => { set('ring', $('smRing').checked); unbanner('showmic-ring'); });
+    on('smSpk', 'change', () => { set('spk', $('smSpk').checked); unbanner('showmic-spk'); });
+    on('smMic', 'change', async () => { set('mic', $('smMic').value); sm.err = ''; if (sm.running) { smStop('microphone changed'); await smStart(); } });
+    on('smLearn', 'click', async () => {
+      if (!s().on) { s().on = true; saveSettings(); }
+      if (!sm.running) await smStart();
+      if (!sm.running) return;
+      E.showMicCmd({ op: 'learn', sec: 60 }); sm.learnAuto = false; log('show mic learning the room (asked)');
+      toast('Learning the room: play a song at show level for about a minute.', 5000); smRender();
+    });
+    on('smForget', 'click', async () => {
+      if (!(await ask('Forget how the room sounded at sound check? The show mic then learns it again from the next minute of music.', 'Forget'))) return;
+      delete rq().live; roomChanged(); saveSettings(); sm.learnAuto = true; if (sm.running) { smStop('forgot the room'); await smStart(); } smRender();
+    });
+    on('smApply', 'click', () => { if (sm.target) smApplyTouch(sm.target, 'clicked'); });
+    on('smUndo', 'click', () => smApplyTouch([0, 0, 0, 0, 0], 'taken off'));
+  }
+  function smOpen() {
+    smBind();
+    E.inputs().then(ins => {
+      const s = smS();
+      $('smMic').replaceChildren(h('option', { value: '' }, 'System default microphone'), ...ins.filter(i => i.id && i.id !== 'default').map(i => h('option', { value: i.id }, i.label)));
+      if (!s.mic) { const umm = ins.find(i => /UMM-?6/i.test(i.label)); if (umm) { s.mic = umm.id; saveSettings(); } }
+      $('smMic').value = s.mic || '';
+      if ($('smMic').value !== (s.mic || '')) $('smMic').value = '';
+    }).catch(() => {});
+    smRender();
+  }
 
   /* ---------- test & calibrate ---------- */
   let calTimer = 0, autoLevel = null;
@@ -5770,7 +6026,7 @@
   // for automated tests
   window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
-    web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
+    web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb, sm, smS, smStart, smStop, smRender, smOnMsg, smApplyTouch, smBaseline };
 
   // The clock (cues, transitions, stalls), the screen text and the drawing loop. Started once only: a second copy
   // of the clock would run every transition check twice.

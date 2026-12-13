@@ -200,7 +200,11 @@
   <h2>Install and update</h2>
   <div class="topic" id="what-you-need"><h3>What you need</h3>
     <ul>
-      <li>A Windows 10 or 11 laptop, or a Mac. Plug it into the mains for the show.</li>
+      <li>A Windows 10 or 11 laptop (64-bit), or a Mac with macOS 11 or later. Plug it into the mains for the show.
+        <ul>
+          <li><b>Minimum</b> (music, cues, hot sounds, video to a projector): 2 processor cores from about 2019 or newer (Intel Celeron N4020, Core i3 6th generation, AMD Athlon 3000 or better), 4 GB of memory, any graphics.</li>
+          <li><b>Recommended</b> (also the backstage camera and a live stream): 4 cores (Intel Core i5 8th generation, AMD Ryzen 5 3500U, Apple M1 or better), 8 GB, a graphics chip that encodes H.264, and an SSD.</li>
+        </ul></li>
       <li>The music and any videos.</li>
       <li>A cable to the sound desk. A USB audio box is best; the headphone socket works too.</li>
       <li>Optional extras: a projector or second screen, a measurement microphone (such as the Dayton Audio UMM-6) for Room EQ, a second laptop as a backup, a WordPress website for phones, a USB camera for backstage, a Novation Launchpad or Elgato Stream Deck to run the show with buttons.</li>
@@ -716,6 +720,7 @@
       <li>Start the lobby music: press <kbd>B</kbd>.</li>
       <li>Turn on <span class="ui">Phones</span> (Settings → Phones → Send live status to phones) and start the <span class="ui">Stream</span> a few minutes early, if you use them.</li>
       <li>On the backup laptop, click <span class="ui">Follow the main laptop</span> and keep its fader down.</li>
+      <li>Using the <a href="#show-mic">Show mic</a>? Leave the mic on its stand, and check Preflight says <i>Show mic is listening</i>.</li>
       <li>Turn on <span class="ui">Show mode</span>.</li>
     </ol>
   </div>
@@ -831,9 +836,27 @@
     <ul>
       <li><span class="ui">EQ</span> (5 bands): quick tone changes by ear, on top of everything else. <span class="ui">EQ on</span> switches it. <span class="ui">Cut rumble below 60 Hz</span> removes stage thumps, handling noise and wind.</li>
       <li><span class="ui">Room EQ</span>: the room correction from <a href="#room-eq">Test &amp; calibrate</a>, with the same graph and controls, plus <a href="#bass-decay">Bass decay</a> and <a href="#surround-wrap">Surround Wrap</a>. <a href="#room-eq-read">The controls are explained here.</a></li>
+      <li><span class="ui">Show mic</span>: leave the measurement mic in place during the show and the app listens to the room. <a href="#show-mic">See Show mic.</a></li>
       <li><span class="ui">Saved rooms</span>: type a name ("Lincoln High auditorium") and click <span class="ui">Save room</span>. It keeps the Room EQ with its measurement, Surround Wrap, the 32-band EQ, master level, balance and trims. Next time, pick it from the <span class="ui">Room</span> list: no new measurement needed. <span class="ui">Delete</span> removes one.</li>
       <li><span class="ui">Fine-tune by hand: 32-band EQ</span> (folded away; most shows don't need it): click to open, then drag a band up or down, on top of the Room EQ. <span class="ui">Reset to flat (0 dB)</span> clears it. It opens by itself when you've set it.</li>
     </ul>
+  </div>
+
+  <div class="topic" id="show-mic" data-title="Show mic"><h3>Show mic: listen to the room during the show</h3>
+    <p>Leave the Room EQ microphone on its stand where the audience sits, plugged in, for the whole show. The app compares what the mic hears with what it sends to the speakers. It finds the speakers by itself (and keeps them lined up even when the mic and the speakers use different sound cards).</p>
+    <ol class="steps">
+      <li>Settings → EQ → <span class="ui">Show mic</span>: tick <span class="ui">Listen during the show</span> and choose the <span class="ui">Microphone</span>.</li>
+      <li>At sound check, with the room as it is before the doors open, play a song at show level and click <span class="ui">Learn the room now</span>. It takes about a minute. (If you skip this, it learns from the first minute of the show instead, with the audience already in.)</li>
+      <li>Choose what it may do. Each part has its own switch:</li>
+    </ol>
+    <table>
+      <tr><td><span class="ui">Watch the room</span></td><td class="wrap">A full audience soaks up treble and changes the sound. When the room has stayed different from sound check for half a minute, it works out a gentle touch-up: five broad filters, never more than 3 dB. <span class="ui">Touch-ups</span>: <i>Ask me between numbers</i> (a banner with <span class="ui">Touch up</span> and <span class="ui">Not now</span>), <i>Apply them between numbers</i>, or <i>Only tell me</i>. Nothing changes in the middle of a number unless you click it, and every touch-up glides in over several seconds. <span class="ui">Take touch-up off</span> undoes it. The graph shows the change since sound check (amber), the suggested touch-up (blue, dashed) and the one that's on (green).</td></tr>
+      <tr><td><span class="ui">Keep the music clear of crowd noise</span></td><td class="wrap">When the audience is noisy during a number (the part of the mic that isn't the music), it raises the music slowly, half a dB every 10 seconds, up to <span class="ui">At most</span> (3 dB unless you change it), and brings it back down when they quiet. It never pushes into the safety limiter.</td></tr>
+      <tr><td><span class="ui">Warn about feedback</span></td><td class="wrap">A microphone on the mixer starting to ring shows up as one steady tone that isn't in the music. A banner names its pitch ("a steady 2.5 kHz tone") so you can pull that mic down, or cut that frequency on the mixer. The app can't turn the mixer's mics down itself, because they don't go through the laptop.</td></tr>
+      <tr><td><span class="ui">Check the speakers</span></td><td class="wrap">A banner if one speaker goes quiet (a cable out, an amplifier off), if the mic hears far less music than at sound check, or if the two speakers now cancel each other in the bass (one rewired backwards since sound check), with a button to flip it in the app. It needs music with some stereo in it to tell the two speakers apart.</td></tr>
+    </table>
+    <div class="note tip"><b>The music comes first</b><p>The show mic uses about 1 to 2% of one processor core, in its own thread. If the sound card ever runs dry it pauses itself for a minute; on a busy computer it listens less often. It pauses while test sounds play and while the room is measured. The touch-up and the crowd lift are on the way to the speakers only: the live stream and recordings don't get them. Turning the show mic off glides both back to nothing.</p></div>
+    <p>How the room sounded at sound check is kept with the room's settings (<span class="ui">Saved rooms</span>), so next year it's already learned. <span class="ui">Forget</span> learns it again. If you move the mic, learn again.</p>
   </div>
 
   <div class="topic" id="settings-fixer" data-title="Audio Fixer"><h3>Audio Fixer</h3>

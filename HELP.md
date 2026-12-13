@@ -180,6 +180,17 @@ The correction only goes to the speakers: the live stream and recordings don't g
 
 > **Same venue next year?** In Settings → EQ, type a name under **Saved rooms** and click **Save room**. Next time, pick it from the pulldown: no new test needed.
 
+## Leave the mic in during the show (Show mic)
+
+Leave the Room EQ microphone where the audience sits, plugged in, and the app listens to the room during the show. In **Settings → EQ → Show mic**, tick **Listen during the show** and choose the **Microphone**. At sound check, play a song at show level and click **Learn the room now** (about a minute). Then each part has its own switch:
+
+- **Watch the room**: when the room has stayed different from sound check (a full audience soaks up treble), it works out a gentle touch-up, at most 3 dB. **Touch-ups**: ask me between numbers, apply them between numbers, or only tell me. Touch-ups glide in over seconds; nothing changes mid-number unless you click it. **Take touch-up off** undoes it.
+- **Keep the music clear of crowd noise**: raises the music slowly (half a dB every 10 s, up to 3 dB) while the audience is noisy, and brings it back down after.
+- **Warn about feedback**: a banner names the pitch of a mixer mic that starts ringing, so you can pull it down on the mixer.
+- **Check the speakers**: a banner if a speaker goes quiet, or if the two start cancelling each other (one rewired backwards), with a button to flip it.
+
+It uses about 1 to 2% of one processor core in its own thread, pauses itself if the sound ever drops out, and listens less often on a busy computer. The touch-up and the crowd lift go to the speakers only, not the stream or recordings.
+
 ## Connect the projector or second screen
 
 1. Click **Video output** (Ctrl+Shift+O).

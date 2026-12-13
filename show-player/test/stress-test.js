@@ -19,6 +19,7 @@ const FFMPEG = (() => {
 const APP = path.join(__dirname, '..');
 const PHASES = (process.env.STRESS_PHASES || 'big,bad,mash,keys,all').split(',');
 const NO = (process.env.STRESS_NO || '').split(',').filter(Boolean); // parts of 'all' to leave off: video, cam, stream, decks, hots, eq
+const SHOWMIC = process.env.STRESS_SHOWMIC === '1'; // the show mic listening too (with the pretend room as its mic)
 const MIN = +process.env.STRESS_MIN || 5, SONGS = +process.env.STRESS_SONGS || 250;
 const VIDEO = process.env.STRESS_VIDEO || '1280x720', STQ = process.env.STRESS_STQ || '720'; // the video number's size, and the stream quality
 const OUT = process.env.STRESS_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'stress-out-'));
@@ -243,6 +244,13 @@ const rnd = n => Math.floor(Math.random() * n);
       // doesn't count as the app's memory
       window.__decksClear = setInterval(() => window.__decks.forEach(d => { d.sent.length = 0; d.feats.length = 0; }), 3000);
     });
+    if (SHOWMIC) await sp(async () => {
+      SP.E.simulateRoom([{ f: 200, gain: 3, q: 1.5 }, { type: 'highshelf', f: 6000, gain: -2 }], { delayMs: 15, gainDb: -12, noiseDb: -55, right: { bands: [{ f: 150, gain: 2, q: 2 }], delayMs: 2 } });
+      Object.assign(SP.smS(), { on: true, touch: 'auto', ride: true, watch: true, ring: true, spk: true });
+      await SP.smStart();
+      window.__smCost = []; window.__smEvery = 1;
+      window.__smIv = setInterval(() => { if (SP.sm.rep) { window.__smCost.push(SP.sm.rep.costMsPerSec); window.__smEvery = Math.max(window.__smEvery, SP.sm.every); } if (SP.sm.rep && SP.sm.rep.music && !SP.rq().live && !SP.sm.rep.learning) SP.E.showMicCmd({ op: 'learn', sec: 20 }); }, 1000);
+    });
     await sleep(3000);
     const g0 = (await vitals()).glitches, t0 = Date.now(), rows = [];
     fs.writeFileSync(path.join(OUT, 'samples.csv'), 'sec,state,song,glitches,lagMax,heapMB,totalMB,streamLive,streamSpeed,cpu\n');
@@ -282,6 +290,11 @@ const rnd = n => Math.floor(Math.random() * n);
     if (!NO.includes('stream')) ok(speeds.length === 0 || Math.min(...speeds) >= 0.97, `the stream encoder kept up with real time (slowest ${speeds.length ? Math.min(...speeds).toFixed(2) : '?'}x)`);
     ok(memGrow < 0.25, `memory stayed level (${(memGrow * 100).toFixed(0)}% change, ${last.tot ? last.tot.toFixed(0) : '?'} MB at the end)`);
     ok(played >= MIN, `the show kept moving: ${played} songs started in ${MIN} min`);
+    if (SHOWMIC) {
+      const m = await sp(() => { clearInterval(window.__smIv); const c = window.__smCost.slice(20).sort((a, b) => a - b); return { avg: c.reduce((a, b) => a + b, 0) / Math.max(1, c.length), p95: c[Math.floor(c.length * 0.95)] || 0, every: window.__smEvery, learned: !!SP.rq().live, listening: SP.E.showMicInfo().on }; });
+      note(`show mic: analysis ${m.avg.toFixed(1)} ms per second on average (95% under ${m.p95.toFixed(1)}), thinned to every ${m.every} frame${m.every > 1 ? 's' : ''} at most; learned the room: ${m.learned}`);
+      ok(m.listening, 'the show mic kept listening');
+    }
     ok(errCount() === e0, `no page errors with everything on${errCount() > e0 ? ': ' + errs.slice(e0, e0 + 3).join(' | ') : ''}`);
     await sp(() => { clearInterval(window.__decksClear); (window.__decks || []).forEach(d => d.detach()); return SP.streamStop(); }).catch(() => {});
   }
@@ -291,6 +304,7 @@ const rnd = n => Math.floor(Math.random() * n);
   try { for (const f of fs.readdirSync(logDir)) log.push(...fs.readFileSync(path.join(logDir, f), 'utf8').split('\n')); } catch (_) { /* no log */ }
   try { fs.writeFileSync(path.join(OUT, 'app.log'), log.join('\n')); } catch (_) { /* keep going */ }
   const count = re => log.filter(l => re.test(l)).length;
+  if (SHOWMIC) note(`show mic in the log: lighter ${count(/show mic lighter/)}, paused ${count(/show mic paused/)}, back up ${count(/show mic back up/)}, touch-ups ${count(/show mic touch-up/)}`);
   note(`app log: ${log.length} lines; audio dropouts ${count(/audio dropout/)}, event loop lag warnings ${count(/event loop lag/)}, errors ${count(/error/i)}, stream reconnects ${count(/stream reconnect/)}`);
   const errLines = log.filter(l => /page error|rejection|uncaught/i.test(l));
   const prog = log.filter(l => / stream (frame|size)=|stream .*speed=\s*[\d.]+x/.test(l));

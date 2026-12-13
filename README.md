@@ -134,7 +134,7 @@ npm start
 npm test
 ```
 
-More tests, run by hand (Linux, with `xvfb-run` in front): `node test/resilience-test.js` breaks the running app (page crash with the video screen open, a frozen page, the graphics process killed, an effect putting out invalid audio, the whole app killed, a clean Quit, three restarts in a row) and checks the show carries on; `node test/stress-test.js` pushes it hard (a 250-song show, broken files, 3000 random controls, 2000 random keys, everything at once); `sudo test/lowend-lab.sh 2:100:0 1:50:0 1:30:4096` (cores : processor % where 100 is one core : memory MB) runs the everything-at-once part on fewer, slower cores and less memory (see Computer requirements); `node test/soak.js 60` is the long run.
+More tests, run by hand (Linux, with `xvfb-run` in front): `node test/showmic-test.js` checks the show mic against a pretend room (and `node test/showmic-dsp-test.js`, no app, checks its analysis); `node test/resilience-test.js` breaks the running app (page crash with the video screen open, a frozen page, the graphics process killed, an effect putting out invalid audio, the whole app killed, a clean Quit, three restarts in a row) and checks the show carries on; `node test/stress-test.js` pushes it hard (a 250-song show, broken files, 3000 random controls, 2000 random keys, everything at once); `sudo test/lowend-lab.sh 2:100:0 1:50:0 1:30:4096` (cores : processor % where 100 is one core : memory MB) runs the everything-at-once part on fewer, slower cores and less memory (see Computer requirements; `LAB_SHOWMIC=1` adds the show mic); `node test/soak.js 60` is the long run.
 
 ```bash
 npm run dist
