@@ -186,6 +186,15 @@
           <canvas id="spec" width="600" height="120" aria-label="Live frequency response of the output"></canvas>
           <div class="spec-ax" aria-hidden="true"><span>50</span><span>200</span><span>1k</span><span>5k</span><span>15k</span></div>
         </div>
+        <div class="scope" id="scopeBox">
+          <canvas id="gonio" role="img" aria-label="Phase scope (goniometer) of the output" title="Phase scope. Straight up and down: the same in both speakers (mono). A wide cloud: a wide stereo mix. Lying on its side: out of phase. Click to hide or show."></canvas>
+          <div class="scope-side">
+            <div class="scope-head"><span class="label">Phase</span><button class="btn small" type="button" id="scopeSrc" title="Program: the mix, after the master and balance. Speakers: what leaves for the speakers, after Surround Wrap, the room correction and any polarity flip.">Program</button></div>
+            <canvas id="corrCv" role="img" aria-label="Stereo correlation, -1 to +1" title="Correlation. +1: the same in both speakers. 0: unrelated (very wide). Below 0: out of phase; the bass and the centre cancel. The bar is now; the mark is the last second or so."></canvas>
+            <div class="scope-ax" aria-hidden="true"><span>−1</span><span>0</span><span>+1</span></div>
+            <div class="mono scope-txt" id="scopeTxt">–</div>
+          </div>
+        </div>
         <div class="mvol"><span class="label">Master</span><div class="rangebox"><input type="range" id="mMaster" min="-30" max="12" step="0.5" aria-label="Master volume" title="Master volume. Double-click to go back to 0 dB."></div><b class="mono" id="mMasterTxt">0 dB</b></div>
       </div>
       <div class="panel fillstrip">
@@ -311,6 +320,42 @@
         <div class="eq" id="sEq"></div>
       </fieldset>
       <div class="rq-host span2" id="rqSet"></div>
+      <fieldset class="span2 sm" id="smBox"><legend>Show mic: listen to the room during the show</legend>
+        <p class="muted">Leave the Room EQ microphone where the audience sits during the show. The app compares what it hears with what it sends to the speakers, and learns how the room sounds at sound check. Nothing it does is sudden: every change glides over several seconds, and each part has its own switch.</p>
+        <div class="inline">
+          <label class="chk"><input type="checkbox" id="smOn"> Listen during the show</label>
+          <label>Microphone<select id="smMic"></select></label>
+          <button class="btn small" type="button" id="smLearn" title="Play a song at show level with the room as it is now (sound check, before the doors open). The app learns the room in about a minute.">Learn the room now</button>
+          <button class="btn small danger" type="button" id="smForget" hidden>Forget</button>
+        </div>
+        <p class="sm-state" id="smState">Off.</p>
+        <div class="sm-grid">
+          <div class="sm-part">
+            <label class="chk"><input type="checkbox" id="smWatch"> Watch the room</label>
+            <p class="muted">Warns when the room sounds different from sound check (a full audience soaks up treble) and works out a gentle touch-up, at most 3 dB, applied between numbers.</p>
+            <label>Touch-ups<select id="smTouch"><option value="ask">Ask me between numbers</option><option value="auto">Apply them between numbers</option><option value="off">Only tell me</option></select></label>
+            <canvas id="smCv" class="sm-cv" width="440" height="110" aria-label="How the room has changed since sound check, and the touch-up"></canvas>
+            <p class="muted sm-key"><span class="k drift"></span>change since sound check <span class="k sugg"></span>suggested touch-up <span class="k on"></span>touch-up on</p>
+            <div class="inline"><span class="muted" id="smDrift"></span><span class="grow"></span><button class="btn small" type="button" id="smApply" hidden>Apply touch-up</button><button class="btn small" type="button" id="smUndo" hidden>Take touch-up off</button></div>
+          </div>
+          <div class="sm-part">
+            <label class="chk"><input type="checkbox" id="smRide"> Keep the music clear of crowd noise</label>
+            <p class="muted">When the audience gets noisy during a number, raises the music a little, slowly (half a dB every 10 seconds), and brings it back down when they quiet. The safety limiter still applies.</p>
+            <label>At most <span class="mono" id="smRideMaxTxt"></span><input type="range" id="smRideMax" min="1" max="6" step="0.5"></label>
+            <p class="muted" id="smCrowd"></p>
+          </div>
+          <div class="sm-part">
+            <label class="chk"><input type="checkbox" id="smRing"> Warn about feedback</label>
+            <p class="muted">Spots a microphone on the mixer starting to ring (one steady tone that isn't in the music), and names its pitch so you can pull that mic or that frequency down on the mixer. The app can't turn the mixer's mics down itself: they don't go through it.</p>
+            <p class="muted" id="smRingTxt"></p>
+          </div>
+          <div class="sm-part">
+            <label class="chk"><input type="checkbox" id="smSpk"> Check the speakers</label>
+            <p class="muted">Warns if a speaker goes quiet or drops out, or if the two speakers start cancelling each other (one rewired backwards since sound check). Works best with music that has some stereo in it.</p>
+            <p class="muted" id="smSpkTxt"></p>
+          </div>
+        </div>
+      </fieldset>
       <fieldset class="span2"><legend>Saved rooms</legend>
         <div class="inline geq-rooms"><label>Room<select id="sRoomSel" title="Rooms you have set up before: the Room EQ correction and its measurement, the 32-band EQ, master level, balance and trims"></select></label><input type="text" id="sRoomName" maxlength="60" placeholder="Name this room, e.g. Lincoln High auditorium" aria-label="Room name"><button class="btn small" type="button" id="sRoomSave">Save room</button><button class="btn small danger" type="button" id="sRoomDel" hidden>Delete</button><span class="muted" id="sRoomMsg"></span></div>
         <p class="muted" style="margin:6px 0 0">Keeps this venue's Room EQ, the 32-band EQ, master level, balance and trims, so next year there's no new test.</p>

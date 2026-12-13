@@ -7,6 +7,7 @@
 //  filler ─┘                  ├─ mix ─ high-pass ─ EQ ×5 ─ 32-band EQ ─ Audio Fixer ─ Mid Verb ─ limiter ─ master ─ balance ─ out
 //  hot sounds ─ hotBus ───────┘
 //  test signals ───────────────────────────────────────────────────────────────── master
+//  … balance ─ Surround Wrap ─ room correction ─ show mic touch-up and ride ─ polarity ─ speaker limiter ─ speakers
 'use strict';
 const Engine = (() => {
   const ctx = new AudioContext({ latencyHint: 'playback' });
@@ -74,6 +75,8 @@ const Engine = (() => {
         if (d.meters) for (const [i, v] of d.meters) meters[i] = v;
         if (d.error) { s.error = d.error; try { console.warn(`${mod.name} stopped`, d.error); window.desk && window.desk.log('effect error', mod.id, d.error); } catch (_) {} }
       };
+      // If the processor itself breaks, the node goes silent: bring the dry sound back at once.
+      node.onprocessorerror = () => { s.error = 'the effect stopped'; try { window.desk && window.desk.log('effect processor error', mod.id); } catch (_) {} if (s.node === node) { ramp(wet.gain, 0, 0.01); ramp(dry.gain, 1, 0.01); } };
       input.connect(node); node.connect(wet); wet.connect(output);
       // crossfade from what was running (nothing, or the older module) to the new one
       ramp(wet.gain, 1, 0.03); ramp(dry.gain, 0, 0.03);
@@ -181,9 +184,31 @@ const Engine = (() => {
   const spkMakeup = gain(db2g(-0.6 * (0.3 - 0.3 / 20)));
   // Polarity per speaker (Room EQ: "Flip polarity"), for a speaker wired backwards that can't be rewired. Always in, like the wiring.
   const flipSplit = ctx.createChannelSplitter(2), flipJoin = ctx.createChannelMerger(2), flipG = [gain(1), gain(1)];
-  roomSum.connect(flipSplit); flipG.forEach((g, c) => { flipSplit.connect(g, c); g.connect(flipJoin, 0, c); });
+  /* Show mic (live room monitoring): a gentle touch-up of five broad filters and a small level ride, on the way
+     to the speakers only, after the room correction. Both sit at 0 dB (doing nothing) unless the show mic asks,
+     and every change glides over seconds. The safety limiter after them still catches any peak.
+       roomSum ─ touch-up ×5 ─ ride ─ polarity ─ speaker limiter */
+  const TOUCH = [{ type: 'lowshelf', f: 120 }, { type: 'peaking', f: 350, q: 0.8 }, { type: 'peaking', f: 1100, q: 0.8 }, { type: 'peaking', f: 3200, q: 0.8 }, { type: 'highshelf', f: 7500 }];
+  const touchF = TOUCH.map(t => { const b = ctx.createBiquadFilter(); b.type = t.type; b.frequency.value = t.f; if (t.q) b.Q.value = t.q; b.gain.value = 0; return b; });
+  const rideG = gain(1);
+  roomSum.connect(touchF[0]); for (let i = 1; i < touchF.length; i++) touchF[i - 1].connect(touchF[i]);
+  touchF[touchF.length - 1].connect(rideG); rideG.connect(flipSplit); flipG.forEach((g, c) => { flipSplit.connect(g, c); g.connect(flipJoin, 0, c); });
   flipJoin.connect(spkLim); spkLim.connect(spkMakeup);
   const spkOut = gain(); spkMakeup.connect(spkOut); spkOut.connect(ctx.destination);
+  // gains in dB, at most ±4 each; glides over sec (never faster than half a second)
+  let touchNow = [0, 0, 0, 0, 0], rideNow = 0;
+  const glide = (p, v, sec) => { const n = now(); p.cancelScheduledValues(n); p.setValueAtTime(p.value, n); p.linearRampToValueAtTime(v, n + Math.max(0.5, sec)); };
+  function touchSet(gains, sec = 4) {
+    touchNow = TOUCH.map((_, i) => Math.max(-4, Math.min(4, +(gains && gains[i]) || 0)));
+    touchF.forEach((b, i) => glide(b.gain, touchNow[i], sec));
+  }
+  function rideSet(db, sec = 4) { rideNow = Math.max(-6, Math.min(6, +db || 0)); glide(rideG.gain, db2g(rideNow), sec); }
+  // The touch-up as built, in dB at the given frequencies (for the picture and the tests)
+  function touchResponse(freqs) {
+    const fa = new Float32Array(freqs), mag = new Float32Array(freqs.length), ph = new Float32Array(freqs.length), out = freqs.map(() => 0);
+    touchF.forEach(b => { b.getFrequencyResponse(fa, mag, ph); mag.forEach((m, i) => { out[i] += 20 * Math.log10(Math.max(1e-9, m)); }); });
+    return out;
+  }
   let roomCur = null, roomKey = '', roomBypassed = false;
   // One complete correction: { pk: [[{f,g,q}…], […]], trimDb: [l, r], delayMs: [l, r] }, scaled by amount (0..1)
   function roomChain(fit, amount, align) {
@@ -450,10 +475,10 @@ const Engine = (() => {
   }
   // For the automated test only: a pretend room between the speakers and a pretend (mono) microphone. bands: filters
   // for both speakers. Options: delayMs (the sound's travel time and the sound card's delay), echo { ms, db } (a late
-  // reflection), noiseDb (pink background noise at the mic, dBFS RMS), gainDb (how much quieter the mic is than what's
+  // reflection), noiseDb (pink background noise at the mic, dBFS RMS), tone { f, db } (a ring), gainDb (how much quieter the mic is than what's
   // sent), right { bands, delayMs, gainDb } (the right speaker's own filters instead, extra distance and level).
   function simulateRoom(bands, o = {}) {
-    if (simRoom) { try { spkOut.disconnect(simRoom.split); } catch (_) {} try { simRoom.nodes.forEach(n => n.disconnect()); } catch (_) {} try { if (simRoom.noise) simRoom.noise.stop(); } catch (_) {} simRoom = null; }
+    if (simRoom) { try { spkOut.disconnect(simRoom.split); } catch (_) {} try { simRoom.nodes.forEach(n => n.disconnect()); } catch (_) {} try { if (simRoom.noise) simRoom.noise.stop(); } catch (_) {} try { if (simRoom.tone) { simRoom.tone.stop(); simRoom.tone.disconnect(); } } catch (_) {} simRoom = null; }
     if (!bands) return;
     const mk = list => list.map(b => { const n = ctx.createBiquadFilter(); n.type = b.type || 'peaking'; n.frequency.value = b.f; n.Q.value = b.q || 1.4; n.gain.value = b.gain || 0; return n; });
     const smp = ms => Math.round(ms / 1000 * ctx.sampleRate) / ctx.sampleRate; // whole samples: a fractional delay would dull the treble
@@ -474,7 +499,10 @@ const Engine = (() => {
     if (o.echo) { const ed = ctx.createDelay(2), eg = gain(db2g(o.echo.db)); ed.delayTime.value = smp(o.echo.ms); dl.connect(ed); ed.connect(eg); eg.connect(out); extra.push(ed, eg); }
     let noise = null;
     if (o.noiseDb != null) { noise = ctx.createBufferSource(); noise.buffer = pinkNoise(4); noise.loop = true; const ng = gain(db2g(o.noiseDb + 12.04)); noise.connect(ng); ng.connect(out); noise.start(); extra.push(ng, noise); }
-    simRoom = { nodes: extra, split, filt, an, out, noise };
+    // a steady tone at the mic only (a microphone on the mixer feeding back), dBFS RMS
+    let tone = null;
+    if (o.tone) { tone = ctx.createOscillator(); tone.frequency.value = o.tone.f; const tg = gain(db2g(o.tone.db) * Math.SQRT2); tone.connect(tg); tg.connect(out); tone.start(); extra.push(tg); }
+    simRoom = { nodes: extra, split, filt, an, out, noise, tone };
   }
   // For the automated test: the pretend room's own filters for one speaker (0 left, 1 right), in dB (no echo, no noise).
   function simRoomResponse(freqs, ch = 0) {
@@ -562,6 +590,54 @@ const Engine = (() => {
   }
   function micStop() { if (!mic) return; mic.stream.getTracks().forEach(t => t.stop()); try { mic.src.disconnect(); } catch (_) {} mic = null; }
 
+  /* ---------- show mic (live room monitoring) ----------
+     The Room EQ microphone left in place during the show. Its own stream (so measuring the room can still open
+     the mic as before), fed with the speaker feed to the show mic tap on the audio thread, which hands both to
+     the analysis worker without passing through the page (showmic-worklet.js, showmic-worker.js). */
+  let sm = null, smModule = null;
+  async function showMicStart({ deviceId, baseline, onReport } = {}) {
+    showMicStop();
+    if (!smModule) smModule = ctx.audioWorklet.addModule('js/showmic-worklet.js').catch(e => { smModule = null; throw e; });
+    await smModule;
+    let stream = null, src;
+    if (simRoom) src = simRoom.out; // the automated test's pretend room and mic
+    else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      src = ctx.createMediaStreamSource(stream);
+    }
+    const node = new AudioWorkletNode(ctx, 'show-mic-tap', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCountMode: 'explicit', channelInterpretation: 'speakers', channelCount: 2 });
+    const silent = gain(0); node.connect(silent); silent.connect(ctx.destination); // keeps it running
+    const micIn = gain(); micIn.channelCount = 1; micIn.channelCountMode = 'explicit';
+    src.connect(micIn); micIn.connect(node, 0, 0); spkOut.connect(node, 0, 1);
+    const worker = new Worker('js/showmic-worker.js'), ch = new MessageChannel();
+    node.port.postMessage({ port: ch.port1 }, [ch.port1]);
+    worker.postMessage({ op: 'init', sr: ctx.sampleRate, baseline: baseline || null, port: ch.port2 }, [ch.port2]);
+    sm = { stream, src, node, silent, micIn, worker, paused: false, label: simRoom ? 'simulated room' : ((stream.getAudioTracks()[0] || {}).label || '') };
+    worker.onmessage = e => { if (onReport) onReport(e.data); };
+    worker.onerror = e => { if (onReport) onReport({ error: e.message || 'the show mic analysis stopped' }); };
+    node.port.postMessage({ on: true });
+    return { label: sm.label };
+  }
+  function showMicStop() {
+    if (!sm) return;
+    const s = sm; sm = null;
+    try { s.node.port.postMessage({ on: false }); } catch (_) {}
+    try { s.worker.terminate(); } catch (_) {}
+    if (s.stream) s.stream.getTracks().forEach(t => t.stop());
+    [s.micIn, s.node, s.silent].forEach(n => { try { n.disconnect(); } catch (_) {} });
+    try { spkOut.disconnect(s.node); } catch (_) {}
+    try { s.src.disconnect(s.micIn); } catch (_) {}
+  }
+  // For the automated test: after the pretend room is rebuilt, listen to its new microphone
+  function showMicRelink() { if (!sm || sm.stream || !simRoom) return; try { sm.src.disconnect(sm.micIn); } catch (_) {} sm.src = simRoom.out; sm.src.connect(sm.micIn); }
+  // to the analysis: { op: 'learn', sec } | { op: 'cancelLearn' } | { op: 'baseline', baseline } | { op: 'every', n }
+  function showMicCmd(msg) { if (sm) sm.worker.postMessage(msg); }
+  // paused: the tap on the audio thread stops handing anything over (no work anywhere)
+  function showMicPause(p) { if (!sm || sm.paused === !!p) return; sm.paused = !!p; sm.node.port.postMessage({ on: !p }); }
+  const showMicInfo = () => sm ? { on: true, paused: sm.paused, label: sm.label, live: !sm.stream || sm.stream.getAudioTracks().some(t => t.readyState === 'live') } : { on: false };
+  const speakerLimiterGr = () => spkLim.reduction || 0;
+  const testRunning = () => testNodes.length > 0 || !!sweepRec;
+
   /* ---------- meters ---------- */
   const meter = { peakL: -90, peakR: -90, holdL: -90, holdR: -90, holdT: 0 };
   function meters() {
@@ -573,6 +649,39 @@ const Engine = (() => {
     const t = performance.now();
     if (PL > meter.holdL || PR > meter.holdR || t - meter.holdT > 1500) { meter.holdL = Math.max(PL, t - meter.holdT > 1500 ? -90 : meter.holdL); meter.holdR = Math.max(PR, t - meter.holdT > 1500 ? -90 : meter.holdR); meter.holdT = t; }
     return { peakL: meter.peakL, peakR: meter.peakR, rmsL: g2db(Math.sqrt(sl / bufL.length)), rmsR: g2db(Math.sqrt(sr / bufR.length)), holdL: meter.holdL, holdR: meter.holdR, gr: limiter.reduction || 0 };
+  }
+
+  /* ---------- phase scope ---------- */
+  // The goniometer and correlation meter. 'program' is the mix after the master and the balance (what the meters,
+  // the live stream and recordings get); 'speakers' is what really leaves for the speakers, after Surround Wrap, the
+  // room correction and any speaker polarity flip. Correlation: +1 the same in both speakers (mono), 0 unrelated,
+  // -1 one speaker pushing while the other pulls (out of phase: the bass and the centre vanish between them).
+  // monoDb: how much quieter the mix gets summed to one speaker (0 dB mono, -3 dB unrelated, far below if out of phase).
+  let scopeSpk = null;
+  const scopeSt = { slow: null, t: 0, src: '' };
+  function scope(src) {
+    if (scopeSt.src !== src) { scopeSt.src = src; scopeSt.slow = null; }
+    let L = bufL, R = bufR;
+    if (src === 'speakers') {
+      if (!scopeSpk) {
+        const sp = ctx.createChannelSplitter(2), a = ctx.createAnalyser(), b = ctx.createAnalyser(); a.fftSize = b.fftSize = 2048;
+        spkOut.connect(sp); sp.connect(a, 0); sp.connect(b, 1);
+        scopeSpk = { a, b, L: new Float32Array(2048), R: new Float32Array(2048) };
+      }
+      scopeSpk.a.getFloatTimeDomainData(scopeSpk.L); scopeSpk.b.getFloatTimeDomainData(scopeSpk.R); L = scopeSpk.L; R = scopeSpk.R;
+    } else { anL.getFloatTimeDomainData(bufL); anR.getFloatTimeDomainData(bufR); }
+    let sl = 0, sr = 0, slr = 0, pk = 0;
+    for (let i = 0; i < L.length; i++) { const a = L[i], b = R[i]; sl += a * a; sr += b * b; slr += a * b; const m = Math.max(Math.abs(a), Math.abs(b)); if (m > pk) pk = m; }
+    const n = L.length, quiet = 1e-6 * n; // -60 dBFS
+    let corr = null, side = '';
+    if (sl > quiet && sr > quiet) corr = Math.max(-1, Math.min(1, slr / Math.sqrt(sl * sr)));
+    else if (sl > quiet * 10) side = 'L'; else if (sr > quiet * 10) side = 'R';
+    const monoDb = sl + sr > quiet ? 10 * Math.log10(Math.max(1e-9, (sl + sr + 2 * slr) / (2 * (sl + sr)))) : null;
+    // the slow reading (about 1.2 s), so a moment of wide reverb doesn't look like a fault
+    const t = performance.now(), dt = Math.min(0.5, (t - (scopeSt.t || t)) / 1000); scopeSt.t = t;
+    if (corr == null) { if (!side && scopeSt.slow != null) scopeSt.slow = null; }
+    else scopeSt.slow = scopeSt.slow == null ? corr : scopeSt.slow + (corr - scopeSt.slow) * (1 - Math.exp(-dt / 1.2));
+    return { L, R, peak: pk, corr, slow: scopeSt.slow, monoDb, side, src: src === 'speakers' ? 'speakers' : 'program' };
   }
 
   /* ---------- settings ---------- */
@@ -698,8 +807,9 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, scope, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
     get liveStats() { const lufs = fixer.meter('lufs', -70); return { lufs, inLufs: lufs, rider: fixer.meter('rider', 0), gateGr: fixer.meter('gate_gr', 0), deGr: fixer.meter('deess_gr', 0) }; },
     get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; }, get roomEqReady() { return !!roomEqModule(); }, roomEqModule,
+    showMicStart, showMicStop, showMicCmd, showMicPause, showMicInfo, showMicRelink, touchSet, rideSet, touchResponse, get touchNow() { return touchNow.slice(); }, get rideNow() { return rideNow; }, TOUCH, speakerLimiterGr, testRunning,
     get wrapReady() { return !!wrapFx.node && !wrapFx.error; }, wrapApply, wrapMeasure, wrapInfo: () => ({ ...wrapFx.info(), bypass: wrapFx.bypass, vals: { ...wrapFx.vals } }) };
 })();

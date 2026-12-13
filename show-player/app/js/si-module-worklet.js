@@ -28,6 +28,7 @@ class SiModule extends AudioWorkletProcessor {
         if (m.set) for (const [i, v] of m.set) e.si_set(i, v);
         if (m.bypass != null) e.si_bypass(m.bypass ? 1 : 0);
         if (m.reset) e.si_reset();
+        if (m.poison) this.poison = true; // test only: make the output invalid, as a broken module would
       } catch (err) { this.fail(err); }
     };
   }
@@ -50,7 +51,21 @@ class SiModule extends AudioWorkletProcessor {
       if (this.mem !== this.e.memory.buffer) this.bufs();
       if (L) { this.inL.set(L.subarray(0, n)); this.inR.set(R.subarray(0, n)); } else { this.inL.fill(0); this.inR.fill(0); }
       this.e.si_process(n);
-      out[0].set(this.outL.subarray(0, n)); if (out[1]) out[1].set(this.outR.subarray(0, n));
+      // A module that ever puts out NaN or infinity would silence everything after it for good (the filters
+      // downstream keep the bad value), so check each block: pass the dry sound for that block and reset the
+      // module; if it keeps happening, give up on it and pass the sound straight through.
+      let sum = 0; const oL = this.outL, oR = this.outR;
+      if (this.poison) oL[0] = NaN;
+      for (let i = 0; i < n; i++) sum += oL[i] * 0 + oR[i] * 0;
+      if (sum !== 0) {
+        this.bad = (this.bad || 0) + 1;
+        try { this.e.si_reset(); } catch (_) {}
+        if (this.bad >= 3) this.fail(new Error('the effect put out invalid audio'));
+        for (let c = 0; c < out.length; c++) { const src = c ? R : L; if (src) out[c].set(src); else out[c].fill(0); }
+        return true;
+      }
+      this.bad = 0;
+      out[0].set(oL.subarray(0, n)); if (out[1]) out[1].set(oR.subarray(0, n));
       if ((this.sinceMeters += n) >= 1536 && this.meterIdx.length) {
         this.sinceMeters = 0;
         this.port.postMessage({ meters: this.meterIdx.map(i => [i, this.e.si_get(i)]) });

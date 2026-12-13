@@ -578,6 +578,21 @@ button.sys:hover{border-color:var(--line)}
 .spec-ax{display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:9.5px; color:var(--muted); padding:1px 4% 0 6%}
 .spec.off canvas{height:14px; opacity:.5} .spec.off .spec-ax{display:none}
 @media (max-height: 800px){ .spec canvas{height:42px} }
+/* Phase scope (output panel): goniometer and correlation meter */
+.scope{display:grid; grid-template-columns:92px minmax(0, 1fr); gap:10px; align-items:start; margin:6px 0 4px}
+.scope #gonio{display:block; width:92px; height:92px; border-radius:8px; border:1px solid var(--line); cursor:pointer;
+  background:radial-gradient(70% 70% at 50% 50%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 75%), linear-gradient(180deg, rgba(0,0,0,.28), rgba(0,0,0,.08));
+  box-shadow:inset 0 1px 6px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.02)}
+.scope-side{min-width:0; display:grid; gap:3px}
+.scope-head{display:flex; align-items:center; justify-content:space-between; gap:6px}
+.scope-head .btn.small{padding:1px 8px; font-size:11px}
+.scope #corrCv{display:block; width:100%; height:16px}
+.scope-ax{display:flex; justify-content:space-between; font-family:var(--f-mono); font-size:9.5px; color:var(--muted); padding:0 2px}
+.scope-txt{font-size:11.5px; line-height:1.35; color:var(--muted)}
+.scope-txt b{font-weight:600; color:var(--text)}
+.scope-txt.bad b{color:var(--warn)} .scope-txt.warn b{color:var(--amber)}
+.scope.off{grid-template-columns:1fr} .scope.off #gonio{width:100%; height:14px; opacity:.5} .scope.off .scope-side{display:none}
+@media (max-height: 800px){ .scope{grid-template-columns:64px minmax(0, 1fr)} .scope #gonio{width:64px; height:64px} }
 
 /* Playlist right-click menu */
 .ctx{position:fixed; z-index:1000; min-width:230px; padding:5px; border-radius:10px; background:var(--panel, #1c1f2a); border:1px solid var(--line); box-shadow:0 12px 34px rgba(0,0,0,.45); display:grid; gap:1px}
@@ -972,3 +987,14 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .we-zoom input{width:140px}
 .we-fields{grid-template-columns:repeat(4, minmax(0, 1fr))}
 .we-flag{display:inline-block; padding:1px 6px; border-radius:4px; font:600 11px Inter, sans-serif; color:#111; background:rgba(245,184,61,.9); white-space:nowrap}
+
+/* Show mic (live room monitoring) */
+.sm .sm-state{margin:6px 0 10px; font-weight:600}
+.sm .sm-state.warn{color:var(--amber)} .sm .sm-state.bad{color:var(--warn)} .sm .sm-state.ok{color:var(--ok)}
+.sm .sm-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px}
+.sm .sm-part{border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:6px}
+.sm .sm-part p{margin:0}
+.sm .sm-cv{width:100%; height:110px; background:var(--surface-2, rgba(0,0,0,.2)); border-radius:8px}
+.sm.off .sm-grid{opacity:.55}
+.sm .sm-key{font-size:12px} .sm .sm-key .k{display:inline-block; width:14px; height:0; border-top:2px solid; vertical-align:middle; margin:0 4px 0 8px}
+.sm .sm-key .k.drift{border-color:#F5B83D} .sm .sm-key .k.sugg{border-top-style:dashed; border-color:rgba(92,150,255,.9)} .sm .sm-key .k.on{border-color:#5af0c4}

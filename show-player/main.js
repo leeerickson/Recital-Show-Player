@@ -71,6 +71,61 @@ function log(...parts) {
 process.on('uncaughtException', err => log('main uncaughtException', String(err && err.stack || err)));
 process.on('unhandledRejection', err => log('main unhandledRejection', String(err && err.stack || err)));
 
+/* ---------- guardian ----------
+   If the whole app dies during a show (a crash of the main process, the system killing it, a driver taking it
+   down), nothing inside it can bring it back. So a tiny helper runs beside it: this same program started in
+   Node mode with a few lines of code, holding a pipe to the app. While a show is running the app "arms" it; if
+   the pipe breaks without the app having said goodbye, the helper starts the app again with --resume-after-crash
+   and the page carries on the song from where it would have been. A clean quit says goodbye first. */
+const RESUME_FLAG = '--resume-after-crash';
+const GUARDIAN_CODE = `
+const { spawn } = require('child_process'); const fs = require('fs');
+let armed = false, bye = false, relaunch = null;
+process.on('message', m => { if (!m) return; if (m.arm != null) armed = !!m.arm; if (m.bye) bye = true; if (m.relaunch) relaunch = m.relaunch; });
+process.on('disconnect', () => {
+  let byeFile = false; try { byeFile = fs.readFileSync(process.env.SP_GUARD_BYE, 'utf8').trim() === process.env.SP_GUARD_PARENT; } catch (_) {}
+  if (!armed || bye || byeFile || !relaunch) process.exit(0);
+  setTimeout(() => {
+    try { spawn(relaunch.exe, relaunch.args, { detached: true, stdio: 'ignore', env: relaunch.env, cwd: relaunch.cwd }).unref(); } catch (_) {}
+    process.exit(0);
+  }, 1200);
+});
+setInterval(() => {}, 60000);`;
+const guardian = { proc: null, armed: false, started: false, byeFile: '' };
+function startGuardian() {
+  if (process.env.SHOW_PLAYER_NO_GUARDIAN || guardian.proc) return;
+  guardian.started = true;
+  try {
+    guardian.byeFile = path.join(userDir, 'guardian-bye');
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const proc = spawn(process.execPath, ['-e', GUARDIAN_CODE], { detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1', SP_GUARD_BYE: guardian.byeFile, SP_GUARD_PARENT: String(process.pid) } });
+    proc.unref(); if (proc.channel && proc.channel.unref) proc.channel.unref();
+    try { os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (_) {}
+    proc.on('error', err => { log('guardian could not start', friendly(err)); guardian.proc = null; });
+    proc.on('exit', () => { if (guardian.proc === proc) guardian.proc = null; });
+    guardian.proc = proc;
+    const args = process.argv.slice(1).filter(a => a !== RESUME_FLAG && !/^--(inspect|remote-debugging-port)/.test(a)).concat(RESUME_FLAG);
+    proc.send({ relaunch: { exe: process.execPath, args, env, cwd: process.cwd() } });
+    if (guardian.armed) proc.send({ arm: true });
+    log('guardian started');
+  } catch (err) { log('guardian could not start', friendly(err)); }
+}
+function armGuardian(on) {
+  on = !!on;
+  if (on === guardian.armed) return;
+  guardian.armed = on;
+  if (on && !guardian.proc) startGuardian();
+  try { if (guardian.proc && guardian.proc.connected) guardian.proc.send({ arm: on }); } catch (_) {}
+  log(on ? 'guardian armed: the app restarts by itself if it closes during the show' : 'guardian off');
+}
+// Any deliberate exit (Quit, the installer, app.exit) says goodbye, so the helper doesn't start the app again.
+process.on('exit', () => {
+  try { if (guardian.byeFile) fs.writeFileSync(guardian.byeFile, String(process.pid)); } catch (_) {}
+  try { if (guardian.proc && guardian.proc.connected) guardian.proc.send({ bye: true }); } catch (_) {}
+});
+
 /* ---------- files ---------- */
 let atomicN = 0;
 async function writeAtomic(file, text) {
@@ -108,6 +163,15 @@ function start() {
   const prev = readJson(path.join(userDir, 'live.json'));
   if (prev && prev.state === 'playing') log('previous run ended while playing', prev);
   liveSnapshot = prev ? { ...prev, fromLastRun: true } : null;
+  // Started again by the guardian (or by Restart the app): carry on as after a page crash, if it was recent.
+  if (process.argv.includes(RESUME_FLAG) && prev && Date.now() - (prev.t || 0) < 3 * 60 * 1000) {
+    liveSnapshot = { ...prev, restarted: true };
+    crashedAt = Date.now();
+    crashTimes = (readJson(path.join(userDir, 'crashes.json')) || []).filter(t => Date.now() - t < 3 * 60 * 1000).concat(Date.now());
+    log('restarted after the app closed during the show; resuming', prev);
+  }
+  try { fs.writeFileSync(path.join(userDir, 'crashes.json'), JSON.stringify(crashTimes)); } catch (_) {}
+  try { fs.unlinkSync(path.join(userDir, 'guardian-bye')); } catch (_) {}
   pendingOpen = pendingOpen || findShowArg(process.argv);
 
   cleanOldLogs();
@@ -213,7 +277,14 @@ function showMain() {
   if (s && !s.isDestroyed()) setTimeout(() => { if (!s.isDestroyed()) s.close(); }, 350); // a moment so it doesn't flicker
 }
 ipcMain.on('boot:step', (e, id, detail) => { if (win && e.sender === win.webContents) splashStep(id, detail); });
-ipcMain.on('boot:done', e => { if (win && e.sender === win.webContents) { splashStep('ready'); setTimeout(showMain, 250); } });
+let pageReady = false;
+ipcMain.on('boot:done', e => {
+  if (!win || e.sender !== win.webContents) return;
+  pageReady = true; splashStep('ready'); setTimeout(showMain, 250);
+  // The guardian is started a little after the page is up, not with the app: starting a second copy of the
+  // program costs a slow laptop a few seconds of processor, which shouldn't compete with opening the show.
+  if (!guardian.proc && !guardian.started) setTimeout(startGuardian, 8000);
+});
 
 function createWindow() {
   win = new BrowserWindow({
@@ -246,6 +317,14 @@ function createWindow() {
   win.webContents.once('did-start-loading', () => splashStep('ui'));
   win.webContents.on('render-process-gone', () => showMain());
   win.loadURL('show://app/index.html');
+  // Start-up watchdog: a page that never finishes opening (seen now and then on a heavily loaded computer) is
+  // loaded again, twice at most, rather than leaving a blank window.
+  let bootTries = 0;
+  const bootWatch = setInterval(() => {
+    if (!win || win.isDestroyed() || pageReady || ++bootTries > 2) { clearInterval(bootWatch); return; }
+    log('start: the page has not finished opening after 45 s; loading it again');
+    win.webContents.reloadIgnoringCache();
+  }, 45000);
 
   // The video output window is opened by the page (so it can share the video picture directly).
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -269,6 +348,8 @@ function createWindow() {
     reloading = Date.now();
     crashedAt = Date.now();
     crashTimes = crashTimes.filter(t => Date.now() - t < 3 * 60 * 1000).concat(Date.now());
+    writeAtomic(path.join(userDir, 'crashes.json'), JSON.stringify(crashTimes)).catch(() => {});
+    pageReady = false;
     setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL('show://app/index.html'); }, 300);
     log('page reloading after a crash', why);
   };
@@ -523,9 +604,12 @@ ipcMain.handle('settings:write', (_e, s) => writeAtomic(path.join(userDir, 'sett
 
 let liveWrite = 0;
 ipcMain.on('live:snapshot', (_e, snap) => {
+  const before = liveSnapshot;
   liveSnapshot = snap;
   isPlaying = snap && snap.state === 'playing';
-  if (Date.now() - liveWrite > 2000) { liveWrite = Date.now(); writeAtomic(path.join(userDir, 'live.json'), JSON.stringify(snap)).catch(() => {}); }
+  armGuardian(snap && snap.autoResume && (snap.state === 'playing' || snap.state === 'paused' || snap.inShow));
+  const changed = !before || !snap || before.state !== snap.state || before.currentId !== snap.currentId;
+  if (changed || Date.now() - liveWrite > 2000) { liveWrite = Date.now(); writeAtomic(path.join(userDir, 'live.json'), JSON.stringify(snap)).catch(() => {}); }
 });
 ipcMain.handle('live:recovery', () => {
   const snap = liveSnapshot;
@@ -868,8 +952,14 @@ ipcMain.handle('runsheet:pdf', async (_e, html, name) => {
 ipcMain.handle('media:reveal', async (_e, p) => { try { await fs.promises.access(p); shell.showItemInFolder(p); return true; } catch (_) { return false; } });
 ipcMain.handle('startup:get', () => startupPrefs);
 ipcMain.handle('startup:set', async (_e, prefs) => { Object.assign(startupPrefs, prefs || {}); await writeAtomic(STARTUP_FILE, JSON.stringify(startupPrefs)); return startupPrefs; });
-// Restarts the whole app (used when the sound card stops answering). The page stands by on the song it was on.
-ipcMain.handle('app:relaunch', () => { log('relaunch requested'); app.forceQuit = true; app.relaunch(); app.exit(0); });
+// Restarts the whole app (used when the sound card stops answering). The page carries on the song, as after a crash.
+ipcMain.handle('app:relaunch', async () => {
+  log('relaunch requested');
+  if (liveSnapshot) await writeAtomic(path.join(userDir, 'live.json'), JSON.stringify(liveSnapshot)).catch(() => {});
+  app.forceQuit = true;
+  app.relaunch({ args: process.argv.slice(1).filter(a => a !== RESUME_FLAG).concat(RESUME_FLAG) });
+  app.exit(0);
+});
 ipcMain.handle('open:external', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 // System settings pages that preflight's fix buttons open (power mode, Windows Update, notifications).
 const SETTINGS_PAGES = { power: { win32: 'ms-settings:powersleep', darwin: 'x-apple.systempreferences:com.apple.preference.battery' }, update: { win32: 'ms-settings:windowsupdate' }, notifications: { win32: 'ms-settings:notifications', darwin: 'x-apple.systempreferences:com.apple.preference.notifications' } };

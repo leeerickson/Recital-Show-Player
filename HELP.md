@@ -12,7 +12,10 @@ Everything you need to run a dance recital's music, video and phone updates from
 
 ## What you need
 
-- A Windows 10/11 laptop or a Mac. Plug it into the mains for the show.
+- A Windows 10/11 (64-bit) laptop or a Mac with macOS 11 or later. Plug it into the mains for the show.
+  - **At least:** 2 processor cores (an Intel Celeron N4020, Core i3 6th generation or similar, from about 2019 on) and 4 GB of memory. That runs the music, cues, hot sounds and videos.
+  - **Better, for the backstage camera and live streaming:** 4 cores (Core i5 8th generation, Ryzen 5 or an Apple M1 and newer) and 8 GB of memory.
+  - On a computer that is too slow, the live stream is the first thing to struggle and the screen gets sluggish; the music keeps playing. Preflight compares your computer with these, and the **Dress rehearsal test** measures it with your show.
 - The music (and any videos) for each number. Music: MP3, WAV, AIFF, FLAC, M4A/AAC, OGG and Opus. Video: MP4, M4V, MOV, WebM and MKV.
 - A cable from the laptop to the sound desk. A USB audio box is best; the headphone socket works too.
 - Optional: a projector or second screen for videos, a measurement microphone (for example the Dayton Audio UMM-6) for tuning the speakers, a second laptop as a backup, a WordPress website for phone updates, and a USB camera for backstage.
@@ -176,6 +179,17 @@ How to read the screen: **orange** is where the room is too loud, **purple** too
 The correction only goes to the speakers: the live stream and recordings don't get it.
 
 > **Same venue next year?** In Settings → EQ, type a name under **Saved rooms** and click **Save room**. Next time, pick it from the pulldown: no new test needed.
+
+## Leave the mic in during the show (Show mic)
+
+Leave the Room EQ microphone where the audience sits, plugged in, and the app listens to the room during the show. In **Settings → EQ → Show mic**, tick **Listen during the show** and choose the **Microphone**. At sound check, play a song at show level and click **Learn the room now** (about a minute). Then each part has its own switch:
+
+- **Watch the room**: when the room has stayed different from sound check (a full audience soaks up treble), it works out a gentle touch-up, at most 3 dB. **Touch-ups**: ask me between numbers, apply them between numbers, or only tell me. Touch-ups glide in over seconds; nothing changes mid-number unless you click it. **Take touch-up off** undoes it.
+- **Keep the music clear of crowd noise**: raises the music slowly (half a dB every 10 s, up to 3 dB) while the audience is noisy, and brings it back down after.
+- **Warn about feedback**: a banner names the pitch of a mixer mic that starts ringing, so you can pull it down on the mixer.
+- **Check the speakers**: a banner if a speaker goes quiet, or if the two start cancelling each other (one rewired backwards), with a button to flip it.
+
+It uses about 1 to 2% of one processor core in its own thread, pauses itself if the sound ever drops out, and listens less often on a busy computer. The touch-up and the crowd lift go to the speakers only, not the stream or recordings.
 
 ## Connect the projector or second screen
 
@@ -543,7 +557,7 @@ Where to stream, quality, encoding, the speed test, **Start streaming**, and the
 | Room EQ says "Too quiet" | Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little. |
 | Room EQ says "Too loud: the mic clipped" | Turn the microphone's input gain or the amplifier down a little and measure again. |
 | Room EQ says a speaker seems wired backwards | Its + and − are swapped somewhere. Swap them back if you can. If you can't rewire the room, click **Flip the right (or left) speaker** under the note, or set **Polarity** in the Room EQ panel. It flips that speaker in the app instead, for the speakers only (not the stream), and is saved with the room. |
-| The app closed during the show | Open it again: it stands by on the song that was playing. If the page crashes it reloads and carries on by itself. |
+| The app closed during the show | It starts again by itself within a few seconds and carries on the song (with **If the app has to restart mid-song, carry on playing** on). If it doesn't, open it again: it stands by on the song that was playing. If it restarts three times in a few minutes it stands by instead of playing, so check that song's file. On a main laptop with a backup it always stands by, in case the backup took over. |
 | Something else | **File → Show log folder** has a record of everything. Send the latest log to whoever supports you. |
 
 ---
