@@ -74,6 +74,8 @@ const Engine = (() => {
         if (d.meters) for (const [i, v] of d.meters) meters[i] = v;
         if (d.error) { s.error = d.error; try { console.warn(`${mod.name} stopped`, d.error); window.desk && window.desk.log('effect error', mod.id, d.error); } catch (_) {} }
       };
+      // If the processor itself breaks, the node goes silent: bring the dry sound back at once.
+      node.onprocessorerror = () => { s.error = 'the effect stopped'; try { window.desk && window.desk.log('effect processor error', mod.id); } catch (_) {} if (s.node === node) { ramp(wet.gain, 0, 0.01); ramp(dry.gain, 1, 0.01); } };
       input.connect(node); node.connect(wet); wet.connect(output);
       // crossfade from what was running (nothing, or the older module) to the new one
       ramp(wet.gain, 1, 0.03); ramp(dry.gain, 0, 0.03);

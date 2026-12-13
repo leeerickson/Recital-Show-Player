@@ -20,6 +20,7 @@ const APP = path.join(__dirname, '..');
 const PHASES = (process.env.STRESS_PHASES || 'big,bad,mash,keys,all').split(',');
 const NO = (process.env.STRESS_NO || '').split(',').filter(Boolean); // parts of 'all' to leave off: video, cam, stream, decks, hots, eq
 const MIN = +process.env.STRESS_MIN || 5, SONGS = +process.env.STRESS_SONGS || 250;
+const VIDEO = process.env.STRESS_VIDEO || '1280x720', STQ = process.env.STRESS_STQ || '720'; // the video number's size, and the stream quality
 const OUT = process.env.STRESS_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'stress-out-'));
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -38,7 +39,7 @@ const rnd = n => Math.floor(Math.random() * n);
   console.log(`stress test on ${process.platform}: ${os.cpus().length} cores (${os.cpus()[0].model}), ${(os.totalmem() / 2 ** 30).toFixed(1)} GB; phases ${PHASES.join(', ')}`);
 
   const songs = [music('Opening.mp3', 40), tone('Tap Trio.wav', 550, 30), music('Jazz.mp3', 35),
-    mk('Video Number.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30:duration=30', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=30', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
+    mk('Video Number.mp4', ['-f', 'lavfi', '-i', `testsrc=size=${VIDEO}:rate=30:duration=30`, '-f', 'lavfi', '-i', 'sine=frequency=880:duration=30', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
     tone('Lyrical.wav', 330, 30), music('Finale.mp3', 45)];
   const hots = Array.from({ length: 8 }, (_, i) => tone(`Hot ${i + 1}.wav`, 600 + i * 90, 1.5 + (i % 3)));
   const lobby = [music('Walk-in 1.mp3', 60), music('Walk-in 2.mp3', 60)];
@@ -220,15 +221,15 @@ const rnd = n => Math.floor(Math.random() * n);
   if (PHASES.includes('all')) {
     console.log(`\n== everything at once for ${MIN} min${NO.length ? ' (without ' + NO.join(', ') + ')' : ''} ==`);
     const e0 = errCount();
-    await sp(async (no) => {
+    await sp(async ([no, STQ_]) => {
       SP.S.show.tracks = SP.S.show.tracks.slice(0, 6);
       const T = SP.S.show.tracks;
       T.forEach((t, i) => { t.transition = ['straight', 'crossfade', 'crossfade', 'stop', 'crossfade', 'straight'][i]; t.xfade = 3; t.enabled = true; t.cues = [{ id: 'c' + i, t: 5, type: 'light', text: 'LX ' + i }, { id: 'd' + i, t: 12, type: 'sound', text: 'Snd ' + i }]; });
-      Object.assign(SP.S.settings, { camOn: !no.includes('cam') && !no.includes('video'), outGraphics: !no.includes('video'), stQ: '720', specOn: true, geqOn: !no.includes('eq') });
+      Object.assign(SP.S.settings, { camOn: !no.includes('cam') && !no.includes('video'), outGraphics: !no.includes('video'), stQ: STQ_, specOn: true, geqOn: !no.includes('eq') });
       if (Array.isArray(SP.S.settings.geq)) SP.S.settings.geq = SP.S.settings.geq.map((_, i) => Math.round(Math.sin(i / 3) * 6));
       SP.applySettings(); SP.renderLists();
       await SP.resetShow();
-    }, NO);
+    }, [NO, STQ]);
     if (!NO.includes('video')) {
     await win.click('#bVideo'); await win.waitForSelector('#dlgVideo[open] .screen'); await win.click('#vOpen'); await sleep(1500);
     if (!NO.includes('cam') && !(await sp(() => SP.camLiveNow()))) await sp(() => { const c = document.getElementById('camOn'); c.checked = true; c.dispatchEvent(new Event('change')); });

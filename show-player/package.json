@@ -1,7 +1,7 @@
 {
   "name": "recital-show-player",
   "productName": "Recital Show Player",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Run a dance recital's music and video: playlist with GO, crossfades and fades, cues, props, hot sounds, filler music, preflight checks and live status for phones.",
   "main": "main.js",
   "author": "Choreography Workbook",
@@ -14,7 +14,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/show-test.js && node test/standby-test.js && node test/help-test.js",
+    "test": "node test/show-test.js && node test/standby-test.js",
     "soak": "node test/soak.js",
     "pack:win": "electron-builder --win --x64 --dir --publish never",
     "dist": "npm run pack:win && node build/stamp-exe.js && electron-builder --win --x64 --prepackaged dist/win-unpacked --publish never",

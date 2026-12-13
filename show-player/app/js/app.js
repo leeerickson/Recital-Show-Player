@@ -3286,7 +3286,8 @@
   function snapshot() {
     if (reh.running) return; // after a crash mid-test, recovery goes back to before the test
     const L = S.live;
-    try { desk.snapshot({ state: L.state, currentId: L.currentId, standbyId: L.standbyId, nextId: L.nextId, pos: active ? active.time : 0, t: Date.now(), played: [...L.played], showId: S.show.id, filler: fillerState.playing ? fillerState.id : null, streaming: streamer.want }); } catch (_) {}
+    try { desk.snapshot({ state: L.state, currentId: L.currentId, standbyId: L.standbyId, nextId: L.nextId, pos: active ? active.time : 0, t: Date.now(), played: [...L.played], showId: S.show.id, filler: fillerState.playing ? fillerState.id : null, streaming: streamer.want,
+      autoResume: !!S.settings.autoResume, video: videoOpen(), inShow: L.played.size > 0 && L.state !== 'ended' && L.state !== 'idle' }); } catch (_) {}
   }
   setInterval(snapshot, 500);
   async function recover() {
@@ -3294,6 +3295,8 @@
     // Any stream left over from before a crash is closed; it's started again fresh if it was on.
     await desk.streamStop().catch(() => {});
     if (r && r.crashed && r.streaming) setTimeout(safe(streamStart), 1500);
+    // The video screen was open: open it again on the same screen (the projector shouldn't stay dark).
+    if (r && r.crashed && r.video && !videoOpen()) setTimeout(safe(async () => { const ds = await desk.displays(), d = savedScreen(ds); if (d && !videoOpen()) { await openVideoOn(d, ds); log('video output opened again after the restart'); } }), 800);
     if (!r || r.showId !== S.show.id) return;
     const L = S.live; L.played = new Set(r.played || []); L.nextId = r.nextId;
     const t = byId(r.currentId);
@@ -3301,6 +3304,14 @@
       L.standbyId = t.id; setState('standby');
       banner('recovered', `The app restarted several times in a few minutes, so it is standing by on “${label(t)}” instead of carrying on. If this keeps happening, turn on Software drawing (Settings → Reliability) or check that song's file.`, 'warn');
       log('crash loop: standing by');
+      return;
+    }
+    // On a main laptop with a backup, a restart that took more than a moment may already have been covered by the
+    // backup taking over: stand by rather than play the song twice.
+    if (r.crashed && r.state === 'playing' && t && S.settings.sbRole === 'main' && (r.restarted || r.now - r.t > 4000)) {
+      L.standbyId = t.id; setState('standby');
+      banner('recovered', `The app restarted during “${label(t)}”. This is the main laptop: if the backup took over, leave it playing. Otherwise press GO to carry on.`, 'warn');
+      log('restarted on the main laptop: standing by in case the backup took over');
       return;
     }
     if (r.crashed && r.state === 'playing' && t && S.settings.autoResume) {
@@ -3481,6 +3492,11 @@
     if (info.disk != null) add(info.disk < 1e9 ? 'warn' : 'ok', `${(info.disk / 1e9).toFixed(1)} GB free disk space`, info.disk < 1e9 ? 'Low space can stop autosave and logs.' : '');
     const freeMb = info.freeMem / 1048576;
     add(freeMb < 500 ? 'warn' : 'ok', `${(info.freeMem / 1073741824).toFixed(1)} GB of ${(info.totalMem / 1073741824).toFixed(0)} GB memory free`, freeMb < 500 ? 'Close other apps.' : '');
+    // Against the minimum and recommended computer (README → Computer requirements; measured with test/lowend-lab.sh).
+    const gbTotal = info.totalMem / 1073741824, heavy = !!(S.settings.camOn || streamer.want || S.settings.stYtKey);
+    if (info.cpus < 2 || gbTotal < 3.5) add('warn', `This computer is below the minimum for a show (${info.cpus} processor core${info.cpus === 1 ? '' : 's'}, ${gbTotal.toFixed(0)} GB memory)`, 'The minimum is 2 cores and 4 GB of memory. Run the Dress rehearsal test, and keep a backup laptop ready.');
+    else if (heavy && (info.cpus < 4 || gbTotal < 7.5)) add('warn', `Streaming or the camera on a smaller computer (${info.cpus} cores, ${gbTotal.toFixed(0)} GB memory)`, 'The music comes first and will be fine; the stream may drop to a lower quality. 4 cores and 8 GB are recommended for streaming. Run the Dress rehearsal test.');
+    else add('ok', `${info.cpus} processor cores, ${gbTotal.toFixed(0)} GB memory: meets the ${info.cpus >= 4 && gbTotal >= 7.5 ? 'recommended' : 'minimum'} computer`);
     const avgCpu = sys.cpu.length ? sys.cpu.slice(-10).reduce((a, b) => a + b, 0) / Math.min(10, sys.cpu.length) : 0;
     add(avgCpu > 70 ? 'warn' : 'ok', `Computer load ${Math.round(avgCpu)}%`, avgCpu > 70 ? 'Close other apps, especially browsers and video calls.' : '');
     // "Show mode": settings that can spoil a show

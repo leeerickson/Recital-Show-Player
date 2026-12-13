@@ -20,7 +20,7 @@ const APP = path.join(__dirname, '..');
   for (const f of files) fs.copyFileSync(f, path.join(backupMusic, path.basename(f)));
 
   const launch = name => electron.launch({ executablePath: require('electron'), args: [APP, '--no-sandbox', `--user-data-dir=${path.join(tmp, name + '-profile')}`],
-    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, name + '-data') } });
+    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, name + '-data'), SHOW_PLAYER_NO_GUARDIAN: '1' } }); // (the test kills the main laptop's app and expects it to stay dead)
   const mainApp = await launch('main'), backupApp = await launch('backup');
   const mainWin = async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); };
   const main = await mainWin(mainApp), backup = await mainWin(backupApp);
