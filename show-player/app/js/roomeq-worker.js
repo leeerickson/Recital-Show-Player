@@ -13,7 +13,9 @@ function RoomEqCore(mod) {
   const X = inst.exports;
   if (X._initialize) X._initialize();
   const L = i => X.rq_layout(i);
-  const O = { n: L(0), pk: L(1), trim: L(2), delay: L(3), room: L(4), spread: L(5), target: L(6), skip: L(7), stats: L(8), skipped: L(9), pred: L(10), dev: L(11), verify: L(12), end: L(13), spot: L(14), G: L(15), maxFilters: L(16), maxSpots: L(17) };
+  const O = { n: L(0), pk: L(1), trim: L(2), delay: L(3), room: L(4), spread: L(5), target: L(6), skip: L(7), stats: L(8), skipped: L(9), pred: L(10), dev: L(11), verify: L(12), end: L(13), spot: L(14), G: L(15), maxFilters: L(16), maxSpots: L(17),
+    decay: L(18), modesOut: L(19), modeBlock: L(20) };   // Bass decay (modules from 1.12.0; -1 in older ones)
+  const hasDecay = O.decay > 0 && O.modesOut > 0 && O.modeBlock > 0, perCh = hasDecay ? O.modeBlock / 2 : 0, maxModes = (perCh - 1) / 3;
   const G = O.G;
   const buf = n => new Float32Array(X.memory.buffer, X.rq_buf(n), n);   // view of the shared buffer (re-made after every call)
   const grid = Array.from({ length: G }, (_, i) => X.rq_grid_freq(i));
@@ -33,12 +35,22 @@ function RoomEqCore(mod) {
     if (cal) b.set(cal.subarray ? cal.subarray(0, G) : cal.slice(0, G), 0); else b.fill(0, 0, G);
     b.set(rec.subarray(0, len), G);
     X.rq_analyse(len, cal ? 1 : 0);
-    const o = buf(3 + 2 * (6 + G));
+    const o = buf(hasDecay ? O.modesOut + O.modeBlock : 3 + 2 * (6 + G));
     const ch = [0, 1].map(c => { const q = 3 + c * (6 + G); return { ok: o[q] > 0.5, arrivalMs: o[q + 1], polarity: o[q + 2] < 0 ? -1 : 1, thdPct: o[q + 3], snrDb: o[q + 4], snrBassDb: o[q + 5], db: Array.from(o.subarray(q + 6, q + 6 + G)) }; });
+    // the bass notes that ring on (for Bass decay): { f Hz, t60 s, promDb }
+    if (hasDecay) ch.forEach((x, c) => { const m = O.modesOut + c * perCh, n = Math.min(maxModes, o[m] | 0); x.modes = Array.from({ length: n }, (_, k) => ({ f: o[m + 1 + 3 * k], t60: o[m + 2 + 3 * k], promDb: o[m + 3 + 3 * k] })); });
     return { problem: o[0], peakDbfs: o[1], noiseDbfs: o[2], ch };
   }
   // A spot as the fit takes it, from an analysis (the plugin's spotFrom: the noise margin is the lower of broadband and bass)
-  const spotOf = r => ({ db: [r.ch[0].db, r.ch[1].db], arrivalMs: [r.ch[0].arrivalMs, r.ch[1].arrivalMs], polarity: [r.ch[0].polarity, r.ch[1].polarity], thdPct: [r.ch[0].thdPct, r.ch[1].thdPct], snrDb: [Math.min(r.ch[0].snrDb, r.ch[0].snrBassDb), Math.min(r.ch[1].snrDb, r.ch[1].snrBassDb)] });
+  const spotOf = r => ({ db: [r.ch[0].db, r.ch[1].db], arrivalMs: [r.ch[0].arrivalMs, r.ch[1].arrivalMs], polarity: [r.ch[0].polarity, r.ch[1].polarity], thdPct: [r.ch[0].thdPct, r.ch[1].thdPct], snrDb: [Math.min(r.ch[0].snrDb, r.ch[0].snrBassDb), Math.min(r.ch[1].snrDb, r.ch[1].snrBassDb)],
+    ...(r.ch[0].modes ? { modes: [r.ch[0].modes, r.ch[1].modes] } : {}) });
+  function writeModes(b, at, s) {
+    for (let c = 0; c < 2; c++) {
+      const m = at + c * perCh, list = (s.modes && s.modes[c]) || [], n = Math.min(maxModes, list.length);
+      b.fill(0, m, m + perCh); b[m] = n;
+      for (let k = 0; k < n; k++) { b[m + 1 + 3 * k] = list[k].f; b[m + 2 + 3 * k] = list[k].t60; b[m + 3 + 3 * k] = list[k].promDb || 0; }
+    }
+  }
   function writeSpot(b, at, s) {
     b.set(s.db[0], at); b.set(s.db[1], at + G);
     const m = at + 2 * G;
@@ -47,15 +59,18 @@ function RoomEqCore(mod) {
   }
   function fit({ settings: st, spots, verify = [], custom = null }) {
     spots = spots.slice(0, O.maxSpots); verify = verify.slice(0, O.maxSpots);
-    const n = 16 + (custom ? G : 0) + (spots.length + verify.length) * O.spot;
+    const modes = hasDecay && spots.concat(verify).some(s => s.modes);
+    const n = 16 + (custom ? G : 0) + (spots.length + verify.length) * (O.spot + (modes ? O.modeBlock : 0));
     const b = buf(Math.max(n, O.end));
     b.fill(0, 0, 16);
     b[0] = st.lowLimit; b[1] = st.highLimit; b[2] = st.maxBoost; b[3] = st.maxCut; b[4] = st.target | 0; b[5] = st.bassShelfDb || 0;
     b[6] = st.align ? 1 : 0; b[7] = st.amount == null ? 1 : st.amount; b[8] = custom ? 1 : 0;
+    if (hasDecay) { b[9] = st.decay || 0; b[10] = modes ? 1 : 0; }
     let at = 16;
     if (custom) { b.set(custom, at); at += G; }
     for (const s of spots) { writeSpot(b, at, s); at += O.spot; }
     for (const s of verify) { writeSpot(b, at, s); at += O.spot; }
+    if (modes) for (const s of spots.concat(verify)) { writeModes(b, at, s); at += O.modeBlock; }
     const ok = X.rq_fit(spots.length, verify.length);
     const o = buf(O.end), A = (off, len) => Array.from(o.subarray(off, off + len));
     if (!ok) return null;
@@ -69,7 +84,10 @@ function RoomEqCore(mod) {
       balanceDb: o[O.stats], arrivalDiffMs: o[O.stats + 1], polarityMismatch: o[O.stats + 2] > 0.5, worstThd: o[O.stats + 3], worstSnr: o[O.stats + 4], refLo: o[O.stats + 5], refHi: o[O.stats + 6],
       predicted: [A(O.pred, G), A(O.pred + G, G)],
       dev: { before: A(O.dev, 2), predicted: A(O.dev + 2, 2), check: verify.length ? A(O.dev + 4, 2) : null },
-      check: verify.length ? [A(O.verify, G), A(O.verify + G, G)] : null
+      check: verify.length ? [A(O.verify, G), A(O.verify + G, G)] : null,
+      // Bass decay: whether the spots carry ringing times, and each note it shortens (its filter is among pk)
+      modeData: hasDecay && o[O.decay] > 0.5,
+      decay: hasDecay ? Array.from({ length: o[O.decay + 1] | 0 }, (_, k) => { const q = O.decay + 2 + k * 4; return { f: o[q], before: o[q + 1], after: o[q + 2], ch: o[q + 3] }; }) : []
     };
   }
   function curve({ fit: F, ch, freqs, amount = 1, fs = 48000 }) {
@@ -81,7 +99,7 @@ function RoomEqCore(mod) {
     X.rq_curve(ch, n, amount, fs);
     return Array.from(buf(O.end + 2 * n).subarray(O.end + n, O.end + 2 * n));
   }
-  return { grid, setSpec, analyse, spotOf, fit, curve, layout: O };
+  return { grid, setSpec, analyse, spotOf, fit, curve, layout: O, hasDecay };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { RoomEqCore };

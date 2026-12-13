@@ -1312,6 +1312,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await win.click('#sGeqZero');
     ok(await sp(() => SP.S.settings.geq.every(v => v === 0)), 'Reset puts every band back to 0 dB');
     await win.keyboard.press('Escape');
+    // Bass decay (Room EQ module 1.12): a bass note that rings on (a sharp 52 Hz resonance in both speakers)
+    await sp(() => { SP.rqClear(); SP.rqs.sec = 5; });
+    await sp(([L]) => SP.E.simulateRoom([{ f: 52, gain: 10, q: 12 }, ...L], { delayMs: 20, gainDb: -20, noiseDb: -70, right: { bands: [{ f: 52, gain: 10, q: 12 }, { f: 110, gain: 6, q: 2 }], delayMs: 1.5 } }), [RL]);
+    await win.click('#bTest'); await win.waitForSelector('#dlgTest[open]'); await sleep(200);
+    await measure();
+    const bd = await sp(() => ({ modes: SP.rq().spots[0].modes, res: { modeData: SP.rqs.res.modeData, decay: SP.rqs.res.decay }, pk: SP.rq().fit.pk[0].filter(p => p.f > 45 && p.f < 60), notes: document.querySelector('#rqTest [data-rq=notes]').textContent, markers: +document.querySelector('#rqTest .rq-canvas').dataset.decay }));
+    const fix = bd.res.decay.find(d => Math.abs(d.f - 52) < 3);
+    ok(bd.modes && bd.modes[0].some(m => Math.abs(m.f - 52) < 3 && m.t60 > 0.5) && bd.res.modeData, `the measurement finds the ringing 52 Hz note and keeps it with the spot (${bd.modes ? bd.modes[0].map(m => `${m.f} Hz ${m.t60} s`).join(', ') : 'no modes'})`);
+    ok(fix && fix.after < fix.before * 0.7 && bd.pk.some(p => p.q > 5) && /Bass decay: the 52 Hz boom rang/.test(bd.notes) && bd.markers > 0, `Bass decay (70%) shortens it with its own filter, says so and marks it (${fix ? `${fix.before.toFixed(2)} s to ${fix.after.toFixed(2)} s` : 'none'})`);
+    await sp(() => { const r = SP.rq(); r.decay = 0; }); await sp(() => SP.rqRefit()); await refitDone();
+    const bd0 = await sp(() => ({ decay: SP.rqs.res.decay.length, pk: SP.rq().fit.pk[0].filter(p => p.f > 45 && p.f < 60 && p.q > 5).length }));
+    ok(bd0.decay === 0, `at 0% it leaves the ringing alone (${bd0.decay} shortened)`);
+    await sp(() => { SP.rq().decay = 70; });
+    // Surround Wrap (the same module's live part): off by default, on with its setting, and kept out of test sounds
+    const w0 = await sp(() => ({ ready: SP.E.wrapReady, info: SP.E.wrapInfo(), shown: !document.querySelector('#rqTest [data-rq=wrapBox]').hidden }));
+    ok(w0.ready && w0.info.bypass && w0.info.version && w0.shown, `Surround Wrap runs from the Room EQ module, off by default (${w0.info.name} ${w0.info.version})`);
+    await sp(() => { const el = document.querySelector('#rqTest [data-rq=wrapAmount]'); el.value = '60'; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); });
+    await sp(() => { const el = document.querySelector('#rqTest [data-rq=wrapSeat]'); el.value = '2'; el.dispatchEvent(new Event('change')); });
+    const w1 = await sp(() => ({ info: SP.E.wrapInfo(), saved: SP.S.settings.room.wrap }));
+    ok(!w1.info.bypass && w1.info.vals.wrap === 60 && w1.info.vals.seat === 2 && w1.saved.amount === 60 && w1.saved.seat === 2, `turning it up switches it on with the plugin's settings, kept with the room (${JSON.stringify(w1.info.vals)})`);
+    const w2 = await sp(() => { SP.E.testStart('pink', 'L'); const during = SP.E.wrapInfo().bypass; SP.E.testStop(); return { during, after: SP.E.wrapInfo().bypass }; });
+    ok(w2.during && !w2.after, 'test sounds skip it (Left only stays on the left), then it comes back');
+    await sp(() => { SP.rq().wrap = null; SP.applySettings(); });
+    ok(await sp(() => SP.E.wrapInfo().bypass), 'at 0% it is off');
+    await win.keyboard.press('Escape');
     await sp(() => { SP.rqClear(); SP.E.simulateRoom(null); SP.S.settings.geqOn = false; SP.S.settings.micProfile = 'auto'; SP.applySettings(); });
   }
 

@@ -883,6 +883,12 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .afx-rq .rq-legend .k.corr{height:3px; background:#5c96ff} .afx-rq .rq-legend .k.pred{height:3px; background:#5af0c4} .afx-rq .rq-legend .k.chk{height:3px; background:#ffd666}
 .afx-rq .rq-legend .k.skip{background:repeating-linear-gradient(45deg, rgba(255,255,255,.35) 0 1.5px, transparent 1.5px 4px)}
 .afx-rq .rq-legend .k.tgt{height:0; border-top:2px dashed rgba(255,255,255,.55); border-radius:0}
+.afx-rq .rq-legend [data-rq=decayKey]{margin-left:6px}
+.afx-rq .rq-legend .k.decay{height:0; border-top:2px dotted #ff96d6; border-radius:0}
+.afx-rq .rq-wrap{margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,.08)}
+.afx-rq .rq-wrap-head{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px}
+.afx-rq .rq-wrap-head .muted{font-size:12px}
+.afx-rq .rq-wrap.off .rq-ctl label:not(:first-child){opacity:.55}
 .afx-rq .rq-ctl{display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; font-size:13px; color:var(--ax-ink); margin:2px 2px 8px}
 .afx-rq .rq-ctl label{display:flex; align-items:center; gap:8px; font-weight:600}
 .afx-rq .rq-ctl select{min-width:140px}
