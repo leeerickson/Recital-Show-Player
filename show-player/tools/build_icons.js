@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path');
 const ICONS = ['play', 'pause', 'square', 'skip-forward', 'volume-x', 'rotate-ccw', 'file-plus', 'folder-open', 'save',
   'clipboard-check', 'audio-lines', 'monitor', 'settings', 'radio', 'smartphone', 'printer', 'plus', 'list-restart', 'check',
   'coffee', 'triangle-alert', 'film', 'chevron-down', 'presentation', 'hand', 'x', 'music', 'clock', 'arrow-right',
-  'arrow-right-left', 'circle-dot', 'hourglass', 'sticky-note', 'package', 'shrink', 'flag'];
+  'arrow-right-left', 'circle-dot', 'hourglass', 'sticky-note', 'package', 'shrink', 'flag', 'circle-help'];
 const dir = process.argv[2];
 if (!dir) { console.error('usage: node tools/build_icons.js <lucide-static/icons>'); process.exit(1); }
 const symbols = ICONS.map(n => {

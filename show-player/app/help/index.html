@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'">
+<title>Recital Show Player Help</title>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><div class="brand-name">Recital Show Player</div><div class="brand-sub">Help guide · <span data-version>All versions</span></div></div></div>
+  <div class="search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search the help (Ctrl+F)" aria-label="Search the help" autocomplete="off" spellcheck="false">
+    <div class="results" id="results" hidden></div>
+  </div>
+  <button class="btn small" id="bTop" type="button">Contents</button>
+  <button class="btn small" id="bPrint" type="button">Print</button>
+</header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Contents"></nav>
+<main class="main" id="main">
+<article class="doc" id="doc">
+
+<!-- ================================================================ WELCOME -->
+<section class="chap" id="welcome" data-group="Start here" data-title="Welcome">
+  <h1>Welcome to Recital Show Player</h1>
+  <p class="lead">Recital Show Player runs a dance recital's music and video from one laptop: a running order with a big <span class="ui">GO</span> button, smooth fades, lighting and prop cues that pop up at the right moment, hot sounds, lobby music, a projector screen, live updates on phones, live streaming and a backup laptop that can take over in a second.</p>
+  <p>This guide explains every part of the app in plain steps. You can keep it open beside the app while you work: it's a separate window, so it never gets in the way of the show.</p>
+  <div class="cards">
+    <a class="card t1" href="#tutorial"><b>Show setup tutorial</b><span>From an empty show to curtain down, one tickable step at a time. Start here if this is your first show.</span></a>
+    <a class="card t4" href="#quick-start"><b>Quick start: 5 minutes</b><span>Just need music playing in order with a GO button? This is the shortest way.</span></a>
+    <a class="card t3" href="#main-screen"><b>The main screen</b><span>Every panel, button, timer and colour, explained.</span></a>
+    <a class="card t2" href="#show-night"><b>Show night</b><span>Before doors, running the show, intermission and after.</span></a>
+    <a class="card t6" href="#settings"><b>Settings</b><span>Every Settings page: sound, EQ, effects, playback, phones, streaming and reliability.</span></a>
+    <a class="card t5" href="#troubleshooting"><b>Something's wrong</b><span>No sound, a missing file, a black screen: what to do, fast.</span></a>
+  </div>
+  <h3>How to use this guide</h3>
+  <ul>
+    <li><b>Search:</b> type in the box at the top (or press <kbd>Ctrl</kbd>+<kbd>F</kbd>). Results show as you type; press <kbd>Enter</kbd> to jump to the first one. The words you searched for are highlighted for a few seconds.</li>
+    <li><b>Contents:</b> the list on the left. It follows you as you scroll and opens the chapter you're reading.</li>
+    <li><b>Help for what you're looking at:</b> in the app, press <kbd>F1</kbd>. If a window such as Settings → EQ or Test &amp; calibrate is open, the guide opens on that part.</li>
+    <li><b>Pictures:</b> click any picture to see it bigger. Click again (or press <kbd>Esc</kbd>) to close it.</li>
+    <li><b>Print:</b> the <span class="ui">Print</span> button prints the whole guide or saves it as a PDF, one chapter per page.</li>
+  </ul>
+  <div class="note tip"><b>Words in bold</b><p>Words like <span class="ui">GO</span> or <span class="ui">Settings → EQ</span> are the exact names of buttons and menus in the app. An arrow (→) means "then". <kbd>Ctrl</kbd> means the Control key; on a Mac use <kbd>Cmd</kbd> instead.</p></div>
+  <div class="note warn"><b>During a show</b><p>While this help window is in front, the show's keys (<kbd>Space</kbd> for GO, <kbd>Esc</kbd>, <kbd>F</kbd>…) go to the help, not to the show. Click the main window (or the yellow bar that says "Keyboard shortcuts are off") before you press GO. The mouse buttons in the main window always work.</p></div>
+</section>
+
+<!-- ================================================================ TUTORIAL -->
+<section class="chap" id="tutorial" data-group="Start here" data-title="Show setup tutorial">
+  <h2>Show setup tutorial</h2>
+  <p class="lead">This walks you through setting up a whole recital, from an empty show to the last bow. Each step says exactly what to click. Tick a step off with its round button when it's done: your ticks are kept on this computer, so you can stop and come back days later.</p>
+  <p>Plan for about an hour at home (stage A), half an hour at the venue (stage B) and the length of one run-through for the rehearsal (stage C). Steps marked <i>optional</i> can be skipped.</p>
+  <div class="tut">
+  <div class="tut-bar"><div class="tut-meter"><i id="tutMeter"></i></div><span class="tut-count" id="tutCount"></span><button class="btn small" id="tutNext" type="button">Next step</button><button class="btn small" id="tutReset" type="button">Clear ticks</button></div>
+
+  <div class="stage" id="tut-home"><h3>A. At home: build the show</h3><span class="when">A week or more before</span></div>
+
+  <div class="step" id="tut-gather"><h4>Gather the music</h4><div class="body">
+    <p>Put every song for the recital in one folder on the laptop, for example <code>Documents\Spring Recital 2027</code>. Include any videos, the lobby music, and short sounds such as applause or a welcome announcement.</p>
+    <ul><li>Music: MP3, WAV, AIFF, FLAC, M4A/AAC, OGG or Opus. Video: MP4, M4V, MOV, WebM or MKV.</li>
+    <li>Naming the files with their number first (<code>01 Tiny Tots Tap.mp3</code>) makes them land in order when you add them all at once.</li>
+    <li>Teachers using the Choreography Workbook can send <code>.dance</code> files instead: they carry the dance name, style, props and cues.</li></ul>
+    <p class="more">Studio building the show on its website? Skip to <a href="#web-desk">Get the show from the website</a>, then carry on at step 9.</p></div></div>
+
+  <div class="step" id="tut-new"><h4>Start a new show and save it</h4><div class="body">
+    <ol><li>Click <span class="ui">New</span> in the top bar (<kbd>Ctrl</kbd>+<kbd>N</kbd>).</li>
+    <li>Click the show name at the top left and type the recital's name, for example <i>Spring Recital 2027</i>.</li>
+    <li>Click <span class="ui">Save</span> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) and save the show file in the same folder as the music.</li></ol>
+    <p class="more">The app also saves by itself every few moments, with backups. <a href="#saving">More about saving</a></p></div></div>
+
+  <div class="step" id="tut-add"><h4>Add the songs</h4><div class="body">
+    <ol><li>Click <span class="ui">Add music or video</span> above the playlist (<kbd>Ctrl</kbd>+<kbd>I</kbd>) and choose the files, or drag them from the folder onto the playlist.</li>
+    <li>Wait a moment while each file is measured. When a row shows its length, it's ready.</li>
+    <li>Drag rows up or down until they're in show order.</li></ol>
+    <p class="more"><a href="#add-music">Adding music</a> · <a href="#order">Changing the order</a></p></div></div>
+
+  <div class="step" id="tut-details"><h4>Name each number and choose what happens after it</h4><div class="body">
+    <p>Click each song in turn. In <span class="ui">Song details</span> on the right:</p>
+    <ol><li>Type the <span class="ui">Dance name</span> ("Junior Jazz") and the <span class="ui">Class / teacher</span>. These are what the booth, the video screen and phones show.</li>
+    <li>Set <span class="ui">After this song</span>: <span class="ui">Wait for GO</span> for most numbers, <span class="ui">Straight on</span> when the next number follows with no gap, or <span class="ui">Crossfade</span> to blend into it.</li>
+    <li>Add booth reminders in <span class="ui">Notes</span> ("Start in blackout").</li></ol>
+    <p class="more"><a href="#song-details">Every Song details box explained</a></p></div></div>
+
+  <div class="step" id="tut-trim"><h4>Check each song's start and end <i class="muted">(optional)</i></h4><div class="body">
+    <p>Silence at the start and end is skipped for you. If a song should start part-way or end early (a cut version), click <span class="ui">Edit on waveform…</span> in Song details, drag the edges of the lit part, and add a fade out if the cut is abrupt. Click <span class="ui">Listen</span> to check it.</p>
+    <p class="more"><a href="#song-editor">The song editor</a></p></div></div>
+
+  <div class="step" id="tut-cues"><h4>Add the cues <i class="muted">(optional)</i></h4><div class="body">
+    <p>Cues tell the booth what to call and when: lights, spots, props, sound, stage.</p>
+    <ol><li>Click a song, then press <kbd>Space</kbd> to play it.</li>
+    <li>At the moment of each cue, press <kbd>C</kbd>. A small box opens with the time filled in.</li>
+    <li>Type what to call ("LX 5 go"), press <kbd>Tab</kbd> to change the kind of cue, and <kbd>Enter</kbd> to save. The music keeps playing.</li></ol>
+    <p class="more"><a href="#cues">More ways to add and move cues</a></p></div></div>
+
+  <div class="step" id="tut-props"><h4>List the props <i class="muted">(optional)</i></h4><div class="body">
+    <p>In Song details under <span class="ui">Props</span>, type each prop ("2 chairs stage left") and click <span class="ui">Add</span>. They show in <span class="ui">Up next</span> so the crew can set them before the number. <a href="#props">Props</a></p></div></div>
+
+  <div class="step" id="tut-break"><h4>Add the intermission</h4><div class="body">
+    <ol><li>Right-click the last song of the first half and choose <span class="ui">Add intermission after this song</span>.</li>
+    <li>Right-click the ☕ marker that appears to set its length (10 to 30 minutes) and its message for phones.</li></ol>
+    <p class="more"><a href="#intermission">How intermissions work</a></p></div></div>
+
+  <div class="step" id="tut-lobby"><h4>Add lobby music</h4><div class="body">
+    <p>Click the <span class="ui">Pre-show &amp; intermission</span> tab, then <span class="ui">+ Add music</span>. Tick <span class="ui">Loop</span> so it never runs out, and <span class="ui">Shuffle</span> if you like. <a href="#lobby">Lobby music</a></p></div></div>
+
+  <div class="step" id="tut-hots"><h4>Set up the hot sounds <i class="muted">(optional)</i></h4><div class="body">
+    <p>In the Desk on the right, under <span class="ui">Hot sounds</span>, click an empty <span class="ui">+ Add</span> button and choose a sound (applause, the welcome announcement, a drum roll). Keys <kbd>1</kbd> to <kbd>8</kbd> play them. Right-click one to rename or recolour it. <a href="#hot-setup">Hot sounds</a></p></div></div>
+
+  <div class="step" id="tut-copy"><h4>Copy everything into the show folder and print the run sheet</h4><div class="body">
+    <ol><li>Choose <span class="ui">File → Copy all files into the show folder…</span>. Now nothing can go missing if a USB stick is pulled out or the Downloads folder is tidied.</li>
+    <li>Click <span class="ui">Run sheet</span> (<kbd>Ctrl</kbd>+<kbd>P</kbd>) and print the PDF for the crew's clipboards.</li>
+    <li>Save (<kbd>Ctrl</kbd>+<kbd>S</kbd>).</li></ol>
+    <p class="more"><a href="#saving">Saving, copying and printing</a></p></div></div>
+
+  <div class="step" id="tut-phones"><h4>Set up phones and streaming <i class="muted">(optional)</i></h4><div class="body">
+    <p>If the studio has the Recital Live WordPress plugin, create the show on the website and paste its connection code into <span class="ui">Settings → Phones</span>. For a live stream, fill in <span class="ui">Settings → Streaming</span>; with YouTube, do it the day before.</p>
+    <p class="more"><a href="#phones">Phones</a> · <a href="#streaming">Live streaming</a></p></div></div>
+
+  <div class="stage" id="tut-venue"><h3>B. At the venue: set up the sound and screens</h3><span class="when">Tech day</span></div>
+
+  <div class="step" id="tut-connect"><h4>Connect the laptop to the sound desk</h4><div class="body">
+    <ol><li>Plug the laptop into the mains, then into the sound desk (a USB audio box is best).</li>
+    <li>Open <span class="ui">Settings → Output &amp; level</span>. Choose the box under <span class="ui">Play through</span>.</li>
+    <li>Under <span class="ui">If it disconnects or stops, switch to</span>, choose the laptop's headphone socket as the backup.</li></ol>
+    <p class="more"><a href="#settings-output">Output &amp; level</a></p></div></div>
+
+  <div class="step" id="tut-speakers"><h4>Test the speakers</h4><div class="body">
+    <ol><li>Open <span class="ui">Test &amp; calibrate</span> (<kbd>Ctrl</kbd>+<kbd>T</kbd>).</li>
+    <li>With <span class="ui">Pink noise</span> chosen, click <span class="ui">Left only</span>, then <span class="ui">Right only</span>, and walk the room: the sound should come only from that side.</li>
+    <li>Click <span class="ui">Both</span>, then <span class="ui">Polarity check</span>. The check should sound thinner. If it sounds fuller, a speaker is wired backwards.</li></ol>
+    <p class="more"><a href="#speaker-test">Speaker test</a></p></div></div>
+
+  <div class="step" id="tut-roomeq"><h4>Tune the speakers to the room <i class="muted">(optional, needs a measurement mic)</i></h4><div class="body">
+    <ol><li>Put the measurement mic where the audience sits, at head height. In Test &amp; calibrate → <span class="ui">Room EQ</span>, choose it as the <span class="ui">Microphone</span>.</li>
+    <li>Ask for quiet and click <span class="ui">Measure my room</span>. Then move the mic about a foot and click <span class="ui">+ Add a spot</span>, four or more times.</li>
+    <li>Click <span class="ui">Check result</span>. When it looks good, save the venue under <span class="ui">Settings → EQ → Saved rooms</span>.</li></ol>
+    <p class="more"><a href="#room-eq">Room EQ, step by step</a></p></div></div>
+
+  <div class="step" id="tut-level"><h4>Set the show level</h4><div class="body">
+    <p>Play the loudest song (<span class="ui">Test &amp; calibrate → Song loudness check</span>) and set the desk fader so it's comfortably loud at the back. If you have a mic, <span class="ui">Level the PA with a microphone</span> does it for you (85 dB is a good target). <a href="#level-pa">Level the PA</a></p></div></div>
+
+  <div class="step" id="tut-video"><h4>Connect the projector <i class="muted">(if a number has video)</i></h4><div class="body">
+    <ol><li>Click <span class="ui">Video output</span> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>).</li>
+    <li>Click <span class="ui">Identify screens</span>, pick the projector, then <span class="ui">Open on this screen</span>.</li>
+    <li>Choose what shows between numbers under <span class="ui">Times on the video screen</span>.</li></ol>
+    <p class="more"><a href="#video">Video output</a></p></div></div>
+
+  <div class="step" id="tut-backup"><h4>Set up the backup laptop <i class="muted">(optional)</i></h4><div class="body">
+    <p>On this laptop: <span class="ui">Settings → Reliability → This is the main laptop</span>, and note the address and code. On the second laptop: <span class="ui">This is the backup</span>, type them in, click <span class="ui">Follow the main laptop</span>. <a href="#backup">Backup laptop</a></p></div></div>
+
+  <div class="stage" id="tut-rehearsal"><h3>C. Dress rehearsal</h3><span class="when">The day before, or the afternoon of the show</span></div>
+
+  <div class="step" id="tut-preflight"><h4>Run Preflight</h4><div class="body">
+    <p>Click <span class="ui">Preflight</span> (<kbd>Ctrl</kbd>+<kbd>K</kbd>). Fix anything red or amber: each line says how, and many have a button that does it. <a href="#preflight">Preflight</a></p></div></div>
+
+  <div class="step" id="tut-rehtest"><h4>Run the dress rehearsal test</h4><div class="body">
+    <p>In Preflight, click <span class="ui">Dress rehearsal test…</span> → <span class="ui">Start test</span>, with everything connected as it will be on the night. It plays the start and end of every song and says <i>Ready for the show</i>, or what to look at. <a href="#rehearsal">Dress rehearsal test</a></p></div></div>
+
+  <div class="step" id="tut-runthrough"><h4>Run the show for real</h4><div class="body">
+    <p>Run the dancers' rehearsal from the app, exactly as on the night: <kbd>Space</kbd> for GO, <kbd>Esc</kbd> to fade out. Adjust any song that's too loud or quiet with its <span class="ui">Volume trim</span>, and add cues the lighting team asks for. When it's over, click <span class="ui">Reset show</span> and save. <a href="#running">Running the show</a></p></div></div>
+
+  <div class="stage" id="tut-night"><h3>D. Show night</h3><span class="when">The big day</span></div>
+
+  <div class="step" id="tut-doors"><h4>Before doors open</h4><div class="body">
+    <ol><li>Plug in the laptop's power. Close other programs. Turn on Do not disturb.</li>
+    <li>Open the show, run <span class="ui">Preflight</span> once more.</li>
+    <li>Start the lobby music: press <kbd>B</kbd>.</li>
+    <li>Turn on <span class="ui">Phones</span> and <span class="ui">Stream</span> if you use them.</li>
+    <li>Click <span class="ui">Show mode</span> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>) so nothing can be changed by accident.</li></ol>
+    <p class="more"><a href="#before-doors">Before doors open</a></p></div></div>
+
+  <div class="step" id="tut-go"><h4>Run the show</h4><div class="body">
+    <p>Press <kbd>Space</kbd> (GO) for each number. The lobby music fades out by itself on the first GO. Watch <span class="ui">Cue now</span> and <span class="ui">Next cue</span> for the calls, and <span class="ui">Up next</span> for the next number's props. At the intermission, press GO to start it and GO again to start the second half. <a href="#running">Running the show</a></p></div></div>
+
+  <div class="step" id="tut-after"><h4>After the show</h4><div class="body">
+    <p>Play walk-out music with <kbd>B</kbd>. Stop the stream. For a second performance, click <span class="ui">Reset show</span>. Save the room under <span class="ui">Settings → EQ → Saved rooms</span> for next year. <a href="#after-show">After the show</a></p></div></div>
+  </div>
+</section>
+
+<!-- ================================================================ QUICK START -->
+<section class="chap" id="quick-start" data-group="Start here" data-title="Quick start: 5 minutes">
+  <h2>Quick start: 5 minutes</h2>
+  <p>The shortest way from nothing to a running show. Everything else in this guide is extra.</p>
+  <ol class="steps">
+    <li>Click <span class="ui">Add music or video</span> and choose all the songs.</li>
+    <li>Drag them into show order.</li>
+    <li>Plug the laptop into the sound system and choose it in <span class="ui">Settings → Output &amp; level → Play through</span>.</li>
+    <li>Click <span class="ui">Save</span>.</li>
+    <li>Press <kbd>Space</kbd> to play the first song. When it ends, the next one stands by: press <kbd>Space</kbd> again.</li>
+  </ol>
+  <p>Need to stop? <kbd>Esc</kbd> fades out gently and stands by on the next song. <kbd>Shift</kbd>+<kbd>Esc</kbd> stops at once.</p>
+  <figure><img src="img/main-standby.jpg" alt="The main screen with a show standing by"><figcaption>A show standing by: the first number is ready and GO says which song it will start.</figcaption></figure>
+</section>
+
+<!-- ================================================================ INSTALL -->
+<section class="chap" id="install" data-group="Start here" data-title="Install and update">
+  <h2>Install and update</h2>
+  <div class="topic" id="what-you-need"><h3>What you need</h3>
+    <ul>
+      <li>A Windows 10 or 11 laptop, or a Mac. Plug it into the mains for the show.</li>
+      <li>The music and any videos.</li>
+      <li>A cable to the sound desk. A USB audio box is best; the headphone socket works too.</li>
+      <li>Optional extras: a projector or second screen, a measurement microphone (such as the Dayton Audio UMM-6) for Room EQ, a second laptop as a backup, a WordPress website for phones, a USB camera for backstage, a Novation Launchpad or Elgato Stream Deck to run the show with buttons.</li>
+    </ul>
+  </div>
+  <div class="topic" id="installing"><h3>Install the app</h3>
+    <ol class="steps">
+      <li>Open the <b>Releases</b> page of the Recital Show Player project on GitHub.</li>
+      <li>Download the newest release. On Windows, <code>Recital-Show-Player-Setup-&lt;version&gt;.exe</code> installs the app, and <code>…-Portable-&lt;version&gt;.exe</code> runs without installing (good for a borrowed computer). On a Mac, open the <code>.dmg</code> and drag the app into Applications.</li>
+      <li>Open the app. On Windows, if the firewall asks about network access, choose <span class="ui">Allow</span>: the backup laptop and phones need it.</li>
+    </ol>
+    <p>When the app starts, a small window shows it opening, ticking off each step (the sound engine, your settings, the sound output, the last show, controllers). The main window appears when everything is ready, after 25 seconds at most. The app opens the last show you had open and stands by on where you were.</p>
+  </div>
+  <div class="topic" id="updates"><h3>Updates for the app and its effects</h3>
+    <p>The app checks for a new version when it starts and every few hours, but never during a show. When one is out, a banner at the top says so:</p>
+    <ol class="steps">
+      <li>Click <span class="ui">What's new</span> to read about it, or <span class="ui">Download</span>.</li>
+      <li>When it has downloaded, click <span class="ui">Install</span>. On Windows the app closes and the installer runs; on a Mac, drag the new app into Applications. Installing is refused while the show is running.</li>
+    </ol>
+    <p>The sound effects (Audio Fixer, Mid Verb and Room EQ) come from the StreamingIdiot plugins and update on their own. When newer ones are out, a second banner offers <span class="ui">Update effects</span>. They swap in straight away, with no restart. See <a href="#effect-versions">Effect versions</a>.</p>
+    <p>To check by hand: <span class="ui">Settings → Reliability → Updates → Check now</span>. To stop being told, untick <span class="ui">Tell me when a new version is out</span>.</p>
+    <div class="note warn"><b>Not on show day</b><p>Update a few days before a show, then run Preflight and the dress rehearsal test, so there are no surprises on the night.</p></div>
+  </div>
+</section>
+
+<!-- ================================================================ MAIN SCREEN -->
+<section class="chap" id="main-screen" data-group="The app" data-title="The main screen">
+  <h2>The main screen</h2>
+  <p>The main screen has a bar along the top and three columns: the <b>playlist</b> on the left, the <b>show</b> in the middle, and the <b>Desk</b> and <b>Song details</b> on the right.</p>
+  <figure><img src="img/main-playing.jpg" alt="The main screen while a song plays"><figcaption>During a song: the playlist (left), what's playing with its timers, cues, waveform and GO (middle), and the Desk with the selected song's details (right).</figcaption></figure>
+  <p>The colours always mean the same thing: <span class="state tgo">green</span> is playing, <span class="state tam">amber</span> is standing by (ready for GO), and <span class="state t6">purple</span> is paused. Red means a problem, such as a missing file.</p>
+
+  <div class="topic" id="top-bar"><h3>The top bar</h3>
+    <figure><img src="img/topbar.jpg" alt="The top bar"></figure>
+    <table>
+      <tr><th>Part</th><th>What it does</th></tr>
+      <tr><td><span class="ui">Show name</span></td><td class="wrap">Click it to type the show's name. <span class="ui">Not saved</span> appears next to it when there are changes not yet saved to the show file.</td></tr>
+      <tr><td><span class="ui">New</span> · <span class="ui">Open</span></td><td class="wrap">Start an empty show, or open a saved one (a <code>.recital</code> file). If the current show has unsaved changes, it asks first.</td></tr>
+      <tr><td><span class="ui">Website</span></td><td class="wrap">Get the show from the studio's website, or check it for changes (<a href="#website">Show from the website</a>). A dot on it means the website has newer changes.</td></tr>
+      <tr><td><span class="ui">Save</span></td><td class="wrap">Saves the show file. Use <span class="ui">File → Save show as…</span> for a copy under a new name.</td></tr>
+      <tr><td>Preflight (clipboard)</td><td class="wrap">Checks everything before the show (<a href="#preflight">Preflight</a>). Its dot shows the last result: green, amber or red.</td></tr>
+      <tr><td>Test &amp; calibrate (sound bars)</td><td class="wrap">Speaker tests, the video test, Room EQ and levelling the PA (<a href="#test">Test &amp; calibrate</a>).</td></tr>
+      <tr><td>Video output (screen)</td><td class="wrap">Opens the video window on a projector or second screen (<a href="#video">Video output</a>).</td></tr>
+      <tr><td>Settings (cog)</td><td class="wrap">Every setting (<a href="#settings">Settings</a>).</td></tr>
+      <tr><td>Show mode</td><td class="wrap">Hides the editing tools for the show (<a href="#show-mode">Show mode</a>).</td></tr>
+      <tr><td>Help (?)</td><td class="wrap">Opens this guide. <kbd>F1</kbd> does the same.</td></tr>
+      <tr><td><span class="ui">Launchpad</span></td><td class="wrap">Shows only when a Novation Launchpad is plugged in. Click it for beat mode (<a href="#launchpad">Launchpad</a>).</td></tr>
+      <tr><td><span class="ui">Stream Deck</span></td><td class="wrap">Shows while a Stream Deck is connected (<a href="#streamdeck">Stream Deck</a>).</td></tr>
+      <tr><td><span class="ui">Stream</span></td><td class="wrap">The live stream. It shows <b>LIVE</b> and how long it has been live while streaming, and <i>reconnecting</i> if the internet drops. Click it to open Settings → Streaming.</td></tr>
+      <tr><td><span class="ui">Phones</span></td><td class="wrap">Live status for phones. <i>Phones live</i> (green) when phones are being updated, <i>retrying</i> (amber) or <i>not connected</i> (red) if the website can't be reached: the show carries on either way. Click it to open Settings → Phones.</td></tr>
+      <tr><td>System graph</td><td class="wrap">How hard the computer is working (CPU and memory), with <i>All systems OK</i> or a warning. Click it for the <a href="#system-monitor">System monitor</a>.</td></tr>
+      <tr><td>Clock</td><td class="wrap">The time of day.</td></tr>
+    </table>
+    <p>The buttons show just their icons when the window is narrow: hover over one to see its name and keyboard shortcut.</p>
+  </div>
+
+  <div class="topic" id="banners"><h3>Banners and messages</h3>
+    <p>Important news appears in a strip under the top bar, with buttons to act on it. For example: a new version or new effects are available, the show on the website changed, the main sound output was unplugged and the backup took over, the video screen was disconnected, or the main laptop stopped answering (on the backup). Amber or red banners need attention; grey ones are information.</p>
+    <p>Small messages (<i>toasts</i>) appear at the bottom for a few seconds to confirm what just happened, such as "Saved".</p>
+    <p>If another window has the keyboard, a yellow bar says <i>Keyboard shortcuts are off</i>. Click it (or anywhere in the app) to use <kbd>Space</kbd>, <kbd>Esc</kbd> and the other keys again.</p>
+  </div>
+
+  <div class="topic" id="playlist"><h3>The playlist (left)</h3>
+    <figure><img src="img/playlist.jpg" alt="The playlist with an intermission marker"><figcaption>The Show tab: numbers in running order, with the intermission marker after number 3.</figcaption></figure>
+    <p>The <span class="ui">Show</span> tab is the running order. Its number shows how many songs are in it, and the line under the buttons shows the show's total length.</p>
+    <ul>
+      <li>Each row shows the number, the dance name (or the song title), its length and how it ends (wait, straight on or crossfade).</li>
+      <li>The song playing is green with ▶. The one standing by has a dashed amber outline and ●; the next song has an amber edge. Songs already played are dimmed, songs left out of the show are crossed out, and a missing file's name is red.</li>
+      <li><b>Click</b> a row to see and change its details on the right. <b>Double-click</b> it to stand by on it (or, while a song plays, to play it next). The arrow keys <kbd>↑</kbd> <kbd>↓</kbd> move the selection; <kbd>Enter</kbd> stands by on the selected song.</li>
+      <li><b>Drag</b> a row to move it, even during the show. Or press <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>Alt</kbd>+<kbd>↓</kbd>.</li>
+      <li>The ☕ <b>intermission marker</b> sits under the song it follows. Right-click it to set its length or message, start or end it, or remove it.</li>
+    </ul>
+    <p>Buttons above the list: <span class="ui">Add music or video</span>, <span class="ui">Run sheet</span> (print the running order) and <span class="ui">Reset show</span> (mark every song as not played and stand by on the first). You can also drag files from a folder onto the list.</p>
+    <h4 id="context-menu">The right-click menu</h4>
+    <figure><img src="img/context-menu.jpg" alt="The right-click menu of a song"></figure>
+    <table>
+      <tr><td><span class="ui">Play now</span></td><td class="wrap">Starts it straight away. While another song plays it fades into it, and asks first.</td></tr>
+      <tr><td><span class="ui">Play next</span> / <span class="ui">Stand by on this</span></td><td class="wrap">Makes it the next song on GO, without starting it.</td></tr>
+      <tr><td><span class="ui">After this song</span></td><td class="wrap">Wait for GO, Straight on or Crossfade (with its seconds).</td></tr>
+      <tr><td><span class="ui">Send to top</span> / <span class="ui">bottom</span></td><td class="wrap">Moves it to the start or end of the show.</td></tr>
+      <tr><td><span class="ui">Leave out of the show</span></td><td class="wrap">Skips it without deleting it. <span class="ui">Put back in the show</span> undoes it.</td></tr>
+      <tr><td><span class="ui">Add intermission after this song</span></td><td class="wrap">Adds the ☕ marker (or removes it).</td></tr>
+      <tr><td><span class="ui">Show file in folder</span></td><td class="wrap">Opens the folder with the music file.</td></tr>
+      <tr><td><span class="ui">Replace file…</span></td><td class="wrap">Swaps in a new version of the music, keeping the name, cues, props and settings.</td></tr>
+      <tr><td><span class="ui">Delete from playlist</span></td><td class="wrap">Removes it, with its cues and props (it asks first). The file on disk isn't touched.</td></tr>
+    </table>
+    <p>In <a href="#show-mode">Show mode</a> the playlist can't be dragged or right-clicked, so nothing changes by accident.</p>
+  </div>
+
+  <div class="topic" id="preshow-tab"><h3>The Pre-show &amp; intermission tab</h3>
+    <p>The second tab holds the lobby music for walk-in, intermission and walk-out. <span class="ui">+ Add music</span> adds songs (or drag them in), <span class="ui">Loop</span> starts again at the end, and <span class="ui">Shuffle</span> plays them in a random order. Right-click a song to play it now, move it or remove it. It's played from the <a href="#desk-preshow">Pre-show strip</a> in the Desk or with <kbd>B</kbd>.</p>
+  </div>
+
+  <div class="topic" id="now-playing"><h3>Now playing and the timers</h3>
+    <p>The big panel at the top of the middle column shows the state (<i>Not started</i>, <i>Standing by</i>, <i>Playing</i>, <i>Paused</i>, <i>Fading out</i>, <i>Show over</i>), the number, how it ends, the dance name in large type and the song title under it. Then four timers:</p>
+    <table>
+      <tr><td><span class="ui">Played</span></td><td class="wrap">How far into the song.</td></tr>
+      <tr><td><span class="ui">Left in song</span></td><td class="wrap">The big one: time until the song ends (to its End at point, not the end of the file).</td></tr>
+      <tr><td><span class="ui">Left in show</span></td><td class="wrap">All the songs still to play, added up (intermissions not included).</td></tr>
+      <tr><td><span class="ui">Ends about</span></td><td class="wrap">The clock time the show should finish, counting the songs left and any intermission still to come. It updates as the show runs.</td></tr>
+    </table>
+    <p>When the video output is open, a small <b>video preview</b> shows what's on the projector. Its <span class="ui">Take graphics live</span> button puts the show's title card (show name, on now, up next, your logo) on the projector instead of black whenever there's no video. Click it again (<span class="ui">Graphics are live</span>) to go back to black.</p>
+  </div>
+
+  <div class="topic" id="cue-boxes"><h3>Cue now and Next cue</h3>
+    <p>Under the timers, <span class="ui">Cue now</span> flashes the cue that has just arrived ("LX 5 go"), in the colour of its kind. <span class="ui">Next cue</span> shows the next one with a countdown, and glows amber a few seconds before it (set in <span class="ui">Settings → Playback → Warn before a cue</span>).</p>
+    <p>Kinds of cue and their colours: <span class="sw t1"></span>Lighting, <span class="sw t5"></span>Props, <span class="sw t3"></span>Spots, <span class="sw t6"></span>Sound, <span class="sw t4"></span>Stage and <span class="sw tm"></span>Note.</p>
+  </div>
+
+  <div class="topic" id="waveform"><h3>The waveform</h3>
+    <p>The strip across the middle is a picture of the song: loud parts are tall. The lit part is what will play (between Start at and End at), yellow slopes are the fades, and coloured flags are the cues. The line shows where it is.</p>
+    <ul>
+      <li><b>Stopped or paused:</b> drag on the waveform to choose where GO starts the song. GO then says "From 1:23". <kbd>R</kbd> goes back to the top.</li>
+      <li><b>Playing:</b> <kbd>Shift</kbd>+click to jump to that point.</li>
+      <li><b>Double-click</b> to add a cue there. <b>Drag a flag</b> (while stopped) to move a cue.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="transport"><h3>GO and the transport buttons</h3>
+    <figure><img src="img/transport.jpg" alt="The GO button and the transport buttons"></figure>
+    <table>
+      <tr><th>Button</th><th>Key</th><th>What it does</th></tr>
+      <tr><td><span class="ui">GO</span></td><td><kbd>Space</kbd></td><td class="wrap">Plays the song standing by. Its smaller line says which song it will start (or "Start the intermission", "End the intermission", "Resume"). Pressing it twice by accident can't skip a song.</td></tr>
+      <tr><td><span class="ui">Fade to next</span></td><td><kbd>F</kbd></td><td class="wrap">Crossfades into the next song now.</td></tr>
+      <tr><td><span class="ui">Fade out</span></td><td><kbd>Esc</kbd></td><td class="wrap">Fades the song out (in the time set in Settings → Playback), then stands by on the next song.</td></tr>
+      <tr><td><span class="ui">Pause</span></td><td><kbd>P</kbd></td><td class="wrap">Pauses; press again to resume from the same moment.</td></tr>
+      <tr><td><span class="ui">Restart</span></td><td><kbd>R</kbd></td><td class="wrap">Plays this song again from the start. After it has ended, stands it by again.</td></tr>
+      <tr><td><span class="ui">Stop</span></td><td><kbd>Shift</kbd>+<kbd>Esc</kbd></td><td class="wrap">Stops at once, with no fade, and stands by at the start of the same song.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="after-song"><h3>After this song</h3>
+    <p>Next to the transport, <span class="ui">After this song</span> sets what happens when the selected song ends. It's the same choice as in Song details:</p>
+    <ul>
+      <li><span class="ui">Wait for GO</span>: the music stops and the next song stands by. Use this between most numbers.</li>
+      <li><span class="ui">Straight on</span>: the next song starts the moment this one ends, with no gap.</li>
+      <li><span class="ui">Crossfade</span>: blends into the next song over the crossfade seconds.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="up-next"><h3>Up next and This number</h3>
+    <figure><img src="img/upnext.jpg" alt="The Up next and This number cards"></figure>
+    <p><span class="ui">Up next</span> shows the next dance, its class, how it starts and its length, its notes and its props, so the crew can set the stage. <span class="ui">This number</span> lists every cue in the song playing, ticking them off as they pass, with its notes and props.</p>
+  </div>
+
+  <div class="topic" id="desk"><h3>The Desk (right)</h3>
+    <figure><img src="img/desk.jpg" alt="The Desk: output meters, pre-show strip, message to phones, crew chat and hot sounds"></figure>
+    <p>Each box in the Desk folds away to its heading: click the heading to fold or unfold it.</p>
+    <h4 id="desk-output">Output and Master</h4>
+    <p>The meters show what's going to the speakers, left and right. The bright bar is the average level, the dim bar the peaks, and the small mark holds the highest peak for a moment. The light at the right turns red if the sound clips. Under them, the live frequency display shows the sound from deep bass (left) to treble (right); click it to hide it. The <span class="ui">Master</span> slider is the overall volume; double-click it to go back to 0 dB.</p>
+    <h4 id="desk-preshow">Pre-show / intermission</h4>
+    <p>Plays the lobby music from the Pre-show tab. <span class="ui">Play</span> (or <kbd>B</kbd>), <span class="ui">Next</span> to skip a song, <span class="ui">Fade out</span> (or <kbd>B</kbd> again), and its own volume slider. GO fades it out by itself when a number starts (you can turn that off in Settings → Playback).</p>
+    <h4 id="desk-phones">Message to phones</h4>
+    <p>Type a message ("Starting in 5 minutes") and everyone following the show on their phone sees it. The minutes box and <span class="ui">Start intermission timer</span> start an intermission countdown by hand. Tick <span class="ui">Show the countdown on the video screen</span> to show it on the projector too. See <a href="#phones">Phones</a>.</p>
+    <h4 id="crew-chat">Crew chat</h4>
+    <p>Crew who typed the crew code on their phone can message the booth; their messages appear here with a count. Type in <span class="ui">Reply to crew</span> and press <kbd>Enter</kbd> (or <span class="ui">Send</span>). <span class="ui">Clear</span> empties the chat for everyone.</p>
+    <h4 id="hot-sounds">Hot sounds</h4>
+    <p>Eight buttons for applause, announcements and sound effects, played with keys <kbd>1</kbd> to <kbd>8</kbd>. They play on top of the music, which dips (ducks) while they play. Press again to stop. A playing button glows. See <a href="#hot-setup">Set up the hot sounds</a>.</p>
+  </div>
+
+  <div class="topic" id="song-details"><h3>Song details</h3>
+    <figure><img src="img/song-details.jpg" alt="Song details for one song"></figure>
+    <p>Click a song in the playlist and its details appear under the Desk. Every change is kept at once.</p>
+    <table>
+      <tr><td><span class="ui">Play this next</span></td><td class="wrap">Stands by on this song (or, during a song, makes it the next one).</td></tr>
+      <tr><td>File line</td><td class="wrap">The file's name and folder.</td></tr>
+      <tr><td><span class="ui">Dance name</span></td><td class="wrap">What the audience and crew call it ("Junior Jazz"). Shown big in Now playing, on the video screen and on phones.</td></tr>
+      <tr><td><span class="ui">Song title</span></td><td class="wrap">The music's title.</td></tr>
+      <tr><td><span class="ui">Class / teacher</span></td><td class="wrap">Shown in Up next and on phones.</td></tr>
+      <tr><td><span class="ui">Notes</span></td><td class="wrap">Reminders for the booth and crew ("Start in blackout").</td></tr>
+      <tr><td><span class="ui">After this song</span></td><td class="wrap">Wait for GO, Straight on (no gap) or Crossfade.</td></tr>
+      <tr><td><span class="ui">Crossfade seconds</span></td><td class="wrap">How long the crossfade into the next song takes.</td></tr>
+      <tr><td><span class="ui">Start at</span> / <span class="ui">End at</span></td><td class="wrap">Play only part of the file. Type a time like <code>0:12.5</code>, or use the song editor.</td></tr>
+      <tr><td><span class="ui">Fade in</span> / <span class="ui">Fade out</span> (s)</td><td class="wrap">Fade up from silence at the start, and away to silence at the end. Leave empty for none.</td></tr>
+      <tr><td><span class="ui">Edit on waveform…</span></td><td class="wrap">Opens the <a href="#song-editor">song editor</a>.</td></tr>
+      <tr><td><span class="ui">Skip silence</span></td><td class="wrap">Sets Start at and End at to skip silence at the ends. <span class="ui">Whole song</span> undoes it.</td></tr>
+      <tr><td><span class="ui">Volume trim (dB)</span></td><td class="wrap">Turn this one song up or down. The line under it shows its measured loudness.</td></tr>
+      <tr><td><span class="ui">Cues</span></td><td class="wrap">The song's cues, each with its time, kind and what to call. Change any of them in place; × deletes a cue. Choose a kind at the top and click <span class="ui">+ Cue at playhead</span> to add one where the song is.</td></tr>
+      <tr><td><span class="ui">Props</span></td><td class="wrap">The props for this number. <span class="ui">Show on screen and phones</span> hides them for this song when unticked.</td></tr>
+      <tr><td><span class="ui">Include in the show</span></td><td class="wrap">Untick to leave it out without deleting it.</td></tr>
+      <tr><td><span class="ui">Remove from playlist</span></td><td class="wrap">Deletes the song from the show.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="show-mode"><h3>Show mode</h3>
+    <figure><img src="img/show-mode.jpg" alt="Show mode"></figure>
+    <p>Show mode (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, or its button in the top bar) is for the performance. It hides the editing buttons and Song details, stops the playlist being dragged or right-clicked, and makes the timers and clock bigger. Everything to run the show still works: GO, the transport, hot sounds, lobby music, messages and chat. Click it again to edit.</p>
+  </div>
+</section>
+
+<!-- ================================================================ BUILDING -->
+<section class="chap" id="building" data-group="The app" data-title="Building a show">
+  <h2>Building a show</h2>
+  <p>Everything about putting the show together, in the order you'd usually do it. The <a href="#tutorial">tutorial</a> gives the short version.</p>
+
+  <div class="topic" id="add-music"><h3>Add music and video</h3>
+    <ol class="steps">
+      <li>Click <span class="ui">Add music or video</span> (<kbd>Ctrl</kbd>+<kbd>I</kbd>), or drag files from a folder onto the playlist.</li>
+      <li>Each file is measured as it comes in: its loudness (so every song plays at the same volume) and its silence at the start and end (which is skipped).</li>
+      <li>New songs go at the end of the show. Drag them into place.</li>
+    </ol>
+    <p>Music: MP3, WAV, AIFF, FLAC, M4A/AAC, OGG, Opus. Video: MP4, M4V, MOV, WebM, MKV. A video plays on the <a href="#video">video output</a>, and its sound goes through the show's sound like any song.</p>
+    <div class="note"><b>Videos from phones</b><p>Some computers can't play HEVC (H.265) video, which newer phones record. Preflight finds these and offers <span class="ui">Convert HEVC videos to H.264</span>. The <a href="#video-test">video display test</a> shows what this computer can play.</p></div>
+  </div>
+
+  <div class="topic" id="dance-files"><h3>Choreography Workbook files (.dance)</h3>
+    <p>You can add <code>.dance</code> files from the Choreography Workbook the same way, when they were shared with "Everything, including music and video". The app copies out the song with its dance name, style and props, and asks whether to bring in the sections and formations as cues at their times.</p>
+  </div>
+
+  <div class="topic" id="order"><h3>Put the songs in order</h3>
+    <ul>
+      <li>Drag a row up or down. This works at any time, even during the show: the next song is always the one after the song playing.</li>
+      <li>Select a song and press <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Alt</kbd>+<kbd>↓</kbd>.</li>
+      <li>Right-click → <span class="ui">Send to top</span> or <span class="ui">Send to bottom</span>.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="transitions"><h3>Choose how each song ends</h3>
+    <p>For each song, <span class="ui">After this song</span> is <span class="ui">Wait for GO</span>, <span class="ui">Straight on</span> or <span class="ui">Crossfade</span>. The default for new songs is in <span class="ui">Settings → Playback</span>.</p>
+    <ul>
+      <li>Between numbers with applause, use <b>Wait for GO</b>: the booth starts each number when the dancers are in place.</li>
+      <li>For a medley or a number with two songs, use <b>Straight on</b> (the second starts the instant the first ends) or <b>Crossfade</b> (they overlap for a few seconds).</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="trim-fades"><h3>Start, end and fades</h3>
+    <p>To play only part of a file, set <span class="ui">Start at</span> and <span class="ui">End at</span> in Song details, or drag the edges in the <a href="#song-editor">song editor</a>. Add a <span class="ui">Fade out</span> of 2 to 4 seconds when you cut a song short, so it doesn't stop abruptly. <span class="ui">Fade in</span> fades the start up from silence.</p>
+    <p>A crossfade, <span class="ui">Fade out</span> (<kbd>Esc</kbd>) or <span class="ui">Fade to next</span> (<kbd>F</kbd>) during the show still takes over from these.</p>
+  </div>
+
+  <div class="topic" id="volume-trim"><h3>Even out the volume</h3>
+    <p>Every song is played at the same loudness (−16 LUFS) automatically. If one still sounds too loud or quiet in the room, set its <span class="ui">Volume trim</span> (for example −2 dB). The whole show's volume is the Master slider in the Desk, or better, the fader on the sound desk. See <a href="#settings-volume">Settings → Volume</a>.</p>
+  </div>
+
+  <div class="topic" id="cues"><h3>Cues</h3>
+    <p>Cues pop up during the song so the booth knows what to call and when.</p>
+    <figure><img src="img/cuepop.jpg" alt="The New cue box"><figcaption>Press C while a song plays: the New cue box opens with the time filled in.</figcaption></figure>
+    <h4>Add a cue while the song plays (easiest)</h4>
+    <ol class="steps">
+      <li>Play the song.</li>
+      <li>At the moment of the cue, press <kbd>C</kbd>.</li>
+      <li>Type what to call ("LX 5 go"). Press <kbd>Tab</kbd> to change the kind of cue. Press <kbd>Enter</kbd> to save, or <kbd>Esc</kbd> to cancel. The music carries on the whole time.</li>
+    </ol>
+    <h4>Other ways</h4>
+    <ul>
+      <li>Double-click the waveform where the cue should be.</li>
+      <li>In the song editor, put the playhead there and click <span class="ui">+ Cue here</span> (or double-click its waveform).</li>
+      <li>In Song details → <span class="ui">Cues</span>, choose the kind and click <span class="ui">+ Cue at playhead</span>, then type its time if it needs changing.</li>
+    </ul>
+    <h4>Change, move or delete a cue</h4>
+    <ul>
+      <li>In Song details, type a new time (such as <code>1:23.5</code>), change its kind, or edit what to call. × deletes it.</li>
+      <li>Stop the music and drag the cue's flag along the waveform. In the song editor you can zoom in to place it exactly.</li>
+    </ul>
+    <p>Kinds: <b>Lighting</b>, <b>Props</b>, <b>Spots</b>, <b>Sound</b>, <b>Stage</b> and <b>Note</b>. Crew phones can filter by kind.</p>
+  </div>
+
+  <div class="topic" id="props"><h3>Props</h3>
+    <p>In Song details under <span class="ui">Props</span>, type each prop ("2 chairs stage left") and click <span class="ui">Add</span> (or press <kbd>Enter</kbd>). They show in <span class="ui">Up next</span> before the number, in <span class="ui">This number</span> during it, on crew phones, on the video overlay and on the run sheet. Untick <span class="ui">Show on screen and phones</span> to hide a song's props.</p>
+  </div>
+
+  <div class="topic" id="intermission"><h3>The intermission</h3>
+    <ol class="steps">
+      <li>Right-click the song before the break and choose <span class="ui">Add intermission after this song</span>.</li>
+      <li>A ☕ marker appears under it. Right-click the marker and choose the length (10, 15, 20, 25 or 30 minutes).</li>
+      <li>For a message on phones ("Intermission: 15 minutes. Snacks in the lobby!"), type it in <span class="ui">Message to phones</span>, then right-click the marker → <span class="ui">Use the phone message box text as its message</span>.</li>
+    </ol>
+    <p>On the night: when the song before the marker ends, the intermission starts. If that song is set to <b>Wait for GO</b>, GO says <span class="ui">Start the intermission</span> and pressing it starts it. If it's set to <b>Straight on</b> or <b>Crossfade</b>, the intermission starts by itself. During the intermission the lobby music plays, the countdown shows on the video screen and phones, and the first number of the second half stands by. Press <span class="ui">GO</span> to end the intermission: the lobby music fades and the show carries on.</p>
+    <p>Right-click the marker to <span class="ui">Start the intermission now</span> or <span class="ui">End the intermission now</span> by hand, or to remove it.</p>
+  </div>
+
+  <div class="topic" id="lobby"><h3>Lobby music (pre-show and intermission)</h3>
+    <ol class="steps">
+      <li>Click the <span class="ui">Pre-show &amp; intermission</span> tab.</li>
+      <li>Click <span class="ui">+ Add music</span> or drag files in.</li>
+      <li>Tick <span class="ui">Loop</span> (and <span class="ui">Shuffle</span> if you like).</li>
+      <li>On the night, press <kbd>B</kbd> or <span class="ui">Play</span> in the Desk. GO fades it out when the first number starts.</li>
+    </ol>
+    <p>The lobby music is evened out like the show songs, and has its own volume slider in the Desk.</p>
+  </div>
+
+  <div class="topic" id="hot-setup"><h3>Set up the hot sounds</h3>
+    <figure><img src="img/hot-editor.jpg" alt="The hot sound editor"></figure>
+    <ol class="steps">
+      <li>In the Desk under <span class="ui">Hot sounds</span>, click an empty <span class="ui">+ Add</span> button and choose a file, or drop a file onto it.</li>
+      <li>Right-click the button (or click its ✎) to open its editor.</li>
+      <li>Set its <span class="ui">Label</span> (up to 24 letters), its <span class="ui">Colour</span>, its <span class="ui">Level</span> and whether to <span class="ui">Duck the music while it plays</span>. Click <span class="ui">Save</span>.</li>
+    </ol>
+    <p><span class="ui">Change file…</span> swaps the sound; <span class="ui">Remove</span> empties the button. How far the music ducks, and the overall hot sound level, are in <span class="ui">Settings → Playback → Hot sounds</span>.</p>
+  </div>
+
+  <div class="topic" id="saving"><h3>Save, copy and keep it safe</h3>
+    <ul>
+      <li><b>Save</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes the show file. <b>Save as…</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) makes a copy under another name, for example for a second show with a different order.</li>
+      <li>The app also saves its work by itself every few moments, with backups. If the computer restarts, opening the app brings the show back where it was.</li>
+      <li><b>File → Copy all files into the show folder…</b> copies every song, video and sound into a folder next to the show file, and points the show at the copies. Do this if any music is on a USB stick, a network drive or in Downloads. Then you can copy that one folder to another computer, or to the backup laptop.</li>
+      <li>If a file has moved, Preflight's <span class="ui">Find missing files…</span> searches a folder for it.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="run-sheet"><h3>Print the run sheet</h3>
+    <p>Click <span class="ui">Run sheet</span> above the playlist (<kbd>Ctrl</kbd>+<kbd>P</kbd>). It makes a PDF of the running order with each number's start time, length, cues, props and notes, ready to print for crew clipboards.</p>
+  </div>
+
+  <div class="topic" id="reset"><h3>Reset the show</h3>
+    <p><span class="ui">Reset show</span> marks every song as not played and stands by on the first one. Use it after a rehearsal and before a second performance. It doesn't change the running order, cues or settings.</p>
+  </div>
+</section>
+
+<!-- ================================================================ SONG EDITOR -->
+<section class="chap" id="song-editor" data-group="The app" data-title="The song editor">
+  <h2>The song editor (Edit on waveform)</h2>
+  <p>A big, zoomable picture of one song where you can set exactly where it starts and ends, its fades and its cues. Open it with <span class="ui">Edit on waveform…</span> in Song details.</p>
+  <figure><img src="img/song-editor.jpg" alt="The song editor"></figure>
+  <ol class="steps">
+    <li><b>Zoom in:</b> scroll the mouse wheel over the waveform, or drag the <span class="ui">Zoom</span> slider.</li>
+    <li><b>Set the start and end:</b> drag the left and right edges of the lit part. Or put the playhead where you want (click the waveform) and click <span class="ui">Start here</span> or <span class="ui">End here</span>. You can also type in <span class="ui">Start at</span> and <span class="ui">End at</span> below.</li>
+    <li><b>Set the fades:</b> pull the yellow handles at each end inwards, or type the seconds in <span class="ui">Fade in</span> and <span class="ui">Fade out</span>.</li>
+    <li><b>Cues:</b> drag a cue's flag to move it. Double-click (or click <span class="ui">+ Cue here</span>) to add one at that point.</li>
+    <li><b>Listen:</b> click <span class="ui">Listen</span> to play it through the show's sound at its evened-out level, from the start point. <span class="ui">⏮ Start</span> moves the playhead back to the start; <span class="ui">Last 8 s</span> jumps to just before the end so you can hear the fade.</li>
+    <li>Click <span class="ui">Done</span>. Everything is already saved.</li>
+  </ol>
+  <p>The line under the fields shows the song's length as it will play.</p>
+  <div class="note"><b>During the show</b><p>Listening is turned off while a song is playing or paused, or the lobby music is on, so nothing extra goes to the speakers. You can still look and change things. During the show the editor uses the outline already measured; between shows it reads the file again for more detail.</p></div>
+</section>
+
+<!-- ================================================================ TEST -->
+<section class="chap" id="test" data-group="At the venue" data-title="Test &amp; calibrate">
+  <h2>Test &amp; calibrate</h2>
+  <p>Open it with its button in the top bar or <kbd>Ctrl</kbd>+<kbd>T</kbd>. It has five parts: the speaker test, the video display test, the song loudness check, Room EQ and levelling the PA.</p>
+
+  <div class="topic" id="speaker-test"><h3>Speaker test</h3>
+    <figure><img src="img/test-calibrate.jpg" alt="The speaker test"></figure>
+    <ol class="steps">
+      <li>Check <span class="ui">Play through</span> is the output going to the sound desk, and set a low <span class="ui">Test level</span> to start (−20 dB).</li>
+      <li>Choose a <span class="ui">Sound</span>: <b>Pink noise</b> (best for checking speakers), <b>1 kHz tone</b>, <b>60 Hz tone (subs)</b> for subwoofers, or a <b>Sweep</b> from 20 Hz to 20 kHz (listen for rattles).</li>
+      <li>Click <span class="ui">Left only</span> and walk the room: it should come only from the left speakers. Then <span class="ui">Right only</span>.</li>
+      <li>Click <span class="ui">Both</span>, then <span class="ui">Polarity check</span>. The polarity check plays the right speaker flipped: it should sound thinner and more spread out than Both. If it sounds <i>fuller</i>, one speaker is wired backwards (+ and − swapped). Rewire it, or flip it in <a href="#settings-eq">Room EQ → Polarity</a>.</li>
+      <li><span class="ui">Stop</span> ends any test.</li>
+    </ol>
+  </div>
+
+  <div class="topic" id="video-test"><h3>Video display test</h3>
+    <p>Click <span class="ui">Run video test</span>. It plays two short clips to see which kinds of video this computer can show: <b>H.264 (AVC)</b>, which almost every video uses, and <b>HEVC (H.265)</b>, which newer phones and cameras often record. If HEVC can't play, convert those videos in Preflight before the show.</p>
+  </div>
+
+  <div class="topic" id="loudness-check"><h3>Song loudness check</h3>
+    <p>Select a song in the playlist, then click <span class="ui">Play selected song</span>. It plays 20 seconds from the loudest part at show level, through the limiter: set the sound desk's fader with this, so the loudest moment of the show is comfortable.</p>
+  </div>
+
+  <div class="topic" id="room-eq"><h3>Room EQ: tune the speakers to the room</h3>
+    <p>Every hall changes how speakers sound: some notes boom, others vanish. Room EQ measures each speaker in the room with a microphone and corrects it with its own precise filters, so the music sounds even across the audience. It's the StreamingIdiot Room EQ plugin's own measurement, built in.</p>
+    <div class="note"><b>You need</b><p>A measurement microphone, such as the Dayton Audio UMM-6 (its profile is built in), plugged into this laptop. A laptop's own mic isn't accurate enough. Plan on 5 minutes with a quiet room.</p></div>
+    <ol class="steps">
+      <li>Put the mic on a stand where the audience sits, in the middle of the room, at head height. With the mic's <b>90°</b> calibration file, point it straight up at the ceiling; otherwise point it at the stage.</li>
+      <li>In <span class="ui">Test &amp; calibrate → Room EQ</span>, choose the <span class="ui">Microphone</span>.</li>
+      <li>Check <span class="ui">Mic calibration</span>. For your own mic's exact file (download it from Dayton Audio with the serial number on the mic, or any <code>.txt</code>, <code>.cal</code>, <code>.frd</code> or <code>.csv</code> with a frequency and dB on each line), click <span class="ui">Load calibration file…</span>.</li>
+      <li>Ask for quiet, then click <span class="ui">Measure my room</span>. You'll hear a moment of silence, then a tone sweeping from low to high on the <b>left</b> speaker, then the <b>right</b>: about 15 seconds. The correction goes on straight away.</li>
+      <li>Move the mic about a foot (30 cm) left, right, forward or back and click <span class="ui">+ Add a spot</span>. <b>Five or more spots</b> is best (up to nine). The first spot counts double. If one went wrong (a door banged), remove it with its ×.</li>
+      <li>Choose the <span class="ui">Speakers</span> preset that fits and a <span class="ui">Target</span> (see below). Each change works out the correction again at once, with no new measurement.</li>
+      <li>Click <span class="ui">Check result</span>. It measures again, this time through the correction, and draws what the mic really hears in gold. <span class="ui">Check another spot</span> averages more checks.</li>
+      <li>Save the venue: <span class="ui">Settings → EQ → Saved rooms</span>, type a name, <span class="ui">Save room</span>.</li>
+    </ol>
+    <p><span class="ui">Start over</span> throws the measured spots away (the correction stays on until you measure again or clear it). <span class="ui">Stop</span> stops a measurement.</p>
+    <figure><img src="img/room-eq.jpg" alt="Room EQ after measuring and checking"><figcaption>After measuring and checking: the room (orange and purple), the correction (blue), the prediction (green) and the check (gold).</figcaption></figure>
+  </div>
+
+  <div class="topic" id="room-eq-read"><h3>Reading the Room EQ screen</h3>
+    <ul>
+      <li><b>Orange</b> is where the room is too loud, <b>purple</b> where it's too quiet, compared with the <b>dashed</b> target.</li>
+      <li><b>Blue</b> is the correction. <b>Green</b> is the predicted result. <b>Gold</b> is what the check measured.</li>
+      <li><b>Hatched</b> areas are dips EQ can't fix: boosting them only wastes power. Moving the speakers or the seats does.</li>
+      <li><b>Pink markers</b> in the bass are notes that ring on in the room (see <a href="#bass-decay">Bass decay</a>), with how long they rang before and after.</li>
+      <li>Top right: how close it is, for example <i>Before ±7.1 dB · Predicted ±0.8 dB</i>. Smaller is more even.</li>
+      <li><span class="ui">Both</span>, <span class="ui">Left</span> and <span class="ui">Right</span> switch between the speakers.</li>
+    </ul>
+    <p>Underneath, plain notes say what it found: how many filters each speaker got, whether one speaker was louder or farther away (with <span class="ui">Align speakers</span> on, it delays the nearer one so both arrive together), how much the bass decay was shortened, or whether a speaker seems wired backwards. If you can't rewire it, click the <span class="ui">Flip</span> button under that note.</p>
+    <h4>The controls</h4>
+    <table>
+      <tr><td><span class="ui">On</span></td><td class="wrap">The correction on or off. Off sends the sound to the speakers untouched.</td></tr>
+      <tr><td><span class="ui">Speakers</span></td><td class="wrap"><b>PA speakers</b> (natural, the usual choice), <b>Small portable PA</b> (doesn't chase bass it can't play), <b>Full range with subwoofers</b> (flat, full range), <b>Boomy hall or gym</b> (tames bass build-up), <b>Cuts only</b> (never boosts, safest), <b>Gentle touch</b> (light correction). Changing a slider by hand shows <i>Custom</i>.</td></tr>
+      <tr><td><span class="ui">Target</span></td><td class="wrap">The sound to aim for: <b>Natural</b> (a good default), <b>Flat</b>, <b>Warm</b>, <b>Bright</b> or <b>Speech &amp; vocals</b>.</td></tr>
+      <tr><td><span class="ui">Extra bass</span></td><td class="wrap">Adds a gentle bass lift on top of the target, 0 to 8 dB.</td></tr>
+      <tr><td><span class="ui">Strength</span></td><td class="wrap">How much of the correction to use, 0 to 100%.</td></tr>
+      <tr><td><span class="ui">Bass decay</span></td><td class="wrap">Shortens booming bass notes. See below.</td></tr>
+      <tr><td><span class="ui">Align speakers</span></td><td class="wrap">Delays the nearer speaker so both arrive at the same time where you measured.</td></tr>
+      <tr><td><span class="ui">Polarity</span></td><td class="wrap">For a speaker wired backwards when you can't rewire: <b>Flip left</b>, <b>Flip right</b> or <b>Flip both</b>. Only the speakers are affected, not the stream or recordings.</td></tr>
+      <tr><td><span class="ui">Measure the room…</span> · <span class="ui">Clear correction</span></td><td class="wrap">Opens the measurement, or takes the correction off.</td></tr>
+    </table>
+    <p>The correction only goes to the speakers: the live stream and recordings don't get it.</p>
+  </div>
+
+  <div class="topic" id="bass-decay"><h3>Bass decay</h3>
+    <p>In many halls and gyms, some bass notes keep ringing after the music has moved on, which makes the sound boomy and muddy. <span class="ui">Bass decay</span> finds those notes in the measurement and shortens how long they ring.</p>
+    <ul>
+      <li>70% is the default; <b>Boomy hall or gym</b> sets 100%. 0% leaves them alone.</li>
+      <li>The notes say what it did, for example <i>Bass decay: the 63 Hz boom rang 0.85 s. Now about 0.40 s.</i>, and pink markers show them on the graph.</li>
+      <li>It needs a measurement made with version 0.32 or later. With an older one, the notes say <i>Measure again to use Bass decay</i>.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="surround-wrap"><h3>Surround Wrap</h3>
+    <p>Surround Wrap makes two speakers feel bigger: it places the wide part of the music (reverb and ambience) beside, behind and above the audience. Voices and anything in the centre stay exactly where they were. It's the Room EQ plugin's virtual surround, built in, and is kept with the room.</p>
+    <table>
+      <tr><td><span class="ui">Surround Wrap</span></td><td class="wrap">How much of the wide sound is wrapped around. 0% (<i>Off</i>) is the default. Start around 40%.</td></tr>
+      <tr><td><span class="ui">Behind</span></td><td class="wrap">How much goes behind the audience.</td></tr>
+      <tr><td><span class="ui">Above</span></td><td class="wrap">How much goes above the audience.</td></tr>
+      <tr><td><span class="ui">Speaker angle</span></td><td class="wrap">How far each speaker is from straight ahead, seen from the middle of the audience (5° to 45°). Wide-apart speakers in a small room: a bigger angle.</td></tr>
+      <tr><td><span class="ui">Seats</span></td><td class="wrap"><b>Focused</b> is strongest for the middle seats; <b>Normal</b>; <b>Wide</b> is gentler, for a wide audience.</td></tr>
+    </table>
+    <p>Listen from a few seats before the show: if anything sounds odd at the sides, turn it down or choose <b>Wide</b>. Like the correction, it goes only to the speakers.</p>
+  </div>
+
+  <div class="topic" id="level-pa"><h3>Level the PA with a microphone</h3>
+    <p>Sets the show volume for the room by measuring it.</p>
+    <ol class="steps">
+      <li>Put a microphone where the audience sits (a measurement mic is best; a laptop mic works) and choose it.</li>
+      <li>Set the <span class="ui">Target</span>: 85 dB is a comfortable show level.</li>
+      <li>Click <span class="ui">Start</span>. The app plays pink noise at show level and shows the <span class="ui">Room level</span>.</li>
+      <li>If you have a sound level meter, type its reading in <span class="ui">My sound meter reads</span> and click <span class="ui">Calibrate mic</span> (once per mic).</li>
+      <li>Click <span class="ui">Auto-level</span>: it adjusts the Master level until the room reaches the target. <span class="ui">Stop</span> ends it.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================================================================ VIDEO -->
+<section class="chap" id="video" data-group="At the venue" data-title="Video output and camera">
+  <h2>Video output and the backstage camera</h2>
+  <p>Open it with the screen button in the top bar or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>.</p>
+  <figure><img src="img/video-output.jpg" alt="The Video output window"></figure>
+
+  <div class="topic" id="screens"><h3>Choose the screen</h3>
+    <ol class="steps">
+      <li>Connect the projector or second screen, and set the computer to <b>extend</b> the desktop (not duplicate).</li>
+      <li>Click <span class="ui">Identify screens</span>: a big number flashes on each screen for a few seconds.</li>
+      <li>Click the screen in the list, then <span class="ui">Open on this screen</span>. The video window fills it.</li>
+    </ol>
+    <p><span class="ui">Close video output</span> closes it. If the screen is unplugged during the show, the window moves to another screen and a banner offers to move it back when it's reconnected.</p>
+  </div>
+
+  <div class="topic" id="video-times"><h3>Times on the video screen</h3>
+    <p>What the projector shows besides the videos:</p>
+    <ul>
+      <li><b>Always:</b> the clock, the next number and the time left.</li>
+      <li><b>Only between numbers:</b> the same, but never over a video.</li>
+      <li><b>Off:</b> nothing but the videos (black in between, or the title card with <a href="#now-playing">Take graphics live</a>).</li>
+    </ul>
+    <p>The intermission countdown shows on the video screen too, unless <span class="ui">Show the countdown on the video screen</span> is unticked in the Desk.</p>
+  </div>
+
+  <div class="topic" id="camera"><h3>Backstage camera</h3>
+    <p>Show a live USB camera (or capture device) on the video output, for a screen in the wings, with show information over it.</p>
+    <ol class="steps">
+      <li>Plug the camera in and click <span class="ui">Refresh</span>. Choose it under <span class="ui">Camera</span>.</li>
+      <li>Tick <span class="ui">Show the camera on the video output</span>.</li>
+      <li>Choose <span class="ui">When a number has its own video</span>: show the number's video, or keep showing the camera.</li>
+    </ol>
+  </div>
+
+  <div class="topic" id="overlay"><h3>Camera overlay</h3>
+    <p>The information shown over the camera. The preview on the left shows exactly what it will look like.</p>
+    <ul>
+      <li><b>Start from</b> a preset: <span class="ui">Teachers</span>, <span class="ui">Crew</span>, <span class="ui">Minimal</span> or <span class="ui">Everything</span>, then adjust.</li>
+      <li><b>Layout:</b> one corner, teachers left and crew right, a bottom bar, or a side list. <b>Size</b> from extra small to large, and the <b>Corner</b> to use.</li>
+      <li><b>See-through:</b> how solid the boxes are.</li>
+      <li><b>Show:</b> tick what to include. For teachers: on stage now, next number, the number after that, a "to the wings" prompt and the running order. For crew: the song countdown, a progress bar, the clock, when the next number starts, when the show ends and the next cue.</li>
+      <li><b>"To the wings"</b> shows this many minutes before a number, so dancers know to get ready.</li>
+    </ul>
+    <p>The live stream can show the camera too: see <a href="#settings-stream">Stream picture</a>.</p>
+  </div>
+</section>
+
+<!-- ================================================================ PREFLIGHT -->
+<section class="chap" id="preflight" data-group="At the venue" data-title="Preflight and checks">
+  <h2>Preflight and the dress rehearsal test</h2>
+  <div class="topic" id="preflight-check" data-title="Preflight check"><h3>Preflight check</h3>
+    <figure><img src="img/preflight.jpg" alt="Preflight"></figure>
+    <p>Click the clipboard in the top bar (<kbd>Ctrl</kbd>+<kbd>K</kbd>). It checks everything that could go wrong, in a few seconds: the sound output and its backup, every music and video file, whether the videos can play, the screens, the room correction, the battery and power plan, sleep and screen saver, Windows Update and notifications, disk space and memory, the camera, phones and the website, the stream and its internet speed, the backup laptop, and unsaved changes.</p>
+    <p>Each line is <span class="state tok">OK</span>, <span class="state tam">a warning</span> or <span class="state twarn">a problem</span>, with what to do. Many have a button that does it for you (<i>Open power settings</i>, <i>Flip it</i>, <i>Review</i>…).</p>
+    <ul>
+      <li><span class="ui">Run again</span> checks again after you've fixed something.</li>
+      <li><span class="ui">Find missing files…</span> searches a folder for files that moved.</li>
+      <li><span class="ui">Convert HEVC videos to H.264</span> appears when a video can't play on this computer.</li>
+      <li><span class="ui">Dress rehearsal test…</span> opens the full test below.</li>
+    </ul>
+  </div>
+  <div class="topic" id="rehearsal"><h3>Dress rehearsal test</h3>
+    <figure><img src="img/rehearsal.jpg" alt="The dress rehearsal test"></figure>
+    <p>A stress test of the whole show on this computer. Run it in the venue, plugged in, with the projector and sound connected and anything else you'll use open.</p>
+    <ol class="steps">
+      <li>Choose how much of each song to play (the first and last 5, 8 or 15 seconds).</li>
+      <li>Choose the sound: normal, quiet (−20 dB) or silent.</li>
+      <li>Leave <span class="ui">Include a practice stream</span> ticked if you'll stream (nothing goes online).</li>
+      <li>Click <span class="ui">Start test</span>. It plays every song's start and end and every transition, the videos and the stream, while it measures the computer.</li>
+      <li>It ends with <b>Ready for the show</b>, <b>Ready, with things to look at</b> or <b>Not ready</b>, and a list of what it found. <span class="ui">Copy report</span> copies it to send to someone.</li>
+    </ol>
+  </div>
+  <div class="topic" id="system-monitor"><h3>System monitor</h3>
+    <figure><img src="img/system.jpg" alt="The System monitor"></figure>
+    <p>Click the small graph in the top bar. It shows live checks (the same as the graph's <i>All systems OK</i>), graphs of the processor (CPU, with each core), memory and graphics card for the last two minutes, how much each part of the app uses, and details about the computer. <span class="ui">Run preflight</span> and <span class="ui">Open log folder</span> are at the top. The checks use almost no power themselves.</p>
+  </div>
+</section>
+
+<!-- ================================================================ SHOW NIGHT -->
+<section class="chap" id="show-night" data-group="Show night" data-title="Show night">
+  <h2>Show night</h2>
+  <div class="topic" id="before-doors"><h3>Before doors open</h3>
+    <ol class="steps">
+      <li>Plug the laptop into the mains. Close other programs. Turn on Do not disturb so no pop-ups appear on the projector.</li>
+      <li>Open the show and run <span class="ui">Preflight</span>.</li>
+      <li>Start the lobby music: press <kbd>B</kbd>.</li>
+      <li>Turn on <span class="ui">Phones</span> (Settings → Phones → Send live status to phones) and start the <span class="ui">Stream</span> a few minutes early, if you use them.</li>
+      <li>On the backup laptop, click <span class="ui">Follow the main laptop</span> and keep its fader down.</li>
+      <li>Turn on <span class="ui">Show mode</span>.</li>
+    </ol>
+  </div>
+  <div class="topic" id="running"><h3>Running the show</h3>
+    <ul>
+      <li>Press <kbd>Space</kbd> (GO) to start each number. The first GO fades out the lobby music.</li>
+      <li>Watch <span class="ui">Left in song</span>, <span class="ui">Cue now</span> and <span class="ui">Next cue</span>. Next cue glows amber just before a cue.</li>
+      <li>When a number ends on <b>Wait for GO</b>, the next one stands by (amber). GO's small line says which.</li>
+      <li>Something wrong on stage? <kbd>Esc</kbd> fades out and stands by on the next number; <kbd>Shift</kbd>+<kbd>Esc</kbd> stops at once and stays on the same number, ready to start again; <kbd>P</kbd> pauses.</li>
+      <li>To start a song part-way (a restart after a fall), stop it, drag on the waveform to the place, and press GO: it says "From 1:23".</li>
+      <li>To play a number out of order, right-click it → <span class="ui">Play next</span>, or double-click it. Changing the order mid-show is fine.</li>
+      <li>Hot sounds: keys <kbd>1</kbd> to <kbd>8</kbd>.</li>
+    </ul>
+    <div class="note tip"><b>Can't go wrong</b><p>GO pressed twice can't skip a number. Stop on a controller must be held for half a second. If the app is closed or crashes, opening it again stands by on the song that was playing; if it was mid-song it carries on (Settings → Playback).</p></div>
+  </div>
+  <div class="topic" id="intermission-night" data-title="Intermission"><h3>Intermission</h3>
+    <p>When the song before the ☕ marker ends, press GO to start the intermission (or it starts by itself after a Straight on or Crossfade song). The lobby music plays and the countdown shows on the video screen and phones. Press <span class="ui">GO</span> to start the second half: the lobby music fades and the first number of the second half plays.</p>
+    <p>No marker? Type the minutes in <span class="ui">Message to phones</span> and click <span class="ui">Start intermission timer</span>.</p>
+  </div>
+  <div class="topic" id="messages"><h3>Messages and crew chat</h3>
+    <p>Type in <span class="ui">Message to phones</span> to tell everyone following on their phone ("Starting in 5 minutes", "Please take your seats"). Crew with the crew code can message the booth; reply in <span class="ui">Crew chat</span>. Nothing from the phones ever plays through the speakers.</p>
+  </div>
+  <div class="topic" id="after-show"><h3>After the show</h3>
+    <ol class="steps">
+      <li>Press <kbd>B</kbd> for walk-out music.</li>
+      <li>Stop the stream (<span class="ui">Settings → Streaming → Stop streaming</span>) and turn off phones when everyone has gone.</li>
+      <li>For a second performance, click <span class="ui">Reset show</span>.</li>
+      <li>Save the room for next year: <span class="ui">Settings → EQ → Saved rooms → Save room</span>.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================================================================ CONTROLLERS -->
+<section class="chap" id="controllers" data-group="Show night" data-title="Launchpad and Stream Deck">
+  <h2>Run the show from a Launchpad or Stream Deck</h2>
+  <p>Big physical buttons are easier in a dark booth. The keyboard and mouse keep working alongside them.</p>
+  <div class="topic" id="launchpad"><h3>Novation Launchpad</h3>
+    <p>Plug in a <b>Launchpad Mini</b> (MK3 or the older Mini) or a <b>Launchpad X</b>. The app finds it by itself: its logo lights orange and a message says it's connected. No setup or driver needed.</p>
+    <table>
+      <tr><th>Pads</th><th>What they do</th></tr>
+      <tr><td>Top row of the grid</td><td class="wrap">The 8 hot sounds, in their colours (green while playing; press again to stop).</td></tr>
+      <tr><td>Next 5 rows</td><td class="wrap">40 songs in show order. Press one to stand it by (or to play it next during a song); GO starts it. Green = playing, flashing amber = standing by or next, blue = still to come, dim = played, red = file missing.</td></tr>
+      <tr><td>Row 7</td><td class="wrap">Lobby music play / fade out, next lobby song, and on the right master volume −1 dB and +1 dB.</td></tr>
+      <tr><td>Bottom row</td><td class="wrap"><b>GO</b> (the two left pads), Fade to next, Pause, Restart, Fade out, and <b>Stop</b> far right (hold half a second).</td></tr>
+      <tr><td>▲ ▼ top buttons</td><td class="wrap">Scroll the songs for shows with more than 40.</td></tr>
+      <tr><td>Top button, far right</td><td class="wrap">Beat mode on or off.</td></tr>
+    </table>
+    <p><b>Beat mode:</b> the <span class="ui">Launchpad</span> button in the top bar (or the top-right pad) makes the pads flash and pulse to the beat of the music in changing colours. The app finds the beat itself, so it works with any song. Every pad still works as normal.</p>
+    <p><b>Pads light up but pressing does nothing?</b> Open <span class="ui">Settings → Playback → Launchpad</span>, press a pad and look at the grey box: it lists the Launchpad's ports and the last thing it sent. If nothing arrives, another program has the Launchpad: close Ableton Live, Novation Components or other music apps, then unplug and replug it.</p>
+  </div>
+  <div class="topic" id="streamdeck"><h3>Elgato Stream Deck</h3>
+    <p>Two ways. Pick one, not both.</p>
+    <h4 id="streamdeck-usb">Plugged straight in (simplest)</h4>
+    <figure><img src="img/settings-streamdeck.jpg" alt="Settings → Playback → Stream Deck"></figure>
+    <ol class="steps">
+      <li>Quit Elgato's Stream Deck app if it's open (otherwise both try to use the keys).</li>
+      <li>Plug the Stream Deck into the show laptop. The app finds it and fills its keys. If not, open <span class="ui">Settings → Playback → Stream Deck</span> and click <span class="ui">Find my Stream Deck</span>.</li>
+      <li>To change what a key does, use the menus in Settings → Playback → Stream Deck, laid out like the keys. <span class="ui">Standard layout</span> puts it back. Set the <span class="ui">Brightness</span> there too.</li>
+    </ol>
+    <p>Works with the Stream Deck (15 keys, including MK.2), XL, Mini, Neo, Stream Deck+, Stream Deck + XL, Studio, the Modules (6, 15 and 32 keys), the Pedal and the Corsair Galleon K100 SD keyboard's keys.</p>
+    <ul>
+      <li><b>15-key layout:</b> top row Now playing, GO, Fade to next, Fade out, Stop; middle row Cue previous, Cue next, Pause, Restart, Lobby music; bottom row hot sounds 1 to 5.</li>
+      <li><b>Stream Deck+:</b> dial 1 turns the master volume, pressing dial 3 is GO, turning dial 4 cues the song before or after. The strip shows the level, the song playing with its time left, and the song standing by.</li>
+      <li><b>Neo:</b> the small screen shows the time and when the show should end. The left light is green while playing, amber while waiting for GO, red with nothing left, blue in an intermission; the right light flashes yellow before a cue.</li>
+      <li><b>Pedal:</b> GO, Fade to next, Fade out.</li>
+      <li><b>Stream Deck + XL, Studio, Galleon K100 SD:</b> dials for master, cueing and GO, and screens with the same panels as the Stream Deck+.</li>
+    </ul>
+    <h4 id="streamdeck-app">With Elgato's Stream Deck app</h4>
+    <p>Use this if you already run Elgato's app for other things (OBS, lights) and want the show's keys mixed in. You need Stream Deck 6.4 or later.</p>
+    <ol class="steps">
+      <li>In <span class="ui">Settings → Playback → Stream Deck</span>, tick <span class="ui">Let the Recital Show Player plugin for Stream Deck run the show</span> and click <span class="ui">Install the Stream Deck plugin</span>. In the Stream Deck app, click <span class="ui">Install</span>.</li>
+      <li>In the Stream Deck app, find <b>Recital Show Player</b> in the actions list and drag the ones you want onto keys.</li>
+    </ol>
+    <p>Actions: <b>GO</b> (shows the song standing by, green when GO will start it), <b>Now playing</b> (song and time left, red in the last 10 seconds), <b>Stop</b> (hold half a second), <b>Fade to next</b>, <b>Fade out</b>, <b>Pause</b>, <b>Restart</b>, <b>Cue previous</b>, <b>Cue next</b>, <b>Cue a number</b>, <b>Hot sound</b> 1 to 8, <b>Lobby music</b>, <b>Next lobby song</b> and <b>Master volume</b>. If the app isn't open, the keys say "Show Player not running" and come back by themselves when it opens. Only programs on the same computer can connect.</p>
+  </div>
+</section>
+
+<!-- ================================================================ SETTINGS -->
+<section class="chap" id="settings" data-group="Settings" data-title="Settings">
+  <h2>Settings</h2>
+  <p>Open Settings with the cog in the top bar or <kbd>Ctrl</kbd>+<kbd>,</kbd>. The pages are listed on the left. Changes apply at once; click <span class="ui">Done</span> (or press <kbd>Esc</kbd>) to close.</p>
+  <ul>
+    <li>The <span class="ui">▲</span> mark shows the recommended value for each sound setting.</li>
+    <li><span class="ui">Use recommended sound</span> puts all the sound settings back to the recommended values, except the master level, balance and trims, which suit your room.</li>
+    <li>Settings belong to this computer, not to the show file. The show file holds the songs, their details, cues, props, hot sounds and lobby music.</li>
+  </ul>
+
+  <div class="topic" id="settings-output" data-title="Output &amp; level"><h3>Output &amp; level</h3>
+    <figure><img src="img/settings-output.jpg" alt="Settings → Output &amp; level"></figure>
+    <table>
+      <tr><td><span class="ui">Play through</span></td><td class="wrap">Where the sound goes: a USB audio box, the headphone socket, HDMI…</td></tr>
+      <tr><td><span class="ui">If it disconnects or stops, switch to</span></td><td class="wrap">The backup output. If the main one is unplugged or stops, the music carries on through the backup at once. When the main one comes back, a banner offers to switch back; it does so between songs.</td></tr>
+      <tr><td><span class="ui">Master level</span></td><td class="wrap">The overall volume, the same as the Master slider in the Desk (−30 to +12 dB).</td></tr>
+      <tr><td><span class="ui">Balance</span></td><td class="wrap">Left or right.</td></tr>
+      <tr><td><span class="ui">Left trim</span> / <span class="ui">Right trim</span></td><td class="wrap">Fine level for each speaker, for example if one is nearer the audience.</td></tr>
+    </table>
+    <div class="note tip"><b>A good setup</b><p>A USB audio box as the main output, with the computer's own headphone socket as the backup, both plugged into the desk.</p></div>
+  </div>
+
+  <div class="topic" id="settings-volume" data-title="Volume"><h3>Volume</h3>
+    <figure><img src="img/settings-volume.jpg" alt="Settings → Volume"></figure>
+    <table>
+      <tr><td><span class="ui">Even out song volumes (normalize)</span></td><td class="wrap">Plays every song at the same loudness. Keep it on.</td></tr>
+      <tr><td><span class="ui">Target loudness</span></td><td class="wrap">How loud "the same" is. −16 LUFS is recommended.</td></tr>
+      <tr><td><span class="ui">Most a quiet song can be turned up</span></td><td class="wrap">A limit, so a very quiet recording isn't boosted too far (and its hiss with it).</td></tr>
+      <tr><td><span class="ui">Safety limiter</span></td><td class="wrap">Stops anything ever getting too loud. Keep it on.</td></tr>
+      <tr><td><span class="ui">Limiter ceiling</span></td><td class="wrap">The loudest the output may ever be.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="settings-eq" data-title="EQ and Room EQ"><h3>EQ</h3>
+    <figure><img src="img/settings-eq.jpg" alt="Settings → EQ with the Room EQ"></figure>
+    <ul>
+      <li><span class="ui">EQ</span> (5 bands): quick tone changes by ear, on top of everything else. <span class="ui">EQ on</span> switches it. <span class="ui">Cut rumble below 60 Hz</span> removes stage thumps, handling noise and wind.</li>
+      <li><span class="ui">Room EQ</span>: the room correction from <a href="#room-eq">Test &amp; calibrate</a>, with the same graph and controls, plus <a href="#bass-decay">Bass decay</a> and <a href="#surround-wrap">Surround Wrap</a>. <a href="#room-eq-read">The controls are explained here.</a></li>
+      <li><span class="ui">Saved rooms</span>: type a name ("Lincoln High auditorium") and click <span class="ui">Save room</span>. It keeps the Room EQ with its measurement, Surround Wrap, the 32-band EQ, master level, balance and trims. Next time, pick it from the <span class="ui">Room</span> list: no new measurement needed. <span class="ui">Delete</span> removes one.</li>
+      <li><span class="ui">Fine-tune by hand: 32-band EQ</span> (folded away; most shows don't need it): click to open, then drag a band up or down, on top of the Room EQ. <span class="ui">Reset to flat (0 dB)</span> clears it. It opens by itself when you've set it.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="settings-fixer" data-title="Audio Fixer"><h3>Audio Fixer</h3>
+    <figure><img src="img/settings-fixer.jpg" alt="Settings → Audio Fixer, simple view"></figure>
+    <p>Makes the music sound fuller and clearer through any PA. It's the StreamingIdiot Audio Fixer plugin's own processing.</p>
+    <ol class="steps">
+      <li>Tick <span class="ui">On</span>.</li>
+      <li>Choose a <span class="ui">Preset</span> as a starting point, for example <i>Dance recital (all-round)</i> or <i>Small speakers / portable PA</i>.</li>
+      <li>Adjust by ear while a song plays.</li>
+    </ol>
+    <table>
+      <tr><td><span class="ui">Weight</span></td><td class="wrap">Deepens and fills out the bass: an octave below plus its harmonics. Needs speakers or a subwoofer that go low.</td></tr>
+      <tr><td><span class="ui">Air</span></td><td class="wrap">Sparkle on top: an octave up, an exciter and a gentle lift from 6 kHz.</td></tr>
+      <tr><td><span class="ui">Glue</span></td><td class="wrap">Evens out loud and quiet parts.</td></tr>
+      <tr><td><span class="ui">Tone</span></td><td class="wrap">Tilts the overall balance darker or brighter.</td></tr>
+      <tr><td><span class="ui">Width</span></td><td class="wrap">Narrower (down to mono) or wider stereo.</td></tr>
+      <tr><td><span class="ui">Depth</span></td><td class="wrap">Makes the bass heard on small speakers.</td></tr>
+      <tr><td><span class="ui">Volume</span></td><td class="wrap">The master level; peaks are held under the ceiling.</td></tr>
+      <tr><td><span class="ui">Clean</span></td><td class="wrap">Live tool: removes rumble, hum and room noise.</td></tr>
+      <tr><td><span class="ui">Smooth</span></td><td class="wrap">Live tool: softens harsh S sounds.</td></tr>
+      <tr><td><span class="ui">Level</span></td><td class="wrap">Live tool: keeps the loudness on target.</td></tr>
+    </table>
+    <p>Turn a knob by dragging up or down, scrolling on it or with the arrow keys. Double-click puts it back. The picture in the middle shows the four bands live: a shape's width is its stereo width, and a lid on it means it's compressing.</p>
+    <p><span class="ui">Detailed</span> shows every band's own settings (threshold, ratio and so on), more settings for the live tools, <span class="ui">Keep the lows centred (mono bass)</span> and <span class="ui">Reset to defaults</span>. Glue, Tone and Width in the simple view scale the detailed settings.</p>
+    <figure><img src="img/settings-fixer-detailed.jpg" alt="Audio Fixer, detailed view"></figure>
+  </div>
+
+  <div class="topic" id="settings-midverb" data-title="Mid Verb"><h3>Mid Verb</h3>
+    <figure><img src="img/settings-midverb.jpg" alt="Mid Verb"></figure>
+    <p>Further down the Audio Fixer page. A simple reverb for a very "dead" room (a gym with curtains, an outdoor stage). It stays out of the lows and highs, so it adds space without mud or hiss. Tick its <span class="ui">On</span>.</p>
+    <ul>
+      <li>Drag the two handles on the picture to choose which notes get reverb. Double-click a handle to reset it; scroll over it to move it a semitone.</li>
+      <li><span class="ui">Mix</span>: how much reverb you hear. <span class="ui">Length</span>: how long it rings out. <span class="ui">Pre-delay</span>: the gap before it starts. <span class="ui">Width</span>: its stereo spread.</li>
+    </ul>
+    <p>The <b>Room EQ</b> card under it opens the Room EQ in Settings → EQ, or the measurement.</p>
+  </div>
+
+  <div class="topic" id="effect-versions" data-title="Effect versions"><h3>Effect versions</h3>
+    <figure><img src="img/effect-versions.jpg" alt="The Effect versions card"></figure>
+    <p>At the bottom of the Audio Fixer page. The Audio Fixer, Mid Verb and Room EQ are the StreamingIdiot plugins' own processing, and they update separately from the app. <i>Now running</i> lists each effect with its version, and whether it's the one built into the app or a newer download.</p>
+    <ul>
+      <li><span class="ui">Check for effect updates</span> looks now. Newer effects are offered in a banner (<span class="ui">Update effects</span>), never during a show, and swap in straight away with no restart. They're also checked with app updates.</li>
+      <li><span class="ui">Open the Effects folder</span> shows where downloaded effects are kept. You can also drop an effect file (<code>.wasm</code>) from a StreamingIdiot Plugins release in there and restart the app. The newest working version of each effect is used; delete a file to go back to the one before.</li>
+    </ul>
+  </div>
+
+  <div class="topic" id="settings-playback" data-title="Playback"><h3>Playback</h3>
+    <figure><img src="img/settings-playback.jpg" alt="Settings → Playback"></figure>
+    <table>
+      <tr><td><span class="ui">New songs: after the song</span></td><td class="wrap">The default for new songs: Wait for GO (usual), Straight on or Crossfade.</td></tr>
+      <tr><td><span class="ui">Default crossfade (s)</span></td><td class="wrap">For songs set to Crossfade without their own time.</td></tr>
+      <tr><td><span class="ui">"Fade to next" takes (s)</span></td><td class="wrap">How long <kbd>F</kbd> takes.</td></tr>
+      <tr><td><span class="ui">"Fade out" takes (s)</span></td><td class="wrap">How long <kbd>Esc</kbd> takes.</td></tr>
+      <tr><td><span class="ui">Warn before a cue (s)</span></td><td class="wrap">How early Next cue glows amber (and a Stream Deck Neo's light flashes).</td></tr>
+      <tr><td><span class="ui">GO fades out pre-show music</span></td><td class="wrap">Keep on.</td></tr>
+      <tr><td><span class="ui">Skip silence at the start and end of new songs</span></td><td class="wrap">Keep on.</td></tr>
+      <tr><td><span class="ui">If the app has to restart mid-song, carry on playing</span></td><td class="wrap">Keep on: after a crash the song carries on from where it was.</td></tr>
+      <tr><td><span class="ui">Music ducks by</span></td><td class="wrap">How far the music dips while a hot sound plays.</td></tr>
+      <tr><td><span class="ui">Hot sound level</span></td><td class="wrap">The level of all hot sounds.</td></tr>
+      <tr><td><span class="ui">Launchpad</span></td><td class="wrap">Use a Launchpad (on by default), its status and the pad map. See <a href="#launchpad">Launchpad</a>.</td></tr>
+      <tr><td><span class="ui">Stream Deck</span></td><td class="wrap">Plugged in, or with Elgato's app. See <a href="#streamdeck">Stream Deck</a>.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="settings-phones" data-title="Phones"><h3>Phones</h3>
+    <figure><img src="img/settings-phones.jpg" alt="Settings → Phones"></figure>
+    <p>Paste the show's <span class="ui">Connection code</span> from WordPress, click <span class="ui">Test connection</span>, then tick <span class="ui">Send live status to phones</span>. The link for phones is shown underneath. See <a href="#phones">Phones</a>.</p>
+  </div>
+
+  <div class="topic" id="settings-stream" data-title="Streaming"><h3>Streaming and the stream picture</h3>
+    <figure><img src="img/settings-streaming.jpg" alt="Settings → Streaming"></figure>
+    <p>Where to stream (StreamingIdiot, YouTube or any RTMP address), the quality, the video encoding, the internet speed test and <span class="ui">Start streaming</span>. Step by step in <a href="#streaming">Live streaming</a>.</p>
+    <p><b>Stream picture</b> is what viewers see when a number has no video: the title at the top, what's on now and next, and your studio logo, with a live preview.</p>
+    <figure><img src="img/settings-stream-picture.jpg" alt="Stream picture"></figure>
+    <table>
+      <tr><td><span class="ui">Studio logo</span></td><td class="wrap"><span class="ui">Choose image…</span> or <span class="ui">Remove</span>.</td></tr>
+      <tr><td><span class="ui">Title at the top</span></td><td class="wrap">Empty uses the show name.</td></tr>
+      <tr><td><span class="ui">Colour</span></td><td class="wrap">Stage gold, pink, teal, purple or white.</td></tr>
+      <tr><td><span class="ui">Show a progress line for each song</span></td><td class="wrap">A thin line that moves across as the song plays.</td></tr>
+      <tr><td><span class="ui">When the camera is on, stream the camera</span></td><td class="wrap">Streams the backstage (or audience) camera instead of the title card.</td></tr>
+      <tr><td><span class="ui">Information over the camera</span></td><td class="wrap">The same as the video output, just on stage now and up next (for viewers), or none.</td></tr>
+      <tr><td><span class="ui">Show "Streaming by StreamingIdiot"</span></td><td class="wrap">A small credit on the picture.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="settings-reliability" data-title="Reliability"><h3>Reliability</h3>
+    <figure><img src="img/settings-reliability.jpg" alt="Settings → Reliability"></figure>
+    <table>
+      <tr><td><span class="ui">Copy all files into the show folder</span></td><td class="wrap">Copies every song, video and sound next to the show file. Do this if any music is on a USB stick, a network drive or in Downloads.</td></tr>
+      <tr><td><span class="ui">Software drawing</span></td><td class="wrap">Only if the screen flickers, goes black or freezes. Takes effect the next time the app starts.</td></tr>
+      <tr><td><span class="ui">Backup laptop</span></td><td class="wrap">Off, this is the main laptop, or this is the backup. See <a href="#backup">Backup laptop</a>.</td></tr>
+      <tr><td><span class="ui">Updates</span></td><td class="wrap">Be told about new versions, or <span class="ui">Check now</span>. See <a href="#updates">Updates</a>.</td></tr>
+    </table>
+  </div>
+
+  <div class="topic" id="settings-look" data-title="Theme and big buttons"><h3>Theme and big buttons</h3>
+    <p>Under the list of pages on the left:</p>
+    <ul>
+      <li><span class="ui">Theme</span>: how the app looks. <b>Standard</b> is the usual dark look. <b>Clear dark</b> and <b>Clear light</b> are high-visibility. There are many more for fun (StreamingIdiot, Glass, Broadcast rack, Cinema red, Christmas, Fairytale…). Everything works the same in every theme.</li>
+      <li><span class="ui">LCARS mode</span>: a starship-console look. Press again to switch back.</li>
+      <li><span class="ui">Big buttons (touch screen)</span>: bigger rows, buttons and sliders, easier to hit with a finger.</li>
+      <li>The View menu has zoom in, zoom out and full screen.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================ BACKUP -->
+<section class="chap" id="backup" data-group="Extras" data-title="Backup laptop">
+  <h2>A backup laptop</h2>
+  <p>A second laptop follows the main one: the same show, the same song, the same moment. If the main laptop fails, the backup carries on with one key press.</p>
+  <div class="topic" id="backup-need"><h3>What you need</h3>
+    <ul><li>Two laptops, both plugged into the sound desk (two inputs).</li>
+    <li>Both on the <b>same network</b> (the same Wi-Fi, or a network switch).</li>
+    <li>The music on both: in the same folder on each, or anywhere on the backup (you'll point to it). Copying the show folder made by <i>Copy all files into the show folder</i> is easiest.</li></ul>
+  </div>
+  <div class="topic" id="backup-main"><h3>Set up the main laptop</h3>
+    <figure><img src="img/backup-main.jpg" alt="The main laptop shows its address and code"></figure>
+    <ol class="steps"><li>Open the show.</li><li>Open <span class="ui">Settings → Reliability → Backup laptop</span> and click <span class="ui">This is the main laptop</span>.</li><li>Note its <b>address</b> and <b>6-digit code</b>. <span class="ui">New code</span> makes a new one.</li></ol>
+  </div>
+  <div class="topic" id="backup-backup"><h3>Set up the backup laptop</h3>
+    <figure><img src="img/backup-backup.jpg" alt="The backup laptop's settings"></figure>
+    <ol class="steps">
+      <li>On the second laptop, open <span class="ui">Settings → Reliability → Backup laptop</span> and click <span class="ui">This is the backup</span>.</li>
+      <li>Type the main laptop's <span class="ui">address</span> and <span class="ui">code</span>.</li>
+      <li>If the music isn't in the same place as on the main laptop, click <span class="ui">Choose folder…</span> and pick the folder with the music.</li>
+      <li>Optional: tick <span class="ui">Take over by itself if the main laptop stops answering for 5 seconds during a song</span>.</li>
+      <li>Click <span class="ui">Follow the main laptop</span>.</li>
+    </ol>
+    <p>The backup loads the show, shows what the main laptop is playing, and keeps its own GO locked so it can't start anything by mistake. Keep its fader down on the sound desk.</p>
+  </div>
+  <div class="topic" id="backup-takeover"><h3>If the main laptop fails</h3>
+    <ol class="steps"><li>On the backup, press <span class="ui">Take over now</span> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>, or the button in its banner).</li><li>It plays the same song from the same moment and becomes the main laptop.</li><li>Bring its fader up on the desk, and the main laptop's down.</li></ol>
+    <p>If the main laptop is still running, it shows a banner that the backup took over, with <span class="ui">Stop the sound now</span>, so the music isn't doubled.</p>
+    <div class="note warn"><b>Windows</b><p>When Windows asks whether to allow Recital Show Player on the network, choose <span class="ui">Allow</span> on both laptops, or they can't see each other.</p></div>
+  </div>
+</section>
+
+<!-- ================================================================ PHONES -->
+<section class="chap" id="phones" data-group="Extras" data-title="Phones (Recital Live)">
+  <h2>Phones: the Recital Live WordPress plugin</h2>
+  <p>Recital Live gives each show a live page for phones. Parents, teachers and crew open a link and see what's on now, how long is left, what's next, the running order and messages. Crew with a code also see cues and props, and can chat with the booth.</p>
+  <div class="topic" id="wp-install"><h3>Install the plugin (once)</h3>
+    <ol class="steps"><li>Download <code>recital-live-&lt;version&gt;.zip</code> from the project's Releases page.</li><li>In WordPress: <b>Plugins → Add New → Upload Plugin</b>, choose the zip, <b>Install Now</b>, then <b>Activate</b>.</li><li>A <b>Recital Live</b> menu appears in the WordPress admin.</li></ol>
+  </div>
+  <div class="topic" id="wp-show"><h3>Create a show on the website</h3>
+    <ol class="steps">
+      <li>Go to <b>Recital Live → Add show</b> and type the show name.</li>
+      <li><b>Short name for the link:</b> for example <code>spring-2027</code> (or leave it empty).</li>
+      <li><b>Crew code (optional):</b> with it, only people who type the code see cues and props and can use crew chat.</li>
+      <li><b>Listed:</b> show it in the "Other shows" menu on the phone page.</li>
+      <li>Click <b>Publish</b>. Copy the <b>Connection code</b> and keep it private (<b>Make a new key</b> replaces it if it leaks).</li>
+      <li>Share the <b>Link for phones</b>, for example as a QR code in the programme.</li>
+    </ol>
+  </div>
+  <div class="topic" id="wp-connect"><h3>Connect the app</h3>
+    <ol class="steps"><li>Open <span class="ui">Settings → Phones</span>.</li><li>Paste the <span class="ui">Connection code</span>.</li><li>Click <span class="ui">Test connection</span>.</li><li>Tick <span class="ui">Send live status to phones</span>. The <span class="ui">Phones</span> pill in the top bar turns green.</li></ol>
+    <p>The app never waits for the website. If the internet is slow or drops, the show carries on and the app keeps trying.</p>
+  </div>
+  <div class="topic" id="wp-see"><h3>What people see on their phones</h3>
+    <ul>
+      <li>The dance on stage now, with the time played and left ticking live; up next; how much of the show is left.</li>
+      <li>Messages from the booth and the intermission countdown.</li>
+      <li>The running order, with finished numbers dimmed and the one on now highlighted.</li>
+      <li>Sideways or on a tablet: two columns. Always dark, for the theatre. It can be added to the Home Screen, keeps the screen on and keeps showing the last update if the signal drops.</li>
+      <li>On Android phones, Fire tablets and laptops, the battery level (iPhones don't let web pages read it).</li>
+      <li><b>Crew</b> (with the crew code): current and next cues with filters, props for this number and the next, crew chat with the booth, and a ▶ button to play a song's music on the phone (headphones!).</li>
+    </ul>
+    <p>To put the live view on any page of the site, use the shortcode <code>[recital_live show="spring-2027"]</code> (options <code>height="800"</code>, <code>width="480"</code>).</p>
+  </div>
+</section>
+
+<!-- ================================================================ WEBSITE -->
+<section class="chap" id="website" data-group="Extras" data-title="Show from the website">
+  <h2>Get the show from the website</h2>
+  <p>The studio owner can build the whole show in WordPress (Recital Live → the show → <b>Playlist for the show player</b>): songs, dances, classes, transitions, notes, props, cues, intermissions, lobby music and hot sounds, then click <b>Publish to the show player</b>. The website looks after <i>what's in the show</i>; the desk looks after <i>how it sounds</i>.</p>
+  <div class="topic" id="web-desk"><h3>Download the show</h3>
+    <figure><img src="img/website.jpg" alt="Get the show from the website"></figure>
+    <ol class="steps">
+      <li>Click <span class="ui">Website</span> in the top bar (or <span class="ui">File → Show from the website…</span>).</li>
+      <li>Paste the show's connection code and click <span class="ui">Look up the show</span>. It shows the songs, the number and size of the files, and where it will save (Documents/Recital Shows/the show's name; <span class="ui">Choose another folder…</span> to change it).</li>
+      <li>Click <span class="ui">Download and open</span>. Every file is checked against the website's fingerprint, so a damaged download is never used. The same code is filled in for phones.</li>
+      <li>Set the sound up as usual. Levels, trims, fades and room EQ stay at the desk; the website never changes them.</li>
+    </ol>
+  </div>
+  <div class="topic" id="web-changes"><h3>When the studio publishes changes</h3>
+    <p>A banner says <i>The show on the website changed (version 4): …</i> and the <span class="ui">Website</span> button gets a dot. Nothing changes until you click <span class="ui">Review</span>:</p>
+    <ul>
+      <li>Each change has a tick box: songs added or removed, new music, names, notes, props, cues, the running order, intermissions, lobby music and hot sounds.</li>
+      <li>If something was also changed at the desk, choose <span class="ui">Use the website's</span> or <span class="ui">Keep mine</span>. Cues added at the desk are always kept.</li>
+      <li>During the show, changes to the song playing and the one standing by are locked until they're done.</li>
+      <li><span class="ui">Apply the ticked changes</span> downloads any new music first, then changes everything at once. A copy of the show from before is saved, and the banner offers <span class="ui">Undo</span>. <span class="ui">Not now</span> leaves it for later.</li>
+    </ul>
+    <p>In the Website window: <span class="ui">Check for changes</span>, <span class="ui">Download missing music</span>, <span class="ui">Send cues to the website</span> (so the studio has the cues entered at the desk), <span class="ui">Unlink</span> and <span class="ui">Get a different show…</span>.</p>
+  </div>
+</section>
+
+<!-- ================================================================ STREAMING -->
+<section class="chap" id="streaming" data-group="Extras" data-title="Live streaming">
+  <h2>Live streaming</h2>
+  <p>Send the show live so family who can't be there can watch: the sound the audience hears, with the video when a number has one and a title card with the dance name the rest of the time.</p>
+  <ol class="steps">
+    <li>Open <span class="ui">Settings → Streaming</span> and choose where to stream:
+      <ul><li><b>StreamingIdiot:</b> paste the stream address and key from your account.</li>
+      <li><b>YouTube:</b> click <span class="ui">Open YouTube Studio</span>, <b>Create → Go live → Stream</b>, give it a title and choose who can watch (<b>Unlisted</b> = only people with the link), then copy the <b>Stream key</b> and paste it here. Do this the day before: the first time, YouTube can take up to 24 hours to allow live streaming.</li>
+      <li><b>Other:</b> any RTMP address and key (Facebook, Vimeo, Twitch…).</li></ul></li>
+    <li>At the venue, click <span class="ui">Test internet speed</span> on the connection you'll stream from, and use the quality it recommends (720p is usually right).</li>
+    <li>Leave <span class="ui">Video encoding</span> on <b>Automatic</b> and <span class="ui">Lower the quality by itself if the stream can't keep up</span> ticked.</li>
+    <li>Set up the <a href="#settings-stream">Stream picture</a>: logo, title and colour.</li>
+    <li>A few minutes before the show, click <span class="ui">Start streaming</span> and check it on a phone. The <span class="ui">Stream</span> pill in the top bar shows <b>LIVE</b>. On YouTube, click <b>Go live</b> in YouTube Studio once the picture appears (or turn on Auto-start there).</li>
+  </ol>
+  <p>Keys are kept on this computer only. If the internet drops, the stream reconnects by itself; if it can't keep up, it lowers the quality. Streaming runs at low priority, so the show always comes first. The live stream gets the show's sound without the Room EQ (which is only for the speakers).</p>
+</section>
+
+<!-- ================================================================ TROUBLESHOOTING -->
+<section class="chap" id="troubleshooting" data-group="Help" data-title="Troubleshooting">
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Problem</th><th>What to do</th></tr>
+    <tr><td class="wrap">Space or the other keys do nothing</td><td class="wrap">Another window has the keyboard (perhaps this help). Click the yellow bar that says "Keyboard shortcuts are off…", or click anywhere in the app. Keys also don't work while a window such as Settings is open: press <kbd>Esc</kbd> or <span class="ui">Done</span>.</td></tr>
+    <tr><td class="wrap">No sound</td><td class="wrap">Check <span class="ui">Settings → Output &amp; level → Play through</span>, the cable and the desk fader. Look at the Output meters: moving means the app is sending sound. Try <span class="ui">Test &amp; calibrate → Both</span>.</td></tr>
+    <tr><td class="wrap">The sound card was unplugged</td><td class="wrap">The app switches to the backup output by itself. Plug it back in; a banner offers to switch back.</td></tr>
+    <tr><td class="wrap">A file is missing (red row)</td><td class="wrap">Run <span class="ui">Preflight</span> → <span class="ui">Find missing files…</span> and choose the folder where the music is now. Or right-click → <span class="ui">Replace file…</span>.</td></tr>
+    <tr><td class="wrap">One song is much louder or quieter</td><td class="wrap">Set its <span class="ui">Volume trim</span> in Song details. Check <span class="ui">Even out song volumes</span> is on in Settings → Volume.</td></tr>
+    <tr><td class="wrap">A video says CAN'T PLAY</td><td class="wrap">The computer can't show HEVC video. In Preflight, click <span class="ui">Convert HEVC videos to H.264</span>.</td></tr>
+    <tr><td class="wrap">The projector shows nothing</td><td class="wrap">Open <span class="ui">Video output</span>, click <span class="ui">Identify screens</span>, choose the projector and <span class="ui">Open on this screen</span>. Set the computer to extend (not duplicate) the display.</td></tr>
+    <tr><td class="wrap">The screen flickers or goes black</td><td class="wrap">Tick <span class="ui">Software drawing</span> in Settings → Reliability and restart the app.</td></tr>
+    <tr><td class="wrap">Phones aren't updating</td><td class="wrap">Check the <span class="ui">Phones</span> pill. In Settings → Phones, click <span class="ui">Test connection</span>. Check the internet. The show itself is never affected.</td></tr>
+    <tr><td class="wrap">"The website refused the desktop key"</td><td class="wrap">Copy the connection code from the show in WordPress again (someone may have clicked Make a new key).</td></tr>
+    <tr><td class="wrap">A song from the website has no music</td><td class="wrap">The studio hasn't uploaded it yet, or the download failed. Open <span class="ui">Website</span> → <span class="ui">Download missing music</span>.</td></tr>
+    <tr><td class="wrap">"Its fingerprint didn't match"</td><td class="wrap">The file was damaged on the way, or changed on the website after publishing. Ask the studio to publish again, then review.</td></tr>
+    <tr><td class="wrap">The phone link says "not found"</td><td class="wrap">In WordPress, <b>Settings → Permalinks → Save Changes</b>.</td></tr>
+    <tr><td class="wrap">The backup laptop can't connect</td><td class="wrap">Both must be on the same network. Check the address and code. On Windows, allow Recital Show Player on the network.</td></tr>
+    <tr><td class="wrap">Room EQ says "Too quiet"</td><td class="wrap">Check the right microphone is chosen and the speakers are on, and turn the amplifier up a little.</td></tr>
+    <tr><td class="wrap">Room EQ says "Too loud: the mic clipped"</td><td class="wrap">Turn the mic's input gain or the amplifier down a little and measure again.</td></tr>
+    <tr><td class="wrap">A speaker seems wired backwards</td><td class="wrap">Swap its + and − back if you can. If not, click <span class="ui">Flip</span> under the Room EQ note, or set <span class="ui">Polarity</span> in Room EQ. Only the speakers are flipped, not the stream.</td></tr>
+    <tr><td class="wrap">The sound is boomy</td><td class="wrap">Measure with <a href="#room-eq">Room EQ</a>, choose <b>Boomy hall or gym</b>, and turn <a href="#bass-decay">Bass decay</a> up. Turn Audio Fixer's <b>Weight</b> down.</td></tr>
+    <tr><td class="wrap">An effect update failed or sounds wrong</td><td class="wrap">Open <span class="ui">Settings → Audio Fixer → Effect versions → Open the Effects folder</span> and delete the newest file: the app goes back to the version before (or the built-in one) after a restart.</td></tr>
+    <tr><td class="wrap">Launchpad or Stream Deck does nothing</td><td class="wrap">Close Elgato's Stream Deck app, Ableton Live or Novation Components, unplug and replug it. See <a href="#controllers">controllers</a>.</td></tr>
+    <tr><td class="wrap">The app closed during the show</td><td class="wrap">Open it again: it stands by on the song that was playing, or carries on mid-song. If the page crashes, it reloads and carries on by itself.</td></tr>
+    <tr><td class="wrap">Something else</td><td class="wrap"><span class="ui">File → Show log folder</span> has a record of everything. Send the latest log to whoever supports you.</td></tr>
+  </table>
+</section>
+
+<!-- ================================================================ SHORTCUTS -->
+<section class="chap" id="shortcuts" data-group="Help" data-title="Keyboard shortcuts">
+  <h2>Keyboard shortcuts</h2>
+  <h3>Running the show</h3>
+  <table>
+    <tr><td><kbd>Space</kbd></td><td class="wrap">GO: play the song standing by (or resume, or start/end the intermission)</td></tr>
+    <tr><td><kbd>F</kbd></td><td class="wrap">Fade into the next song now</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td class="wrap">Fade out, then stand by on the next song</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>Esc</kbd></td><td class="wrap">Stop now and stand by on the same song</td></tr>
+    <tr><td><kbd>P</kbd></td><td class="wrap">Pause or resume</td></tr>
+    <tr><td><kbd>R</kbd></td><td class="wrap">Restart the song from the top</td></tr>
+    <tr><td><kbd>C</kbd></td><td class="wrap">Add a cue at the playhead</td></tr>
+    <tr><td><kbd>1</kbd> – <kbd>8</kbd></td><td class="wrap">Hot sounds (press again to stop)</td></tr>
+    <tr><td><kbd>B</kbd></td><td class="wrap">Lobby music: play or fade out</td></tr>
+  </table>
+  <h3>The playlist</h3>
+  <table>
+    <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td class="wrap">Select the song above or below</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td class="wrap">Stand by on the selected song</td></tr>
+    <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>Alt</kbd>+<kbd>↓</kbd></td><td class="wrap">Move the selected song up or down</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>F10</kbd></td><td class="wrap">The selected song's right-click menu</td></tr>
+  </table>
+  <h3>Menus and windows</h3>
+  <table>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd> / <kbd>O</kbd> / <kbd>S</kbd></td><td class="wrap">New / Open / Save show</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td class="wrap">Save show as…</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>I</kbd></td><td class="wrap">Add music or video</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td class="wrap">Run sheet (PDF)</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td class="wrap">Preflight</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td class="wrap">Test &amp; calibrate</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td class="wrap">Settings</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td class="wrap">Video output</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td><td class="wrap">Show mode</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></td><td class="wrap">Take over from the main laptop (on the backup)</td></tr>
+    <tr><td><kbd>F1</kbd></td><td class="wrap">This help guide, open at the part you're using</td></tr>
+  </table>
+  <h3>In this help window</h3>
+  <table>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd> or <kbd>/</kbd></td><td class="wrap">Search</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></td><td class="wrap">Choose a search result</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td class="wrap">Clear the search, or close a picture</td></tr>
+  </table>
+  <p>On a Mac, use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>.</p>
+</section>
+
+<!-- ================================================================ GLOSSARY -->
+<section class="chap" id="glossary" data-group="Help" data-title="Words explained">
+  <h2>Words explained</h2>
+  <table>
+    <tr><td><b>GO</b></td><td class="wrap">The big button (and <kbd>Space</kbd>) that starts the next thing: a number, the intermission, or the second half.</td></tr>
+    <tr><td><b>Standing by</b></td><td class="wrap">Ready to play on GO. Shown in amber.</td></tr>
+    <tr><td><b>Cue</b></td><td class="wrap">A moment in a song when the booth or crew does something ("LX 5 go"). Also: to cue a song is to make it the next one.</td></tr>
+    <tr><td><b>LX</b></td><td class="wrap">Lighting. "LX 5" is lighting cue 5.</td></tr>
+    <tr><td><b>Crossfade</b></td><td class="wrap">One song fading out while the next fades in, overlapping.</td></tr>
+    <tr><td><b>Duck</b></td><td class="wrap">Dip the music while a hot sound or announcement plays.</td></tr>
+    <tr><td><b>Hot sound</b></td><td class="wrap">A short sound on a button: applause, an announcement, an effect.</td></tr>
+    <tr><td><b>Lobby music</b></td><td class="wrap">Pre-show, intermission and walk-out music.</td></tr>
+    <tr><td><b>dB</b> (decibel)</td><td class="wrap">How loud. +6 dB is about twice as loud to the meters; −3 dB is a small turn down.</td></tr>
+    <tr><td><b>LUFS</b></td><td class="wrap">How loud a song sounds on average to the ear. The app plays every song at the same LUFS.</td></tr>
+    <tr><td><b>Limiter</b></td><td class="wrap">A safety ceiling: nothing can go louder than it.</td></tr>
+    <tr><td><b>Clipping</b></td><td class="wrap">Sound too loud for the system, which distorts. The meter's light turns red.</td></tr>
+    <tr><td><b>EQ</b></td><td class="wrap">Turning some notes (bass, middle, treble) up or down.</td></tr>
+    <tr><td><b>Room EQ</b></td><td class="wrap">EQ worked out from a measurement, to undo what the room does to the sound.</td></tr>
+    <tr><td><b>Polarity</b></td><td class="wrap">Which way round a speaker's + and − wires are. One speaker backwards makes the bass thin.</td></tr>
+    <tr><td><b>Pink noise</b></td><td class="wrap">A "shhh" sound with every note at equal strength per octave, for testing speakers.</td></tr>
+    <tr><td><b>Sweep</b></td><td class="wrap">A tone gliding from low to high, used to measure the room.</td></tr>
+    <tr><td><b>HEVC / H.264</b></td><td class="wrap">Kinds of video. H.264 plays everywhere; HEVC (H.265), from newer phones, doesn't on some computers.</td></tr>
+    <tr><td><b>RTMP</b></td><td class="wrap">The way live streams are sent to YouTube, Facebook and other sites.</td></tr>
+    <tr><td><b>Preflight</b></td><td class="wrap">A check of everything before the show, as pilots do before take-off.</td></tr>
+  </table>
+  <p class="foot">Recital Show Player is free software under the GPL-3.0 licence. The Audio Fixer, Mid Verb and Room EQ effects are by StreamingIdiot.com. <span data-version></span>.</p>
+</section>
+
+</article>
+</main>
+</div>
+<script src="help.js"></script>
+</body>
+</html>

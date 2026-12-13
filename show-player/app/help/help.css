@@ -1,0 +1,155 @@
+/* The help guide's own window. Same look as the app: its standard dark theme, Archivo headings, Inter text, JetBrains Mono numbers. */
+@font-face{font-family:"Archivo"; src:url("../fonts/archivo.woff2") format("woff2"); font-weight:100 900; font-stretch:62% 125%; font-display:swap}
+@font-face{font-family:"Inter"; src:url("../fonts/inter.woff2") format("woff2"); font-weight:100 900; font-display:swap}
+@font-face{font-family:"JetBrains Mono"; src:url("../fonts/jetbrains-mono.woff2") format("woff2"); font-weight:100 800; font-display:swap}
+:root{
+  --bg:#0E1119; --surface:#161A25; --surface-2:#202636; --ink:#E9ECF5; --muted:#97A0B8; --line:#2B3246;
+  --accent:#8F89FF; --accent-ink:#0D0F1E; --go:#22B357; --warn:#FF8A7A; --warn-bg:#3A1D1D; --amber:#F5B83D; --ok:#6FD58E;
+  --tape-1:#F2C200; --tape-2:#E8508A; --tape-3:#19A7BC; --tape-4:#45A852; --tape-5:#F07B24; --tape-6:#9A6BF7;
+  --f-display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{height:100%; margin:0}
+body{background:var(--bg); color:var(--ink); font-family:var(--f-body); font-size:15px; line-height:1.6; display:flex; flex-direction:column; overflow:hidden}
+a{color:var(--accent); text-decoration:none} a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+button,input{font:inherit; color:inherit}
+.mono,code{font-family:var(--f-mono)}
+code{font-size:.88em; background:var(--surface-2); border:1px solid var(--line); border-radius:5px; padding:0 5px}
+kbd{font-family:var(--f-mono); font-size:.82em; display:inline-block; min-width:1.7em; text-align:center; padding:1px 6px; border:1px solid var(--line); border-bottom-width:3px; border-radius:6px; background:var(--surface-2); color:var(--ink); white-space:nowrap}
+
+/* Top bar */
+.top{display:flex; align-items:center; gap:14px; padding:10px 16px; background:var(--surface); border-bottom:1px solid var(--line); flex:none}
+.brand{display:flex; align-items:center; gap:10px; white-space:nowrap}
+.brand-mark{display:grid; gap:3px}
+.brand-mark span{display:block; width:22px; height:5px; border-radius:1px; transform:rotate(-6deg)}
+.brand-mark span:nth-child(1){background:var(--tape-1)} .brand-mark span:nth-child(2){background:var(--tape-2); margin-left:4px} .brand-mark span:nth-child(3){background:var(--tape-3)}
+.brand-name{font-family:var(--f-display); font-stretch:118%; font-weight:850; font-size:16px}
+.brand-sub{font-family:var(--f-display); font-stretch:110%; font-weight:600; font-size:12px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted)}
+.search{flex:1; max-width:520px; margin-left:auto; position:relative}
+.search input{width:100%; padding:7px 12px 7px 34px; border:1px solid var(--line); border-radius:999px; background:var(--surface-2)}
+.search svg{position:absolute; left:11px; top:50%; transform:translateY(-50%); width:16px; height:16px; color:var(--muted)}
+.btn{display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:8px; cursor:pointer; font-weight:500; font-size:13px; white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent); color:var(--accent-ink); border-color:transparent}
+.btn.small{padding:3px 9px; font-size:12.5px}
+
+/* Layout */
+.layout{flex:1; min-height:0; display:grid; grid-template-columns:290px minmax(0,1fr)}
+.toc{overflow:auto; border-right:1px solid var(--line); padding:14px 10px 40px; background:var(--surface)}
+.toc h4{font-family:var(--f-display); font-stretch:110%; font-weight:700; font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:16px 10px 6px}
+.toc h4:first-child{margin-top:2px}
+.toc a{display:block; padding:4px 10px; border-radius:7px; color:var(--ink); font-size:13.5px; line-height:1.35; border-left:3px solid transparent}
+.toc a:hover{background:var(--surface-2); text-decoration:none}
+.toc a.sub{padding-left:22px; font-size:12.5px; color:var(--muted)}
+.toc a.on{background:var(--surface-2); border-left-color:var(--accent); color:var(--ink)}
+.toc a.sub.on{color:var(--ink)}
+.toc .subs{display:none} .toc .grp.open .subs{display:block}
+.main{overflow:auto; scroll-behavior:smooth; scroll-padding-top:14px}
+.doc{max-width:900px; margin:0 auto; padding:26px 34px 120px}
+
+/* Text */
+h1,h2,h3,h4{font-family:var(--f-display); line-height:1.2}
+h1{font-stretch:118%; font-weight:850; font-size:30px; margin:4px 0 8px}
+h2{font-stretch:114%; font-weight:800; font-size:23px; margin:0 0 10px; display:flex; align-items:center; gap:10px}
+h2 .num{font-family:var(--f-mono); font-size:13px; font-weight:600; color:var(--accent-ink); background:var(--accent); border-radius:6px; padding:1px 7px}
+h3{font-stretch:110%; font-weight:750; font-size:17px; margin:26px 0 6px}
+h4{font-stretch:108%; font-weight:700; font-size:14.5px; margin:18px 0 4px; color:var(--ink)}
+p{margin:8px 0}
+ul,ol{margin:8px 0; padding-left:24px}
+li{margin:4px 0}
+li::marker{color:var(--muted)}
+ol.steps{list-style:none; padding:0; counter-reset:st}
+ol.steps>li{counter-increment:st; position:relative; padding:2px 0 2px 40px; margin:10px 0}
+ol.steps>li::before{content:counter(st); position:absolute; left:0; top:1px; width:27px; height:27px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); display:grid; place-items:center; font-family:var(--f-mono); font-size:12.5px; font-weight:700; color:var(--accent)}
+.lead{font-size:16.5px; color:var(--ink)}
+.muted{color:var(--muted)}
+b,strong{font-weight:650}
+.ui{font-weight:650; color:#fff; white-space:nowrap}
+section.chap{padding-top:34px; margin-top:34px; border-top:1px solid var(--line)}
+section.chap:first-of-type{border-top:0; margin-top:0; padding-top:0}
+.topic{scroll-margin-top:10px}
+
+/* Callouts */
+.note{border:1px solid var(--line); border-left:4px solid var(--accent); background:var(--surface); border-radius:10px; padding:10px 14px; margin:14px 0}
+.note.tip{border-left-color:var(--ok)} .note.warn{border-left-color:var(--amber)} .note.danger{border-left-color:var(--warn); background:var(--warn-bg)}
+.note>b:first-child{display:block; font-family:var(--f-display); font-stretch:110%; letter-spacing:.06em; text-transform:uppercase; font-size:11.5px; margin-bottom:2px}
+.note.tip>b:first-child{color:var(--ok)} .note.warn>b:first-child{color:var(--amber)} .note.danger>b:first-child{color:var(--warn)} .note>b:first-child{color:var(--accent)}
+.note p:first-of-type{margin-top:0} .note p:last-child{margin-bottom:0}
+
+/* Tables */
+table{border-collapse:collapse; width:100%; margin:12px 0; font-size:14px}
+th,td{text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line)}
+th{font-family:var(--f-display); font-stretch:110%; font-weight:700; font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); background:var(--surface)}
+td:first-child{white-space:nowrap}
+td.wrap{white-space:normal}
+
+/* Screenshots */
+figure{margin:16px 0}
+figure img{display:block; max-width:100%; height:auto; border:1px solid var(--line); border-radius:10px; cursor:zoom-in; background:var(--surface)}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:6px}
+.lightbox{position:fixed; inset:0; background:rgba(5,7,12,.92); display:grid; place-items:center; padding:24px; z-index:10; cursor:zoom-out}
+.lightbox img{max-width:100%; max-height:100%; border-radius:8px; box-shadow:0 10px 60px rgba(0,0,0,.6)}
+
+/* Cards on the welcome page */
+.cards{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; margin:16px 0}
+.card{display:block; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 16px; color:var(--ink); position:relative; overflow:hidden}
+.card:hover{border-color:var(--accent); text-decoration:none}
+.card b{display:block; font-family:var(--f-display); font-stretch:112%; font-size:16px; margin-bottom:3px}
+.card span{color:var(--muted); font-size:13.5px}
+.card::before{content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--c,var(--accent))}
+
+/* The show setup tutorial */
+.tut-bar{position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px; background:var(--bg); padding:10px 0; border-bottom:1px solid var(--line); margin-bottom:6px}
+.tut-meter{flex:1; height:8px; border-radius:99px; background:var(--surface-2); overflow:hidden}
+.tut-meter i{display:block; height:100%; width:0; background:linear-gradient(90deg,var(--tape-3),var(--go)); transition:width .3s}
+.tut-count{font-family:var(--f-mono); font-size:13px; color:var(--muted); white-space:nowrap}
+.stage{margin:26px 0 8px; display:flex; align-items:baseline; gap:10px}
+.stage h3{margin:0}
+.stage .when{font-size:12.5px; color:var(--muted)}
+.step{display:grid; grid-template-columns:34px minmax(0,1fr); gap:4px 12px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 16px 12px 12px; margin:10px 0; scroll-margin-top:60px}
+.step.done{border-color:color-mix(in srgb,var(--go) 45%,var(--line))}
+.step .tick{grid-row:span 2; width:30px; height:30px; border-radius:50%; border:2px solid var(--line); background:var(--surface-2); cursor:pointer; display:grid; place-items:center; color:transparent; font-weight:800; font-size:15px; padding:0}
+.step .tick:hover{border-color:var(--muted)}
+.step.done .tick{background:var(--go); border-color:var(--go); color:#04140A}
+.step h4{margin:3px 0 0; font-size:15.5px}
+.step h4 .n{font-family:var(--f-mono); color:var(--muted); font-weight:600; margin-right:6px}
+.step.done h4{color:var(--muted)}
+.step .body>*:first-child{margin-top:4px}
+.step .more{font-size:13px}
+
+/* Search results */
+.results{position:absolute; left:0; right:0; top:calc(100% + 6px); background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,.5); max-height:min(70vh,560px); overflow:auto; z-index:5; padding:6px}
+.results a{display:block; padding:8px 10px; border-radius:8px; color:var(--ink)}
+.results a:hover,.results a.sel{background:var(--surface-2); text-decoration:none}
+.results a b{display:block; font-size:14px}
+.results a span{display:block; font-size:12.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.results a i{font-style:normal; font-size:11px; color:var(--accent); letter-spacing:.06em; text-transform:uppercase}
+.results .none{padding:10px; color:var(--muted); font-size:13.5px}
+mark{background:color-mix(in srgb,var(--tape-1) 55%,transparent); color:#fff; border-radius:3px; padding:0 1px}
+.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{background:color-mix(in srgb,var(--accent) 22%,transparent)}100%{background:transparent}}
+
+/* Colour keys used in the text */
+.sw{display:inline-block; width:11px; height:11px; border-radius:3px; vertical-align:-1px; margin:0 3px 0 1px; background:var(--c)}
+.state{display:inline-block; font-size:11.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:1px 8px; border-radius:99px; border:1px solid var(--c); color:var(--c)}
+
+.foot{margin-top:60px; padding-top:16px; border-top:1px solid var(--line); color:var(--muted); font-size:12.5px}
+
+@media (max-width:900px){ .layout{grid-template-columns:minmax(0,1fr)} .toc{display:none} .doc{padding:18px 18px 100px} }
+@media print{
+  body{display:block; overflow:visible; background:#fff; color:#000}
+  .top,.toc,.tut-bar,.step .tick{display:none!important}
+  .layout{display:block} .main{overflow:visible}
+  .doc{max-width:none; padding:0}
+  a{color:#000} .ui{color:#000} figure img{border-color:#999} .note,.card,.step{background:#fff; border-color:#999}
+  section.chap{break-before:page; border:0}
+}
+
+/* Colours for cards, swatches and state labels (classes, since the page allows no inline styles) */
+.t1{--c:var(--tape-1)} .t2{--c:var(--tape-2)} .t3{--c:var(--tape-3)} .t4{--c:var(--tape-4)} .t5{--c:var(--tape-5)} .t6{--c:var(--tape-6)}
+.tm{--c:var(--muted)} .tgo{--c:var(--go)} .tam{--c:var(--amber)} .tok{--c:var(--ok)} .twarn{--c:var(--warn)}

@@ -242,6 +242,7 @@ function createWindow() {
   createSplash();
   const fallback = setTimeout(() => { log('start: the page took too long to say it was ready; showing the window'); showMain(); }, 25000);
   win.once('closed', () => clearTimeout(fallback));
+  win.once('closed', () => { if (helpWin && !helpWin.isDestroyed()) helpWin.close(); });
   win.webContents.once('did-start-loading', () => splashStep('ui'));
   win.webContents.on('render-process-gone', () => showMain());
   win.loadURL('show://app/index.html');
@@ -336,12 +337,46 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }])
     ] },
     { label: 'Help', submenu: [
+      { label: 'Help guide', accelerator: 'F1', click: cmd('help') },
+      { label: 'Show setup tutorial', click: () => openHelp('tutorial') },
+      { label: 'Troubleshooting', click: () => openHelp('troubleshooting') },
+      { type: 'separator' },
       { label: 'Keyboard shortcuts', click: cmd('keys') },
       { label: 'About Recital Show Player', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About', message: `Recital Show Player ${versionText()}`,
         detail: 'Runs a recital\'s music and video, with cues, props, hot sounds and live status for phones.' }) }
     ] }
   ]));
 }
+
+/* ---------- help guide ----------
+   app/help/index.html in a window of its own, so it can stay open beside the show (or on another screen)
+   without covering anything. A plain page: no preload, so it can't reach the computer. */
+let helpWin = null;
+function openHelp(section) {
+  const sec = /^[a-z0-9-]{1,40}$/.test(String(section || '')) ? section : '';
+  const url = `show://app/help/index.html?v=${encodeURIComponent(versionText())}${sec ? '#' + sec : ''}`;
+  if (helpWin && !helpWin.isDestroyed()) {
+    helpWin.loadURL(url); // the same page with a new #part only scrolls; it doesn't reload
+    if (helpWin.isMinimized()) helpWin.restore();
+    helpWin.show(); helpWin.focus();
+    return;
+  }
+  const near = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()).workArea : screen.getPrimaryDisplay().workArea;
+  const w = Math.min(1180, near.width - 40), h = Math.min(860, near.height - 40);
+  helpWin = new BrowserWindow({
+    width: w, height: h, x: Math.round(near.x + (near.width - w) / 2), y: Math.round(near.y + (near.height - h) / 2), minWidth: 640, minHeight: 480,
+    title: 'Recital Show Player Help', backgroundColor: '#0E1119', autoHideMenuBar: true, show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+  });
+  helpWin.setMenu(null);
+  helpWin.once('ready-to-show', () => helpWin && helpWin.show());
+  helpWin.on('closed', () => { helpWin = null; });
+  helpWin.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https?:/.test(u)) shell.openExternal(u); return { action: 'deny' }; });
+  helpWin.webContents.on('will-navigate', (e, u) => { if (!u.startsWith('show://app/help/')) { e.preventDefault(); if (/^https?:/.test(u)) shell.openExternal(u); } });
+  helpWin.loadURL(url);
+  log('help opened', sec || 'start');
+}
+ipcMain.on('help:open', (e, section) => { if (win && e.sender === win.webContents) openHelp(section); });
 
 /* ---------- IPC: show files ---------- */
 const mediaInfo = async p => {
