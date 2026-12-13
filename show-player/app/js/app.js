@@ -88,7 +88,7 @@
     videoDisplay: null, trimNew: true,
     stUrl: '', stKey: '', stQ: '720', stTitle: '', stLogo: '', stAccent: 'gold', stProgress: true, stCam: true, stCamOvl: 'same',
     stService: 'streamingidiot', stYtKey: '', stCredit: true, lcars: false, uiTheme: 'standard', folds: {}, showMode: false, touch: false, micProfiles: [], micProfile: 'auto', updOn: true, sbRole: 'off', sbCode: '', sbHost: '', sbDir: '', sbAuto: false, outGraphics: false,
-    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, outTimes: 'always',
+    stEnc: 'auto', stAuto: true, outBackup: 'default', speed: null, lastRehearsal: null, specOn: true, scopeOn: true, scopeSrc: 'program', outTimes: 'always',
     camOn: false, camId: '', camVid: 'number', ovl: null, intScreen: true,
     geqOn: false, geq: Array(32).fill(0), geqCal: null, geqFlat: false, geqTarget: 'flat', geqCurveOnly: false, geqRooms: [], geqRoom: ''
   };
@@ -879,6 +879,7 @@
     try { drawWave(); } catch (err) { if (frameN % 300 === 0) log('waveform error', String(err)); }
     try { if (frameN % 2 === 0) drawMeters(); } catch (err) { if (frameN % 300 === 0) log('meter error', String(err)); }
     try { if (frameN % 3 === 1) drawSpectrum(); } catch (err) { if (frameN % 300 === 0) log('spectrum error', String(err)); }
+    try { if (frameN % 2 === 1) drawScope(); } catch (err) { if (frameN % 300 === 0) log('scope error', String(err)); }
   }
   // This number: every cue in the playing song. Passed ones dimmed with a tick, the one that just fired
   // highlighted, the coming ones counting down; the list keeps the next cue in view.
@@ -1171,6 +1172,92 @@
   }
   function renderSpecToggle() { $('specBox').classList.toggle('off', !S.settings.specOn); if (!S.settings.specOn) { const c = $('spec'); c.getContext('2d').clearRect(0, 0, c.width, c.height); } }
   on('specBox', 'click', () => { S.settings.specOn = !S.settings.specOn; saveSettings(); renderSpecToggle(); });
+
+  // Phase scope: a goniometer (the stereo picture: mono stands straight up, left-only leans left, out of phase lies
+  // on its side) with a glowing trail, and a correlation meter from -1 (out of phase) to +1 (mono). The trace is
+  // scaled to its own loudness, so quiet passages still show their shape. Below 0 for a while turns the reading red.
+  const scope = { gain: 1, last: null, drawn: 0, badT: 0 };
+  function scopeVerdict(sc) {
+    if (sc.side) return { cls: 'bad', txt: `${sc.side === 'L' ? 'Left' : 'Right'} only` };
+    if (sc.slow == null) return { cls: '', txt: 'Quiet' };
+    const v = sc.slow;
+    if (v < -0.15) return { cls: 'bad', txt: 'Out of phase' };
+    if (v < 0.1) return { cls: 'warn', txt: 'Very wide' };
+    if (v > 0.93) return { cls: '', txt: 'Mono' };
+    return { cls: '', txt: 'In phase' };
+  }
+  function drawScope() {
+    const c = $('gonio'); if (!c || !S.settings.scopeOn) return;
+    const sc = E.scope(S.settings.scopeSrc); scope.last = sc;
+    const r = fitCanvas(c); if (!r) return;
+    const W = c.width, H = c.height, g = c.getContext('2d'), n = sc.L.length;
+    const [c1, , c3] = vizColours(), line = vizCol('--line') || '#444', mute = vizCol('--muted') || '#888';
+    const ok = vizCol('--ok') || '#3c9', amb = vizCol('--amber') || '#fb3', hot = vizCol('--warn') || '#f45';
+    // trail: what was drawn fades away
+    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 0.42; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    const cx = W / 2, cy = H / 2, rad = Math.min(W, H) / 2 - 3 * r;
+    // guides: the L and R diagonals, the mono line and a circle at full scale
+    g.strokeStyle = line; g.lineWidth = Math.max(1, r * 0.8); g.globalAlpha = 0.35;
+    g.beginPath(); g.moveTo(cx, cy - rad); g.lineTo(cx, cy + rad); g.moveTo(cx - rad, cy); g.lineTo(cx + rad, cy);
+    const d = rad * Math.SQRT1_2; g.moveTo(cx - d, cy - d); g.lineTo(cx + d, cy + d); g.moveTo(cx + d, cy - d); g.lineTo(cx - d, cy + d); g.stroke();
+    g.beginPath(); g.arc(cx, cy, rad, 0, 7); g.stroke();
+    g.globalAlpha = 0.6; g.fillStyle = mute; g.font = `700 ${Math.round(7.5 * r)}px ${vizCol('--f-mono') || 'monospace'}`; g.textBaseline = 'middle'; g.textAlign = 'center';
+    g.fillText('L', cx - d - 1 * r, cy - d - 1 * r); g.fillText('R', cx + d + 1 * r, cy - d - 1 * r); g.textAlign = 'left';
+    // the trace: x = side (R - L), y = mid (L + R), scaled to the recent peak
+    const want = sc.peak > 0.001 ? 0.85 / sc.peak : scope.gain;
+    scope.gain = want < scope.gain ? want : scope.gain + (Math.min(want, 40) - scope.gain) * 0.08;
+    const k = rad * Math.SQRT1_2 * Math.min(scope.gain, 40), dot = Math.max(1, Math.round(1.3 * r));
+    if (sc.peak > 0.0005) {
+      g.globalCompositeOperation = 'lighter';
+      for (const [col, a, sz] of [[c1, 0.18, dot * 3], [c3, 0.4, dot]]) {
+        g.fillStyle = col; g.globalAlpha = a; g.beginPath();
+        for (let i = 0; i < n; i += sz > dot ? 2 : 1) {
+          const L = sc.L[i], R = sc.R[i], x = cx + (R - L) * k, y = cy - (L + R) * k;
+          g.rect(x - sz / 2, y - sz / 2, sz, sz);
+        }
+        g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    g.globalAlpha = 1;
+    // correlation meter
+    const m = $('corrCv'), rr = m && fitCanvas(m);
+    if (rr) {
+      const mw = m.width, mh = m.height, q = m.getContext('2d'), pos = v => (clamp(v, -1, 1) + 1) / 2 * mw;
+      q.clearRect(0, 0, mw, mh);
+      const grad = q.createLinearGradient(0, 0, mw, 0); grad.addColorStop(0, hot); grad.addColorStop(0.42, hot); grad.addColorStop(0.5, amb); grad.addColorStop(0.62, ok); grad.addColorStop(1, ok);
+      const by = Math.round(4 * rr), bh = mh - 2 * by;
+      q.fillStyle = grad; q.globalAlpha = 0.14; q.fillRect(0, by, mw, bh);
+      q.globalAlpha = 0.5; q.fillStyle = mute; q.fillRect(Math.round(pos(0)) - rr / 2, 0, Math.max(1, rr), mh);
+      if (sc.corr != null) {
+        const x0 = pos(0), x1 = pos(sc.corr);
+        q.fillStyle = grad; q.globalAlpha = 0.95; q.fillRect(Math.min(x0, x1), by, Math.abs(x1 - x0) || rr, bh);
+        q.globalAlpha = 0.3; q.fillRect(Math.min(x0, x1), by - 2 * rr, Math.abs(x1 - x0) || rr, bh + 4 * rr);
+      }
+      if (sc.slow != null) {
+        const x = Math.round(pos(sc.slow)), col = sc.slow < -0.15 ? hot : sc.slow < 0.1 ? amb : (vizCol('--text') || '#fff');
+        q.globalAlpha = 0.35; q.fillStyle = col; q.fillRect(x - 2.5 * rr, 0, 5 * rr, mh);
+        q.globalAlpha = 1; q.fillRect(x - rr, 0, Math.max(2, 2 * rr), mh);
+      }
+      q.globalAlpha = 1;
+    }
+    if (frameN % 12 === 1) {
+      const v = scopeVerdict(sc), t = $('scopeTxt');
+      const num = sc.slow == null || sc.side ? '' : ` ${sc.slow >= 0 ? '+' : '−'}${Math.abs(sc.slow).toFixed(2)}`;
+      const mono = sc.monoDb == null || sc.side ? '' : ` · mono ${sc.monoDb < -24 ? 'lost' : (sc.monoDb > -0.05 ? '0.0' : sc.monoDb.toFixed(1)) + ' dB'}`;
+      const html = `<b>${v.txt}</b>${num}${mono}`;
+      if (t._v !== html) { t._v = html; t.innerHTML = html; t.className = 'mono scope-txt ' + v.cls; }
+    }
+    scope.drawn++;
+  }
+  function renderScope() {
+    $('scopeBox').classList.toggle('off', !S.settings.scopeOn);
+    $('scopeSrc').textContent = S.settings.scopeSrc === 'speakers' ? 'Speakers' : 'Program';
+    if (!S.settings.scopeOn) { for (const id of ['gonio', 'corrCv']) { const c = $(id); c.getContext('2d').clearRect(0, 0, c.width, c.height); } $('scopeTxt').textContent = ''; $('scopeTxt')._v = ''; }
+  }
+  on('gonio', 'click', () => { S.settings.scopeOn = !S.settings.scopeOn; saveSettings(); renderScope(); });
+  on('scopeSrc', 'click', () => { S.settings.scopeSrc = S.settings.scopeSrc === 'speakers' ? 'program' : 'speakers'; saveSettings(); renderScope(); });
 
   // Level meters: LED segments, green to amber to red. The bright part is the average (what the ear hears), the
   // dimmer part above it the peaks; a glowing mark holds the highest peak, and the light on the right shows a clip.
@@ -5666,7 +5753,7 @@
     bootStep('controllers');
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
-    desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); $('intScreen').checked = S.settings.intScreen !== false;
+    desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); renderScope(); $('intScreen').checked = S.settings.intScreen !== false;
     desk.blockSleep(true).catch(() => {});
     bootStep('recover');
     await recover();
@@ -5681,7 +5768,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb };
 

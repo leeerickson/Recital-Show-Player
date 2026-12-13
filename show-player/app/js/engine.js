@@ -577,6 +577,39 @@ const Engine = (() => {
     return { peakL: meter.peakL, peakR: meter.peakR, rmsL: g2db(Math.sqrt(sl / bufL.length)), rmsR: g2db(Math.sqrt(sr / bufR.length)), holdL: meter.holdL, holdR: meter.holdR, gr: limiter.reduction || 0 };
   }
 
+  /* ---------- phase scope ---------- */
+  // The goniometer and correlation meter. 'program' is the mix after the master and the balance (what the meters,
+  // the live stream and recordings get); 'speakers' is what really leaves for the speakers, after Surround Wrap, the
+  // room correction and any speaker polarity flip. Correlation: +1 the same in both speakers (mono), 0 unrelated,
+  // -1 one speaker pushing while the other pulls (out of phase: the bass and the centre vanish between them).
+  // monoDb: how much quieter the mix gets summed to one speaker (0 dB mono, -3 dB unrelated, far below if out of phase).
+  let scopeSpk = null;
+  const scopeSt = { slow: null, t: 0, src: '' };
+  function scope(src) {
+    if (scopeSt.src !== src) { scopeSt.src = src; scopeSt.slow = null; }
+    let L = bufL, R = bufR;
+    if (src === 'speakers') {
+      if (!scopeSpk) {
+        const sp = ctx.createChannelSplitter(2), a = ctx.createAnalyser(), b = ctx.createAnalyser(); a.fftSize = b.fftSize = 2048;
+        spkOut.connect(sp); sp.connect(a, 0); sp.connect(b, 1);
+        scopeSpk = { a, b, L: new Float32Array(2048), R: new Float32Array(2048) };
+      }
+      scopeSpk.a.getFloatTimeDomainData(scopeSpk.L); scopeSpk.b.getFloatTimeDomainData(scopeSpk.R); L = scopeSpk.L; R = scopeSpk.R;
+    } else { anL.getFloatTimeDomainData(bufL); anR.getFloatTimeDomainData(bufR); }
+    let sl = 0, sr = 0, slr = 0, pk = 0;
+    for (let i = 0; i < L.length; i++) { const a = L[i], b = R[i]; sl += a * a; sr += b * b; slr += a * b; const m = Math.max(Math.abs(a), Math.abs(b)); if (m > pk) pk = m; }
+    const n = L.length, quiet = 1e-6 * n; // -60 dBFS
+    let corr = null, side = '';
+    if (sl > quiet && sr > quiet) corr = Math.max(-1, Math.min(1, slr / Math.sqrt(sl * sr)));
+    else if (sl > quiet * 10) side = 'L'; else if (sr > quiet * 10) side = 'R';
+    const monoDb = sl + sr > quiet ? 10 * Math.log10(Math.max(1e-9, (sl + sr + 2 * slr) / (2 * (sl + sr)))) : null;
+    // the slow reading (about 1.2 s), so a moment of wide reverb doesn't look like a fault
+    const t = performance.now(), dt = Math.min(0.5, (t - (scopeSt.t || t)) / 1000); scopeSt.t = t;
+    if (corr == null) { if (!side && scopeSt.slow != null) scopeSt.slow = null; }
+    else scopeSt.slow = scopeSt.slow == null ? corr : scopeSt.slow + (corr - scopeSt.slow) * (1 - Math.exp(-dt / 1.2));
+    return { L, R, peak: pk, corr, slow: scopeSt.slow, monoDb, side, src: src === 'speakers' ? 'speakers' : 'program' };
+  }
+
   /* ---------- settings ---------- */
   function apply(s) {
     s = s || {};
@@ -700,7 +733,7 @@ const Engine = (() => {
 
   return { ctx, Deck, program, db2g, g2db, ramp, apply, setMasterDb, playHot, stopHot, hotPlaying, hotProgress, testStart, testStop, micStart, micLevel, micStop, meters,
     outputs, inputs, setOutput, pcmTapStart, pcmTapStop, get sinkId() { return sinkId; }, analyze, decode, duckGain: duck, master, EQ_BANDS,
-    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
+    GEQ_FREQS, geqResponse, micBands, micLabel, simulateRoom, simRoomResponse, roomMeasure, roomApply, roomBypass, roomResponse, roomInfo, speakerFlip, flipInfo, scope, beatFlux, sweepStop, spectrum, fxBands, FX_DEFAULT, VERB_DEFAULT, verbLevel, effects, loadEffects, fxReady,
     get liveStats() { const lufs = fixer.meter('lufs', -70); return { lufs, inLufs: lufs, rider: fixer.meter('rider', 0), gateGr: fixer.meter('gate_gr', 0), deGr: fixer.meter('deess_gr', 0) }; },
     get fixerReady() { return !!fixer.node && !fixer.error; }, get verbReady() { return !!verb.node && !verb.error; }, get roomEqReady() { return !!roomEqModule(); }, roomEqModule,
     get wrapReady() { return !!wrapFx.node && !wrapFx.error; }, wrapApply, wrapMeasure, wrapInfo: () => ({ ...wrapFx.info(), bypass: wrapFx.bypass, vals: { ...wrapFx.vals } }) };
