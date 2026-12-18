@@ -495,22 +495,33 @@ ipcMain.handle('dance:import', async (_e, { filePath, withCues }) => {
     const safe = title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Dance';
     const dest = path.join(dir, `${safe} ${hash}.${ext}`);
     if (!fs.existsSync(dest)) await fs.promises.writeFile(dest, buf);
-    const beat = 60 / (Number(p.bpm) || 120), offset = Number(p.offset) || 0, phrase = Number(p.phrase) || 8;
+    // The dance's counts (see DANCE-FORMAT.md): exact beats when the file has them (from the SI Music Editor, so
+    // songs that change tempo keep their counts), otherwise the tempo and where count 1 is.
+    const offset = Number(p.offset) || 0, phrase = Number(p.phrase) || 8, bpm = Number(p.bpm) || 120;
+    let beats = Array.isArray(p.beats) ? p.beats.map(Number) : data.si && Array.isArray(data.si.beats) ? data.si.beats.map(Number).filter(x => isFinite(x) && x >= offset - 0.002) : null;
+    if (beats && (beats.length < 8 || beats.some((x, i) => !isFinite(x) || (i && !(x > beats[i - 1]))))) beats = null;
+    const timeOfBeat = b => {
+      if (!beats) return offset + b * 60 / bpm;
+      const n = beats.length; if (b <= 0) return beats[0] + b * (beats[1] - beats[0]); if (b >= n - 1) return beats[n - 1] + (b - n + 1) * (beats[n - 1] - beats[n - 2]);
+      const i = Math.floor(b); return beats[i] + (b - i) * (beats[i + 1] - beats[i]);
+    };
+    const sections = (Array.isArray(p.sections) ? p.sections : []).filter(x => x && x.name).map(x => ({ name: String(x.name).slice(0, 80), start: Math.max(1, Math.round(Number(x.start) || 1)) }));
+    const counts = { uid: String(p.uid || ''), updated: Number(p.updated) || 0, bpm, offset, phrase, beats: beats ? beats.map(x => Math.round(x * 10000) / 10000) : null, sections };
     const cues = [];
     if (withCues) {
       for (const s of Array.isArray(p.sections) ? p.sections : []) {
-        const t = offset + (Math.max(1, Number(s.start) || 1) - 1) * phrase * beat;
-        if (s && s.name && isFinite(t)) cues.push({ t: Math.round(t * 10) / 10, type: 'note', text: String(s.name).slice(0, 80) });
+        const t = timeOfBeat((Math.max(1, Number(s.start) || 1) - 1) * phrase);
+        if (s && s.name && isFinite(t)) cues.push({ t: Math.round(Math.max(0, t) * 10) / 10, type: 'note', text: String(s.name).slice(0, 80), fromDance: true });
       }
       for (const f of Array.isArray(p.formations) ? p.formations : []) {
-        const t = offset + (Number(f.at) || 0) * beat;
-        if (f && f.name && isFinite(t)) cues.push({ t: Math.round(t * 10) / 10, type: 'stage', text: ('Formation: ' + String(f.name)).slice(0, 80) });
+        const t = timeOfBeat(Number(f.at) || 0);
+        if (f && f.name && isFinite(t)) cues.push({ t: Math.round(Math.max(0, t) * 10) / 10, type: 'stage', text: ('Formation: ' + String(f.name)).slice(0, 80), fromDance: true });
       }
       cues.sort((a, b) => a.t - b.t);
     }
     const props = (Array.isArray(p.props) ? p.props : []).map(x => x && x.name ? String(x.name).slice(0, 60) : '').filter(Boolean);
     log('imported .dance', title, { cues: cues.length, props: props.length });
-    return { info: await mediaInfo(dest), meta: { dance: title, cls: String(p.style || '').slice(0, 60), cues, props, title: p.audio && p.audio.name ? String(p.audio.name).replace(/\.[^.]+$/, '').slice(0, 120) : title } };
+    return { info: await mediaInfo(dest), meta: { dance: title, cls: String(p.style || '').slice(0, 60), cues, props, counts, title: p.audio && p.audio.name ? String(p.audio.name).replace(/\.[^.]+$/, '').slice(0, 120) : title } };
   } catch (err) { log('.dance import failed', filePath, friendly(err)); return { error: "The file couldn't be read. It may be damaged." }; }
 });
 ipcMain.handle('image:choose', async () => {

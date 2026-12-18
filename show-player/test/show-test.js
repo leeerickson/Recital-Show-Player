@@ -905,9 +905,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // A .dance file from the Choreography Workbook: the song comes out, with the dance name, props and cues
   const danceSong = tone('dance-audio.wav', 520, 8, 12);
-  const mkDance = (name, withAudio) => { const z = new AdmZip(); z.addFile('project.json', Buffer.from(JSON.stringify({ app: 'choreo-workbook', format: 1, project: { title: 'Spotlight', style: 'Jazz', bpm: 120, offset: 1, phrase: 8,
+  const mkDance = (name, withAudio, more = {}, top = {}) => { const z = new AdmZip(); z.addFile('project.json', Buffer.from(JSON.stringify({ app: 'choreo-workbook', format: 1, ...top, project: { uid: 'spotlight-1', updated: 1, title: 'Spotlight', style: 'Jazz', bpm: 120, offset: 1, phrase: 8,
     sections: [{ name: 'Intro', start: 1 }, { name: 'Verse', start: 2 }], notes: { 1: 'Hold opening pose' }, formations: [{ id: 'f1', name: 'Opening clump', at: 0 }, { id: 'f2', name: 'Walk into V', at: 16 }],
-    props: [{ id: 'pa', name: 'Chair A', kind: 'chair' }], audio: { name: 'Spotlight Mix.wav', duration: 12 }, video: null } })));
+    props: [{ id: 'pa', name: 'Chair A', kind: 'chair' }], audio: { name: 'Spotlight Mix.wav', duration: 12 }, video: null, ...more } })));
     if (withAudio) z.addFile('media/audio.wav', fs.readFileSync(danceSong)); const f = path.join(media, name); z.writeZip(f); return f; };
   const danceFile = mkDance('Spotlight.dance', true), danceNoMusic = mkDance('No Music.dance', false);
   await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceFile, danceNoMusic]);
@@ -920,6 +920,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(400); await sp(() => SP.go());
   await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
   ok(true, 'the imported song plays');
+  await waitFor(() => SP.active && SP.active.time > 1.7, null, 8000); await sleep(200);
+  const cnt = await win.evaluate(() => { const e = document.getElementById('nowCount'); return { shown: !e.hidden, text: e.textContent }; });
+  ok(cnt.shown && /^(Intro|Verse) · 8-count \d+ · [1-8]$/.test(cnt.text), `the dance's counts show while it plays (${cnt.text})`);
+  // a newer copy of the same dance, with exact beats from the SI Music Editor (slower after 8 beats): updates it in place
+  await sp(() => { SP.stopNow(false); const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); t.cues.push({ id: 'mine', t: 3, type: 'light', text: 'LX 9' }); t.transition = 'crossfade'; });
+  const B = []; for (let i = 0; i < 8; i++) B.push(1 + i * 0.5); for (let i = 0; i < 16; i++) B.push(5 + i * 0.75);
+  const danceNew = mkDance('Spotlight v2.dance', true, { updated: 2, style: 'Jazz Funk' }, { si: { beats: [0.5, ...B] } });
+  const nBefore = await sp(() => SP.S.show.tracks.length);
+  await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceNew]);
+  await waitFor(() => SP.queue() === 0, null, 20000);
+  const dup = await sp(() => { const all = SP.S.show.tracks.filter(t => t.dance === 'Spotlight'), t = all[0]; return { n: SP.S.show.tracks.length, same: all.length, cls: t.cls, tr: t.transition, cues: t.cues.map(c => `${c.t} ${c.type} ${c.text}`), beats: t.counts && t.counts.beats && t.counts.beats.length }; });
+  ok(dup.n === nBefore && dup.same === 1 && dup.cls === 'Jazz Funk' && dup.tr === 'crossfade', `a newer copy of a dance updates it in place, keeping its transition (${dup.same} copy, ${dup.cls})`);
+  ok(dup.beats === 24 && dup.cues.includes('3 light LX 9') && dup.cues.includes('5 note Verse') && dup.cues.includes('11 stage Formation: Walk into V'), `exact beats move the cues to their counts; hand-made cues stay (${dup.cues.join(' | ')})`);
+  await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.cueNext(t.id); });
+  await sleep(400); await sp(() => SP.go());
+  await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
   // the question box doesn't freeze the app
   await win.evaluate(() => { delete window.confirm; });
   const tq = await sp(() => SP.active.time);

@@ -115,6 +115,7 @@ input[type="range"]{accent-color:var(--accent)}
 .now{display:flex; gap:12px; padding:12px 14px}
 .now-main{flex:1; min-width:0}
 .now-top{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.now-count{margin-left:auto; color:var(--app, var(--accent)); font-weight:700; font-size:13px}
 .state{font-family:var(--f-display); font-stretch:115%; font-weight:800; font-size:12px; letter-spacing:.1em; text-transform:uppercase; padding:3px 9px; border-radius:6px; background:var(--surface-2); color:var(--muted)}
 .state.playing{background:var(--go); color:var(--go-ink)}
 .state.standby{background:var(--amber); color:#1A1200}
