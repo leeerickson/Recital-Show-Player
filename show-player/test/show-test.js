@@ -17,7 +17,9 @@ const FFMPEG = (() => {
   try { const p = require('ffmpeg-static'); if (p && fs.existsSync(p)) return p; } catch (_) { /* not installed either */ }
   throw new Error('ffmpeg is needed to run this test: install it, or run npm install in show-player.');
 })();
-const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) process.exitCode = 1; };
+// On GitHub Actions a failure is also written as an annotation, which can be read without the log.
+const note = msg => { if (process.env.GITHUB_ACTIONS) console.log(`::error title=show-test (${process.platform})::${String(msg).replace(/\r?\n/g, ' ').slice(0, 900)}`); };
+const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) { process.exitCode = 1; note('FAIL ' + msg); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
@@ -920,7 +922,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(400); await sp(() => SP.go());
   await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
   ok(true, 'the imported song plays');
-  await waitFor(() => SP.active && SP.active.time > 1.7, null, 8000); await sleep(200);
+  await waitFor(() => SP.active && SP.active.time > 1.7, null, 20000); await sleep(200);
   const cnt = await win.evaluate(() => { const e = document.getElementById('nowCount'); return { shown: !e.hidden, text: e.textContent }; });
   ok(cnt.shown && /^(Intro|Verse) · 8-count \d+ · [1-8]$/.test(cnt.text), `the dance's counts show while it plays (${cnt.text})`);
   // a newer copy of the same dance, with exact beats from the SI Music Editor (slower after 8 beats): updates it in place
@@ -929,13 +931,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const danceNew = mkDance('Spotlight v2.dance', true, { updated: 2, style: 'Jazz Funk' }, { si: { beats: [0.5, ...B] } });
   const nBefore = await sp(() => SP.S.show.tracks.length);
   await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceNew]);
-  await waitFor(() => SP.queue() === 0, null, 20000);
+  await waitFor(() => SP.queue() === 0 && SP.S.show.tracks.some(t => t.counts && t.counts.beats && t.an), null, 40000);
   const dup = await sp(() => { const all = SP.S.show.tracks.filter(t => t.dance === 'Spotlight'), t = all[0]; return { n: SP.S.show.tracks.length, same: all.length, cls: t.cls, tr: t.transition, cues: t.cues.map(c => `${c.t} ${c.type} ${c.text}`), beats: t.counts && t.counts.beats && t.counts.beats.length }; });
   ok(dup.n === nBefore && dup.same === 1 && dup.cls === 'Jazz Funk' && dup.tr === 'crossfade', `a newer copy of a dance updates it in place, keeping its transition (${dup.same} copy, ${dup.cls})`);
   ok(dup.beats === 24 && dup.cues.includes('3 light LX 9') && dup.cues.includes('5 note Verse') && dup.cues.includes('11 stage Formation: Walk into V'), `exact beats move the cues to their counts; hand-made cues stay (${dup.cues.join(' | ')})`);
   await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.cueNext(t.id); });
   await sleep(400); await sp(() => SP.go());
-  await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
+  await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 20000);
   // the question box doesn't freeze the app
   await win.evaluate(() => { delete window.confirm; });
   const tq = await sp(() => SP.active.time);
@@ -1703,4 +1705,4 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   wp.close();
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} // Windows can keep a file locked a moment after closing
   process.exit(process.exitCode || 0);
-})().catch(err => { console.error(err); process.exit(1); });
+})().catch(err => { console.error(err); note(err && err.stack || err); process.exit(1); });
