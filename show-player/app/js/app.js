@@ -4863,13 +4863,13 @@
   const CODEC_NAMES = { h264: 'H.264', hevc: 'HEVC (H.265)', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', mpeg4: 'MPEG-4', prores: 'ProRes', mpeg2video: 'MPEG-2' };
   // A video whose picture this computer can't show. Only when the test has actually said so.
   function cantShow(t) { return !!t && ((t.vcodec === 'hevc' && videoCaps.hevc === false) || (t.vcodec === 'h264' && videoCaps.avc === false)); }
-  function testClip(url, el) {
+  function testClip(url, el, ms = 5000) {
     return new Promise(resolve => {
       const v = el || document.createElement('video');
       v.muted = true; v.playsInline = true; v.loop = !!el;
       let frames = 0, done = false;
       const fin = (ok, why) => { if (done) return; done = true; clearTimeout(timer); v.onerror = null; if (!el) { v.removeAttribute('src'); v.load(); } resolve({ ok, why }); };
-      const timer = setTimeout(() => fin(false, v.videoWidth ? 'opened, but no picture came out' : 'could not be opened'), 5000);
+      const timer = setTimeout(() => fin(false, v.videoWidth ? 'opened, but no picture came out' : 'could not be opened'), ms);
       v.onerror = () => fin(false, 'not supported by this computer');
       const cb = () => { frames++; if (frames >= 3) fin(true); else if (!done) v.requestVideoFrameCallback(cb); };
       v.requestVideoFrameCallback(cb);
@@ -4882,8 +4882,11 @@
     if (capsRunning) return capsRunning;
     return (capsRunning = (async () => {
       try {
-        const a = await testClip('test-media/avc.mp4', show ? $('vtAvc') : null);
-        const hv = await testClip('test-media/hevc.mp4', show ? $('vtHevc') : null);
+        // A clip that simply ran out of time (a busy computer just after start-up) gets a second, longer try;
+        // only an error, or a second timeout, counts as "this computer can't play it".
+        const tryClip = async (url, el) => { const r = await testClip(url, el); return r.ok || r.why === 'not supported by this computer' ? r : testClip(url, el, 15000); };
+        const a = await tryClip('test-media/avc.mp4', show ? $('vtAvc') : null);
+        const hv = await tryClip('test-media/hevc.mp4', show ? $('vtHevc') : null);
         const changed = videoCaps.hevc !== hv.ok || videoCaps.avc !== a.ok;
         Object.assign(videoCaps, { avc: a.ok, hevc: hv.ok, at: Date.now(), avcWhy: a.why, hevcWhy: hv.why });
         if (changed) { log('video display test', { h264: a.ok, hevc: hv.ok }); renderListsSoon(); }

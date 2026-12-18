@@ -1053,7 +1053,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => { document.querySelectorAll('.banner').forEach(b => b.remove()); SP.S.live.failed = null; SP.S.show.tracks[0].endAt = 0; SP.S.live.standbyId = null; SP.S.live.state = 'idle'; SP.S.show.tracks.splice(1, 1); });
 
   // Video display test: which kinds of video this computer plays, and what preflight does about HEVC
-  await waitFor(() => SP.videoCaps.avc !== null, null, 15000).catch(() => {});
+  await waitFor(() => SP.videoCaps.avc !== null, null, 45000).catch(() => {});
   const caps = await sp(() => ({ avc: SP.videoCaps.avc, hevc: SP.videoCaps.hevc }));
   ok(caps.avc === true && typeof caps.hevc === 'boolean', `the video display test runs at start-up (H.264 ${caps.avc ? 'plays' : 'does not play'}, HEVC ${caps.hevc ? 'plays' : 'does not play'} on this machine)`);
   await sp(() => document.getElementById('bTest').click());
