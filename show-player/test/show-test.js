@@ -17,7 +17,9 @@ const FFMPEG = (() => {
   try { const p = require('ffmpeg-static'); if (p && fs.existsSync(p)) return p; } catch (_) { /* not installed either */ }
   throw new Error('ffmpeg is needed to run this test: install it, or run npm install in show-player.');
 })();
-const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) process.exitCode = 1; };
+// On GitHub Actions a failure is also written as an annotation, which can be read without the log.
+const note = msg => { if (process.env.GITHUB_ACTIONS) console.log(`::error title=show-test (${process.platform})::${String(msg).replace(/\r?\n/g, ' ').slice(0, 900)}`); };
+const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) { process.exitCode = 1; note('FAIL ' + msg); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
@@ -831,6 +833,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 80 && !SP.drawCamFrame(mk(), 1280, 720); i++) await new Promise(r => setTimeout(r, 100)); // the camera's picture element starts
     const a = mk(), b = mk();
     SP.S.settings.stCamOvl = 'none'; const drawn = SP.drawCamFrame(a, 1280, 720);
+    // b gets the same camera frame as a (the live camera moves between the two draws, more so on a slow machine)
+    const draw = b.drawImage.bind(b); b.drawImage = (src, ...rest) => src instanceof HTMLVideoElement ? draw(a.canvas, 0, 0) : draw(src, ...rest);
     SP.S.settings.stCamOvl = 'same'; SP.drawCamFrame(b, 1280, 720);
     const diff = (x, y, w, h) => { const p = a.getImageData(x, y, w, h).data, q = b.getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 30) n++; return n / (w * h); };
     const lit = (() => { const p = a.getImageData(320, 180, 640, 360).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i] + p[i + 1] + p[i + 2] > 60) n++; return n / (p.length / 4); })();
@@ -905,9 +909,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // A .dance file from the Choreography Workbook: the song comes out, with the dance name, props and cues
   const danceSong = tone('dance-audio.wav', 520, 8, 12);
-  const mkDance = (name, withAudio) => { const z = new AdmZip(); z.addFile('project.json', Buffer.from(JSON.stringify({ app: 'choreo-workbook', format: 1, project: { title: 'Spotlight', style: 'Jazz', bpm: 120, offset: 1, phrase: 8,
+  const mkDance = (name, withAudio, more = {}, top = {}) => { const z = new AdmZip(); z.addFile('project.json', Buffer.from(JSON.stringify({ app: 'choreo-workbook', format: 1, ...top, project: { uid: 'spotlight-1', updated: 1, title: 'Spotlight', style: 'Jazz', bpm: 120, offset: 1, phrase: 8,
     sections: [{ name: 'Intro', start: 1 }, { name: 'Verse', start: 2 }], notes: { 1: 'Hold opening pose' }, formations: [{ id: 'f1', name: 'Opening clump', at: 0 }, { id: 'f2', name: 'Walk into V', at: 16 }],
-    props: [{ id: 'pa', name: 'Chair A', kind: 'chair' }], audio: { name: 'Spotlight Mix.wav', duration: 12 }, video: null } })));
+    props: [{ id: 'pa', name: 'Chair A', kind: 'chair' }], audio: { name: 'Spotlight Mix.wav', duration: 12 }, video: null, ...more } })));
     if (withAudio) z.addFile('media/audio.wav', fs.readFileSync(danceSong)); const f = path.join(media, name); z.writeZip(f); return f; };
   const danceFile = mkDance('Spotlight.dance', true), danceNoMusic = mkDance('No Music.dance', false);
   await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceFile, danceNoMusic]);
@@ -920,6 +924,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(400); await sp(() => SP.go());
   await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
   ok(true, 'the imported song plays');
+  await waitFor(() => SP.active && SP.active.time > 1.7, null, 20000); await sleep(200);
+  const cnt = await win.evaluate(() => { const e = document.getElementById('nowCount'); return { shown: !e.hidden, text: e.textContent }; });
+  ok(cnt.shown && /^(Intro|Verse) · 8-count \d+ · [1-8]$/.test(cnt.text), `the dance's counts show while it plays (${cnt.text})`);
+  // a newer copy of the same dance, with exact beats from the SI Music Editor (slower after 8 beats): updates it in place
+  await sp(() => { SP.stopNow(false); const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); t.cues.push({ id: 'mine', t: 3, type: 'light', text: 'LX 9' }); t.transition = 'crossfade'; });
+  const B = []; for (let i = 0; i < 8; i++) B.push(1 + i * 0.5); for (let i = 0; i < 16; i++) B.push(5 + i * 0.75);
+  const danceNew = mkDance('Spotlight v2.dance', true, { updated: 2, style: 'Jazz Funk' }, { si: { beats: [0.5, ...B] } });
+  const nBefore = await sp(() => SP.S.show.tracks.length);
+  await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceNew]);
+  await waitFor(() => SP.queue() === 0 && SP.S.show.tracks.some(t => t.counts && t.counts.beats && t.an), null, 40000);
+  const dup = await sp(() => { const all = SP.S.show.tracks.filter(t => t.dance === 'Spotlight'), t = all[0]; return { n: SP.S.show.tracks.length, same: all.length, cls: t.cls, tr: t.transition, cues: t.cues.map(c => `${c.t} ${c.type} ${c.text}`), beats: t.counts && t.counts.beats && t.counts.beats.length }; });
+  ok(dup.n === nBefore && dup.same === 1 && dup.cls === 'Jazz Funk' && dup.tr === 'crossfade', `a newer copy of a dance updates it in place, keeping its transition (${dup.same} copy, ${dup.cls})`);
+  ok(dup.beats === 24 && dup.cues.includes('3 light LX 9') && dup.cues.includes('5 note Verse') && dup.cues.includes('11 stage Formation: Walk into V'), `exact beats move the cues to their counts; hand-made cues stay (${dup.cues.join(' | ')})`);
+  await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.cueNext(t.id); });
+  await sleep(400); await sp(() => SP.go());
+  await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 20000);
   // the question box doesn't freeze the app
   await win.evaluate(() => { delete window.confirm; });
   const tq = await sp(() => SP.active.time);
@@ -1033,7 +1053,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sp(() => { document.querySelectorAll('.banner').forEach(b => b.remove()); SP.S.live.failed = null; SP.S.show.tracks[0].endAt = 0; SP.S.live.standbyId = null; SP.S.live.state = 'idle'; SP.S.show.tracks.splice(1, 1); });
 
   // Video display test: which kinds of video this computer plays, and what preflight does about HEVC
-  await waitFor(() => SP.videoCaps.avc !== null, null, 15000).catch(() => {});
+  await waitFor(() => SP.videoCaps.avc !== null, null, 45000).catch(() => {});
   const caps = await sp(() => ({ avc: SP.videoCaps.avc, hevc: SP.videoCaps.hevc }));
   ok(caps.avc === true && typeof caps.hevc === 'boolean', `the video display test runs at start-up (H.264 ${caps.avc ? 'plays' : 'does not play'}, HEVC ${caps.hevc ? 'plays' : 'does not play'} on this machine)`);
   await sp(() => document.getElementById('bTest').click());
@@ -1665,11 +1685,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(afterCrash && afterCrash.id === before.id && afterCrash.t > before.t, `after a crash the page reloads and carries on (${before.t.toFixed(1)} s → ${afterCrash ? afterCrash.t.toFixed(1) : '?'} s)`);
   ok(afterCrash && afterCrash.banner, 'a banner says it carried on');
   if (!afterCrash) { // say why, so a failure on a build machine can be diagnosed
-    console.log('  window:', JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active) })')));
-    console.log('  main process:', JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
+    const wd = JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active), banners: [...document.querySelectorAll(".banner")].map(b => b.dataset.id + ": " + b.textContent.slice(0, 80)) })'));
+    console.log('  window:', wd); note('crash test, the page: ' + wd);
+    const md = (JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
       windows: BrowserWindow.getAllWindows().map(w => ({ url: w.webContents.getURL(), crashed: w.webContents.isCrashed(), destroyed: w.isDestroyed(), loading: w.webContents.isLoading(), pid: w.webContents.getOSProcessId() })),
       procs: app.getAppMetrics().map(m => `${m.type}:${m.pid}`), crashTest: globalThis.crashTest })).catch(e => 'error ' + e.message), sleep(5000).then(() => 'no answer from the main process')])));
-    try { const dir = path.join(tmp, 'data', 'logs'); console.log(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25).map(l => '  log: ' + l).join('\n')); } catch (_) {}
+    console.log('  main process:', md); note('crash test, the main process: ' + md);
+    try { const dir = path.join(tmp, 'data', 'logs'), tail = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25); console.log(tail.map(l => '  log: ' + l).join('\n')); note('crash test, the log: ' + tail.slice(-12).join(' | ')); } catch (_) {}
   }
 
   // Screenshot for the README
@@ -1687,4 +1709,4 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   wp.close();
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} // Windows can keep a file locked a moment after closing
   process.exit(process.exitCode || 0);
-})().catch(err => { console.error(err); process.exit(1); });
+})().catch(err => { console.error(err); note(err && err.stack || err); process.exit(1); });

@@ -191,9 +191,22 @@
       if (problems.length) banner('dance-import', problems.join(' '), 'warn');
       if (!infos.length) return;
     }
+    // A newer copy of a dance already in the show (the same dance id) updates that song where it is, instead of adding
+    // it a second time. Its place, transition and trims stay; cues made by hand stay too (only cues that came from the
+    // .dance file are replaced, and only when cues were asked for).
+    let updated = 0;
+    infos = infos.filter(i => {
+      const m = metaFor.get(i.path), id = m && m.counts && m.counts.uid; if (!id) return true;
+      const old = [...tracks(), ...S.show.filler].find(x => x.counts && x.counts.uid === id); if (!old) return true;
+      Object.assign(old, { path: i.path, name: i.name, sig: { size: i.size, mtime: i.mtime }, an: null, duration: 0, _fresh: true, dance: m.dance, cls: m.cls || old.cls, title: m.title || old.title, counts: m.counts });
+      old.props = m.props.map(text => ({ id: uid(), text }));
+      if (m.cues.length) old.cues = old.cues.filter(c => !c.fromDance).concat(m.cues.map(c => ({ id: uid(), ...c }))).sort((a, b) => a.t - b.t);
+      queueAnalysis(old); updated++; return false;
+    });
+    if (!infos.length) { changed(); renderLists(); renderInspector(); toast(`Updated ${updated} dance${updated > 1 ? 's' : ''} already in the show (same place, transition and trims). Measuring loudness…`); return; }
     const made = infos.map(i => {
       const t = makeTrack(i), m = metaFor.get(i.path);
-      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; }
+      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; if (m.counts) t.counts = m.counts; }
       return t;
     });
     if (where === 'show') {
@@ -206,7 +219,7 @@
     }
     made.forEach(t => queueAnalysis(t));
     changed(); renderLists(); renderInspector();
-    toast(metaFor.size ? `Added ${made.length} song${made.length > 1 ? 's' : ''} (${metaFor.size} from .dance files). Measuring loudness…` : `Added ${made.length} file${made.length > 1 ? 's' : ''}. Measuring loudness…`);
+    toast(metaFor.size ? `Added ${made.length} song${made.length > 1 ? 's' : ''} (${metaFor.size - updated} from .dance files)${updated ? `, updated ${updated} already in the show` : ''}. Measuring loudness…` : `Added ${made.length} file${made.length > 1 ? 's' : ''}. Measuring loudness…`);
   }
   async function pathsToInfos(paths) { return (await desk.statMedia(paths)).filter(i => i.exists); }
 
@@ -823,6 +836,19 @@
   // Each part is separate, so a problem in one can't freeze the others.
   const setTxt = (id, v) => { const el = $(id); if (el._t !== v) { el._t = v; el.textContent = v; } };
   let intermissionToasted = 0;
+  // Where a dance from a .dance file is at song time s: "Chorus · 8-count 12 · 5" (its counts, see DANCE-FORMAT.md).
+  function countText(c, s) {
+    let b;
+    if (c.beats && c.beats.length > 1) {
+      const B = c.beats, n = B.length;
+      if (s <= B[0]) b = (s - B[0]) / (B[1] - B[0]); else if (s >= B[n - 1]) b = n - 1 + (s - B[n - 1]) / (B[n - 1] - B[n - 2]);
+      else { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (B[m] <= s) lo = m; else hi = m; } b = lo + (s - B[lo]) / (B[lo + 1] - B[lo]); }
+    } else b = (s - c.offset) * c.bpm / 60;
+    if (b < 0) return 'before count 1';
+    const bi = Math.floor(b + 1e-6), eight = Math.floor(bi / c.phrase) + 1, count = bi % c.phrase + 1;
+    let sec = null; for (const x of c.sections || []) if (x.start <= eight) sec = x;
+    return `${sec ? sec.name + ' · ' : ''}8-count ${eight} · ${count}`;
+  }
   function updateText() {
     const L = S.live;
     const playing = active && active.track && (L.state === 'playing' || L.state === 'paused');
@@ -836,6 +862,10 @@
       const big = $('tLeft').parentElement; big.classList.toggle('amber', !!t && left < 30 && left >= 10); big.classList.toggle('red', !!t && left < 10);
       const rem = showRemaining(); setTxt('tShow', fmt(rem));
       setTxt('tEnds', rem > 0 ? new Date(Date.now() + rem * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '–');
+    });
+    part('counts', () => {
+      const c = t && t.counts, el = $('nowCount'); el.hidden = !c;
+      if (c) setTxt('nowCount', countText(c, active.time));
     });
     part('cues', () => {
       const ci = cueInfo();
@@ -4774,6 +4804,7 @@
     const th = S.settings.lcars ? 'lcars' : (S.settings.uiTheme || 'standard'), root = document.documentElement;
     if (S.settings.lcars) root.dataset.theme = 'lcars'; else delete root.dataset.theme;
     if (th !== 'lcars' && th !== 'standard') root.dataset.uiTheme = th; else delete root.dataset.uiTheme;
+    root.classList.toggle('si-studio', th === 'standard'); // the studio tools' shared look and motion (si-studio.css)
     if ($('sTheme').value !== th) $('sTheme').value = th;
     if (th === 'rain') digitalRain();
     themeCss.at = 0; waveKey = ''; waveCache.key = ''; // the waveform picks up the new colours now
@@ -4783,6 +4814,7 @@
   // Show mode: editing out of the way, nothing to drag or delete by accident. Touch: bigger everything.
   function applyModes() {
     const sm = !!S.settings.showMode, b = document.body;
+    if (window.SIMotion) SIMotion.calm(sm); // show mode: no looping glows
     b.classList.toggle('show-mode', sm); b.classList.toggle('touch', !!S.settings.touch);
     $('bShowMode').setAttribute('aria-pressed', String(sm));
     $('bShowMode').querySelector('.lbl').textContent = sm ? 'Show mode: on' : 'Show mode';
@@ -4831,13 +4863,13 @@
   const CODEC_NAMES = { h264: 'H.264', hevc: 'HEVC (H.265)', vp9: 'VP9', vp8: 'VP8', av1: 'AV1', mpeg4: 'MPEG-4', prores: 'ProRes', mpeg2video: 'MPEG-2' };
   // A video whose picture this computer can't show. Only when the test has actually said so.
   function cantShow(t) { return !!t && ((t.vcodec === 'hevc' && videoCaps.hevc === false) || (t.vcodec === 'h264' && videoCaps.avc === false)); }
-  function testClip(url, el) {
+  function testClip(url, el, ms = 5000) {
     return new Promise(resolve => {
       const v = el || document.createElement('video');
       v.muted = true; v.playsInline = true; v.loop = !!el;
       let frames = 0, done = false;
       const fin = (ok, why) => { if (done) return; done = true; clearTimeout(timer); v.onerror = null; if (!el) { v.removeAttribute('src'); v.load(); } resolve({ ok, why }); };
-      const timer = setTimeout(() => fin(false, v.videoWidth ? 'opened, but no picture came out' : 'could not be opened'), 5000);
+      const timer = setTimeout(() => fin(false, v.videoWidth ? 'opened, but no picture came out' : 'could not be opened'), ms);
       v.onerror = () => fin(false, 'not supported by this computer');
       const cb = () => { frames++; if (frames >= 3) fin(true); else if (!done) v.requestVideoFrameCallback(cb); };
       v.requestVideoFrameCallback(cb);
@@ -4850,8 +4882,11 @@
     if (capsRunning) return capsRunning;
     return (capsRunning = (async () => {
       try {
-        const a = await testClip('test-media/avc.mp4', show ? $('vtAvc') : null);
-        const hv = await testClip('test-media/hevc.mp4', show ? $('vtHevc') : null);
+        // A clip that simply ran out of time (a busy computer just after start-up) gets a second, longer try;
+        // only an error, or a second timeout, counts as "this computer can't play it".
+        const tryClip = async (url, el) => { const r = await testClip(url, el); return r.ok || r.why === 'not supported by this computer' ? r : testClip(url, el, 15000); };
+        const a = await tryClip('test-media/avc.mp4', show ? $('vtAvc') : null);
+        const hv = await tryClip('test-media/hevc.mp4', show ? $('vtHevc') : null);
         const changed = videoCaps.hevc !== hv.ok || videoCaps.avc !== a.ok;
         Object.assign(videoCaps, { avc: a.ok, hevc: hv.ok, at: Date.now(), avcWhy: a.why, hevcWhy: hv.why });
         if (changed) { log('video display test', { h264: a.ok, hevc: hv.ok }); renderListsSoon(); }
@@ -6007,6 +6042,7 @@
     const pending = await desk.pendingShow(); if (pending) { bootStep('show', pending.split(/[\\/]/).pop()); await openShow(pending); }
     bootStep('show', `${S.show.name || 'Untitled show'}, ${S.show.tracks.length} song${S.show.tracks.length === 1 ? '' : 's'}`);
     bootStep('controllers');
+    if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.set-pane, .tabpanel'); SIMotion.watchValues('.mono[id$="Txt"], #ovlOpTxt'); } // shared studio motion
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); renderScope(); $('intScreen').checked = S.settings.intScreen !== false;
