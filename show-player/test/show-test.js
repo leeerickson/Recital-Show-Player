@@ -833,6 +833,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 80 && !SP.drawCamFrame(mk(), 1280, 720); i++) await new Promise(r => setTimeout(r, 100)); // the camera's picture element starts
     const a = mk(), b = mk();
     SP.S.settings.stCamOvl = 'none'; const drawn = SP.drawCamFrame(a, 1280, 720);
+    // b gets the same camera frame as a (the live camera moves between the two draws, more so on a slow machine)
+    const draw = b.drawImage.bind(b); b.drawImage = (src, ...rest) => src instanceof HTMLVideoElement ? draw(a.canvas, 0, 0) : draw(src, ...rest);
     SP.S.settings.stCamOvl = 'same'; SP.drawCamFrame(b, 1280, 720);
     const diff = (x, y, w, h) => { const p = a.getImageData(x, y, w, h).data, q = b.getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 30) n++; return n / (w * h); };
     const lit = (() => { const p = a.getImageData(320, 180, 640, 360).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i] + p[i + 1] + p[i + 2] > 60) n++; return n / (p.length / 4); })();
@@ -1683,11 +1685,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(afterCrash && afterCrash.id === before.id && afterCrash.t > before.t, `after a crash the page reloads and carries on (${before.t.toFixed(1)} s → ${afterCrash ? afterCrash.t.toFixed(1) : '?'} s)`);
   ok(afterCrash && afterCrash.banner, 'a banner says it carried on');
   if (!afterCrash) { // say why, so a failure on a build machine can be diagnosed
-    console.log('  window:', JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active) })')));
-    console.log('  main process:', JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
+    const wd = JSON.stringify(await inPage('({ url: location.href, sp: !!window.SP, state: window.SP && SP.S.live.state, active: !!(window.SP && SP.active), banners: [...document.querySelectorAll(".banner")].map(b => b.dataset.id + ": " + b.textContent.slice(0, 80)) })'));
+    console.log('  window:', wd); note('crash test, the page: ' + wd);
+    const md = (JSON.stringify(await Promise.race([app.evaluate(({ BrowserWindow, app }) => ({
       windows: BrowserWindow.getAllWindows().map(w => ({ url: w.webContents.getURL(), crashed: w.webContents.isCrashed(), destroyed: w.isDestroyed(), loading: w.webContents.isLoading(), pid: w.webContents.getOSProcessId() })),
       procs: app.getAppMetrics().map(m => `${m.type}:${m.pid}`), crashTest: globalThis.crashTest })).catch(e => 'error ' + e.message), sleep(5000).then(() => 'no answer from the main process')])));
-    try { const dir = path.join(tmp, 'data', 'logs'); console.log(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25).map(l => '  log: ' + l).join('\n')); } catch (_) {}
+    console.log('  main process:', md); note('crash test, the main process: ' + md);
+    try { const dir = path.join(tmp, 'data', 'logs'), tail = fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8').split('\n').slice(-25); console.log(tail.map(l => '  log: ' + l).join('\n')); note('crash test, the log: ' + tail.slice(-12).join(' | ')); } catch (_) {}
   }
 
   // Screenshot for the README
