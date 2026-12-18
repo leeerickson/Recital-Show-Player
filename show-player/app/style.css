@@ -54,7 +54,8 @@ input[type="range"]{accent-color:var(--accent)}
 .brand{display:flex; align-items:center; gap:10px}
 .brand-mark{display:grid; gap:3px}
 .brand-mark span{display:block; width:22px; height:5px; border-radius:1px; transform:rotate(-6deg)}
-/* the Show Player leads with green, like its icon (studio icon family) */
+/* the Show Player leads with green, like its icon (studio icon family); --app is its colour in si-studio.css */
+:root{--app:var(--tape-4)}
 .brand-mark span:nth-child(1){background:var(--tape-4)} .brand-mark span:nth-child(2){background:var(--tape-1); margin-left:4px} .brand-mark span:nth-child(3){background:var(--tape-2)}
 .brand-name{font-family:var(--f-display); font-stretch:118%; font-weight:850; font-size:16px; white-space:nowrap}
 .showname{font-family:var(--f-display); font-stretch:110%; font-weight:750; font-size:16px; background:transparent!important; border:1px solid transparent!important; width:220px; min-width:120px; flex:0 1 220px}

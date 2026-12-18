@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="theme-streamingidiot.css">
 <link rel="stylesheet" href="overlay.css">
+<link rel="stylesheet" href="si-studio.css">
 </head>
 <body>
 <!-- icons:start (made by tools/build_icons.js from Lucide, ISC licence) -->
@@ -90,7 +91,7 @@
 <main class="layout">
   <!-- Left: playlists -->
   <section class="col left">
-    <div class="tabs" role="tablist">
+    <div class="tabs si-tabs" role="tablist">
       <button class="tab" role="tab" aria-selected="true" data-tab="show" id="tabShow">Show <span class="count" id="showCount">0</span></button>
       <button class="tab" role="tab" aria-selected="false" data-tab="filler" id="tabFiller">Pre-show &amp; intermission <span class="count" id="fillCount">0</span></button>
     </div>
@@ -801,6 +802,7 @@
 </dialog>
 
 <div class="toast" id="toast" hidden role="status"></div>
+<script src="js/si-motion.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/launchpad.js"></script>
 <script src="js/sdkeys.js"></script>

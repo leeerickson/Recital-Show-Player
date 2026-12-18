@@ -4774,6 +4774,7 @@
     const th = S.settings.lcars ? 'lcars' : (S.settings.uiTheme || 'standard'), root = document.documentElement;
     if (S.settings.lcars) root.dataset.theme = 'lcars'; else delete root.dataset.theme;
     if (th !== 'lcars' && th !== 'standard') root.dataset.uiTheme = th; else delete root.dataset.uiTheme;
+    root.classList.toggle('si-studio', th === 'standard'); // the studio tools' shared look and motion (si-studio.css)
     if ($('sTheme').value !== th) $('sTheme').value = th;
     if (th === 'rain') digitalRain();
     themeCss.at = 0; waveKey = ''; waveCache.key = ''; // the waveform picks up the new colours now
@@ -4783,6 +4784,7 @@
   // Show mode: editing out of the way, nothing to drag or delete by accident. Touch: bigger everything.
   function applyModes() {
     const sm = !!S.settings.showMode, b = document.body;
+    if (window.SIMotion) SIMotion.calm(sm); // show mode: no looping glows
     b.classList.toggle('show-mode', sm); b.classList.toggle('touch', !!S.settings.touch);
     $('bShowMode').setAttribute('aria-pressed', String(sm));
     $('bShowMode').querySelector('.lbl').textContent = sm ? 'Show mode: on' : 'Show mode';
@@ -6007,6 +6009,7 @@
     const pending = await desk.pendingShow(); if (pending) { bootStep('show', pending.split(/[\\/]/).pop()); await openShow(pending); }
     bootStep('show', `${S.show.name || 'Untitled show'}, ${S.show.tracks.length} song${S.show.tracks.length === 1 ? '' : 's'}`);
     bootStep('controllers');
+    if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.set-pane, .tabpanel'); SIMotion.watchValues('.mono[id$="Txt"], #ovlOpTxt'); } // shared studio motion
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }
     desk.systemInfo().then(i => { appVersion = i.versionText || i.version || ''; $('syVer').textContent = appVersion ? `· version ${appVersion}` : ''; }).catch(() => {}); renderGfxButton(); renderSpecToggle(); renderScope(); $('intScreen').checked = S.settings.intScreen !== false;
