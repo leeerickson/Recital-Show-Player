@@ -913,6 +913,7 @@
     requestAnimationFrame(frame);
     frameN++;
     try { drawWave(); } catch (err) { if (frameN % 300 === 0) log('waveform error', String(err)); }
+    try { waveFx(); } catch (err) { if (frameN % 300 === 0) log('waveform stars error', String(err)); }
     try { if (frameN % 2 === 0) drawMeters(); } catch (err) { if (frameN % 300 === 0) log('meter error', String(err)); }
     try { if (frameN % 3 === 1) drawSpectrum(); } catch (err) { if (frameN % 300 === 0) log('spectrum error', String(err)); }
     try { if (frameN % 2 === 1) drawScope(); } catch (err) { if (frameN % 300 === 0) log('scope error', String(err)); }
@@ -975,6 +976,26 @@
   const STUDIO_TAPES = ['#F2C200', '#E8508A', '#19A7BC', '#45A852', '#F07B24', '#9A6BF7'];
   const playFx = window.SIMotion && SIMotion.playhead ? SIMotion.playhead() : null;
   let waveHeld = false;   // the mouse is down on the waveform: the magnifying glass shows
+  // The Music Editor's playhead (si-motion.js): stars fly off the playhead while a song plays (in the .dance section's
+  // colour, a burst on each count, a big one on 1), and a magnifying glass while the waveform is held. The stars are on
+  // their own layer over the waveform, without glow, so the waveform itself is still only redrawn when it changes.
+  let fxCv = null, fxOn = false;
+  function waveFx() {
+    if (!playFx) return;
+    const wt = waveTrack(), t = wt && wt.t, dur = t ? t.duration || (t.an && t.an.duration) || 0 : 0;
+    const playing = !!(t && active && active.track === t && S.live.state === 'playing');
+    if (!dur || (!playing && !playFx.busy() && !waveHeld)) { if (fxOn) { fxOn = false; if (fxCv) fxCv.style.display = 'none'; playFx.clear(); playFx.loupe(wave, { show: false }); } return; }
+    fxOn = true;
+    const r = wave.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H) { if (fxCv) fxCv.style.display = 'none'; return; }
+    if (!fxCv) { fxCv = document.createElement('canvas'); fxCv.setAttribute('aria-hidden', 'true'); fxCv.style.cssText = 'position:fixed; pointer-events:none; z-index:5'; document.body.append(fxCv); }
+    if (fxCv.width !== W || fxCv.height !== H) { fxCv.width = W; fxCv.height = H; }
+    Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null;
+    g.clearRect(0, 0, W, H);
+    playFx.sparkles(g, { x, top: 0, h: H, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
+    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height, show: waveHeld, label: fmt(pos, true) });
+  }
   function drawWave() {
     if (performance.now() - waveFullAt > 5000) { waveFullAt = performance.now(); waveKey = ''; waveCache.key = ''; }
     const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H = Math.round(wave.clientHeight * dpr);
@@ -984,8 +1005,7 @@
     const wt = waveTrack();
     // Nothing moved by a whole pixel and nothing was edited: leave the picture as it is.
     const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.fadeIn, wt.t.fadeOut, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
-    const fxLive = !!(playFx && wt && (playFx.busy() || waveHeld || (active && active.track === wt.t && S.live.state === 'playing')));
-    if (drawKey === waveKey && !fxLive) { if (playFx && !waveHeld) playFx.loupe(wave, { show: false }); return; }
+    if (drawKey === waveKey) return;
     waveKey = drawKey;
     wctx.clearRect(0, 0, W, H);
     if (!wt) { wctx.fillStyle = css.getPropertyValue('--muted'); wctx.font = `${13 * dpr}px Inter`; wctx.fillText('The waveform shows here', 12 * dpr, H / 2); return; }
@@ -1054,13 +1074,6 @@
     }
     // playhead
     wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H);
-    // the Music Editor's playhead: stars while the song plays (in the .dance section's colour, a burst on each count, a big
-    // one on 1), and a magnifying glass while the waveform is held (si-motion.js)
-    if (playFx) {
-      const playing = !!(active && active.track === t && S.live.state === 'playing'), cp = t.counts ? countPos(t.counts, pos) : null;
-      playFx.sparkles(wctx, { x: x(pos), top: 0, h: H, W, d: dpr, playing, maxSparks: 160, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : accent, beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
-      playFx.loupe(wave, { x: x(pos) / dpr, top: 0, h: H / dpr, show: waveHeld, label: fmt(pos, true) });
-    }
   }
   const tintCache = { src: null, color: '', c: null };
   function tint(img, color) {
