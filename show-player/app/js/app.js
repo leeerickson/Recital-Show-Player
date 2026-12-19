@@ -1739,8 +1739,9 @@
   }
   document.addEventListener('mousedown', e => { if (ctx.open && !ctx.el.contains(e.target)) ctxClose(); }, true);
   window.addEventListener('blur', ctxClose); window.addEventListener('resize', ctxClose);
-  // Scrolling closes the menu, but not the list scrolling itself to show the song just right-clicked.
-  document.addEventListener('scroll', e => { if (performance.now() - ctx.at > 400 && !(ctx.el && ctx.el.contains(e.target))) ctxClose(); }, true);
+  // the person scrolling closes the menu; the list scrolling itself to the song (which can take a moment on a busy
+  // computer) doesn't, or the menu vanished under the pointer
+  for (const ev of ['wheel', 'touchmove']) document.addEventListener(ev, e => { if (ctx.open && !(ctx.el && ctx.el.contains(e.target))) ctxClose(); }, { capture: true, passive: true });
   document.addEventListener('keydown', e => {
     if (!ctx.open) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ctxClose(); return; }
