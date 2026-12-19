@@ -928,6 +928,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(card && card.text.includes('Choreography Workbook') && card.go === 'Add a .dance…', `a click on Dance says where the .dance comes from, with an add button (${card && card.go})`);
   await win.keyboard.press('Escape'); await sleep(100);
   ok(await win.evaluate(() => !document.querySelector('.si-step-card')), 'Escape closes the step card');
+  { // the Music Editor's magnifying glass: shows while the waveform is held, goes on release (held at the very start so nothing moves)
+    const b = await win.locator('#wave').boundingBox();
+    await win.mouse.move(b.x + 1, b.y + b.height / 2); await win.mouse.down(); await sleep(250);
+    const shown = await win.evaluate(() => { const l = document.querySelector('.si-loupe'); return !!l && l.style.display === 'block'; });
+    await win.mouse.up(); await sleep(250);
+    const gone = await win.evaluate(() => document.querySelector('.si-loupe').style.display === 'none');
+    ok(shown && gone, 'holding the waveform shows the magnifying glass, letting go hides it');
+  }
   await sp(() => { document.querySelectorAll('.banner').forEach(b => b.remove()); const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(400); await sp(() => SP.go());
   await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
