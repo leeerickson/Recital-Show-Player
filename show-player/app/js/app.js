@@ -990,7 +990,8 @@
     if (!W || !H) { if (fxCv) fxCv.style.display = 'none'; return; }
     if (!fxCv) { fxCv = document.createElement('canvas'); fxCv.setAttribute('aria-hidden', 'true'); fxCv.style.cssText = 'position:fixed; pointer-events:none; z-index:5'; document.body.append(fxCv); }
     if (fxCv.width !== W || fxCv.height !== H) { fxCv.width = W; fxCv.height = H; }
-    Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const place = `${r.left}|${r.top}|${r.width}|${r.height}`;   // touch the layer's style only when the waveform moves
+    if (fxCv.dataset.place !== place || fxCv.style.display !== 'block') { fxCv.dataset.place = place; Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
     const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null;
     g.clearRect(0, 0, W, H);
     playFx.sparkles(g, { x, top: 0, h: H, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
