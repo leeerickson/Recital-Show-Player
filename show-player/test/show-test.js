@@ -936,9 +936,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const gone = await win.evaluate(() => document.querySelector('.si-loupe').style.display === 'none');
     ok(shown && gone, 'holding the waveform shows the magnifying glass, letting go hides it');
     // the time ruler along the bottom of the waveform, like the Music Editor's
-    const ru = await win.evaluate(() => { const c = document.getElementById('wave'), g = c.getContext('2d'), d = devicePixelRatio || 1, y = c.height - Math.round(8 * d);
-      const px = g.getImageData(0, y, c.width, 1).data; let light = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 180 && px[i + 1] > 180) light++; return light; });
-    ok(ru > 10, `a time ruler runs along the bottom of the waveform (${ru} light pixels in its row)`);
+    const ru = await win.evaluate(() => { const c = document.getElementById('wave'), g = c.getContext('2d'), d = devicePixelRatio || 1, h = Math.round(14 * d);
+      const px = g.getImageData(0, c.height - h, c.width, h).data; let light = 0; for (let i = 0; i < px.length; i += 4) if (px[i] > 140 && px[i + 1] > 140) light++; return light; });
+    ok(ru > 30, `a time ruler runs along the bottom of the waveform (${ru} light pixels in its strip)`);
   }
   await sp(() => { document.querySelectorAll('.banner').forEach(b => b.remove()); const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(400); await sp(() => SP.go());
