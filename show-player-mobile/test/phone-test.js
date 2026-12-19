@@ -58,7 +58,7 @@ const server = http.createServer((req, res) => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}/index.html`;
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 15; SM-S938U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -73,6 +73,7 @@ const server = http.createServer((req, res) => {
   try {
     await page.goto(url); await ready();
     ok(await page.evaluate(() => document.body.classList.contains('phone') && document.body.dataset.ph === 'show'), 'opens on the Show screen');
+    ok(await page.evaluate(() => Engine.ctx.baseLatency > 0.1), 'Android gets a big sound buffer (no skips)', String(await page.evaluate(() => Engine.ctx.baseLatency)));
     ok(await visible('#bGo') && !(await visible('#plist')), 'only the Show screen is visible');
     ok(!(await visible('#bVideo')) && !(await visible('#bStream')) && !(await visible('#sysBox')), 'desktop-only buttons are hidden');
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'nothing is wider than the phone');

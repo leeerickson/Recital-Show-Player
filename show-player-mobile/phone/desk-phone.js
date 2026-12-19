@@ -261,6 +261,8 @@
   const desk = {
     phone: true,
     platform,
+    // Android: about 170 ms of sound buffered (Chrome's largest), so a busy moment on the phone doesn't skip.
+    latencyHint: platform === 'android' || (!native && /Android/i.test(navigator.userAgent)) ? 0.17 : 'playback',
     mediaUrl: p => { const u = urls.get(idOf(p)); return u || 'about:blank#missing'; },
     bootStep: no,
     bootDone: () => {

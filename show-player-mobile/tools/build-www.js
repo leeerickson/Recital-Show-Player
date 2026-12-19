@@ -40,6 +40,11 @@ let app = fs.readFileSync(appJs, 'utf8');
 app = replaceOnce(app, "const mediaUrl = p => 'show://media/' +", "const mediaUrl = p => desk.mediaUrl ? desk.mediaUrl(p) : 'show://media/' +", 'media addresses');
 fs.writeFileSync(appJs, app);
 
+// engine.js: a bigger sound buffer on Android. Chrome's 'playback' setting is only about 20 ms there, so any hiccup
+// on the phone is a gap in the music (found in the SI Class Player); desk.latencyHint picks the size.
+const engJs = path.join(out, 'js', 'engine.js');
+fs.writeFileSync(engJs, replaceOnce(fs.readFileSync(engJs, 'utf8'), "new AudioContext({ latencyHint: 'playback' })", "new AudioContext({ latencyHint: (window.desk && desk.latencyHint) || 'playback' })", 'sound buffer'));
+
 // index.html: the phone files, the safe areas around a notch, and blob:/capacitor: in the page's security policy.
 const idx = path.join(out, 'index.html');
 let html = fs.readFileSync(idx, 'utf8');
