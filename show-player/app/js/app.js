@@ -992,23 +992,24 @@
     if (fxCv.width !== W || fxCv.height !== H) { fxCv.width = W; fxCv.height = H; }
     const place = `${r.left}|${r.top}|${r.width}|${r.height}`;   // touch the layer's style only when the waveform moves
     if (fxCv.dataset.place !== place || fxCv.style.display !== 'block') { fxCv.dataset.place = place; Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
-    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null;
+    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null, waveH = H - rulerH() * dpr;
     g.clearRect(0, 0, W, H);
-    playFx.sparkles(g, { x, top: 0, h: H, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
-    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height, show: waveHeld, label: fmt(pos, true) });
+    playFx.sparkles(g, { x, top: 0, h: waveH, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
+    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height - rulerH(), show: waveHeld, label: fmt(pos, true) });
   }
   function drawWave() {
     if (performance.now() - waveFullAt > 5000) { waveFullAt = performance.now(); waveKey = ''; waveCache.key = ''; }
-    const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H = Math.round(wave.clientHeight * dpr);
-    if (!W || !H) return;
-    if (wave.width !== W || wave.height !== H) { wave.width = W; wave.height = H; waveCache.key = ''; }
+    const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H0 = Math.round(wave.clientHeight * dpr);
+    if (!W || !H0) return;
+    if (wave.width !== W || wave.height !== H0) { wave.width = W; wave.height = H0; waveCache.key = ''; }
+    const tcH = rulerH() * dpr, H = H0 - tcH;   // the time ruler along the bottom, like the Music Editor's; the waveform above it
     const css = themeCss;
     const wt = waveTrack();
     // Nothing moved by a whole pixel and nothing was edited: leave the picture as it is.
     const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.fadeIn, wt.t.fadeOut, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
     if (drawKey === waveKey) return;
     waveKey = drawKey;
-    wctx.clearRect(0, 0, W, H);
+    wctx.clearRect(0, 0, W, H0);
     if (!wt) { wctx.fillStyle = css.getPropertyValue('--muted'); wctx.font = `${13 * dpr}px Inter`; wctx.fillText('The waveform shows here', 12 * dpr, H / 2); return; }
     const { t, pos } = wt, dur = t.duration || (t.an && t.an.duration) || 0;
     if (!dur) return;
@@ -1073,9 +1074,12 @@
       wctx.fillStyle = '#111'; wctx.fillText(txt, cx + 4 * dpr, y + 11 * dpr); wctx.restore();
       lanes[lane] = cx + w;
     }
-    // playhead
-    wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H);
+    // the time ruler, then the playhead down through it
+    if (tcH) SIMotion.timeRuler(wctx, { t0: 0, span: dur, W, y: H, h: tcH, d: dpr });
+    wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H0);
   }
+  /** The time ruler's height in CSS pixels (none on a very short waveform, or without the studio kit). */
+  const rulerH = () => (window.SIMotion && SIMotion.timeRuler && wave.clientHeight >= 60 ? 16 : 0);
   const tintCache = { src: null, color: '', c: null };
   function tint(img, color) {
     if (tintCache.src === img && tintCache.color === color) return tintCache.c;

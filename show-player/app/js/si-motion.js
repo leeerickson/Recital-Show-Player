@@ -13,6 +13,7 @@
  *                               opts[step] = { text, label, run }: a click on a step shows a small card saying what that step
  *                               is from this app, with a button (label) that runs run(). Returns the element to place.
  *   SIMotion.playhead()         the Music Editor's playhead for a canvas: sparkles while playing, a magnifier while held
+ *   SIMotion.timeRuler(g, o)    the Music Editor's minutes-and-seconds ruler along the bottom of a timeline canvas
  */
 (function (root) {
   'use strict';
@@ -150,6 +151,29 @@
     return { sparkles, loupe, hold, busy: () => sparks.length > 0, clear: () => { sparks = []; lastBeat = null; } };
   }
 
+  /** The Music Editor's time ruler along the bottom of a timeline: minutes and seconds at a round step for the zoom, with
+   *  small ticks between. o = { t0 (s at the left edge), span (s across), W, y, h (canvas px), d (device pixel ratio) }. */
+  const RULER_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  function rulerTime(v, dec) { const m = Math.floor(v / 60), s = v - m * 60; return `${m}:${dec ? s.toFixed(dec).padStart(3 + dec, '0') : String(Math.floor(s + 1e-6)).padStart(2, '0')}`; }
+  function timeRuler(g, o) {
+    const d = o.d || 1, W = o.W, y = o.y, h = o.h, t0 = o.t0 || 0, span = o.span; if (!(span > 0) || !(W > 0)) return;
+    const secPx = span / W, x = v => (v - t0) / secPx;
+    const step = RULER_STEPS.find(v => v / secPx >= 74 * d) || 1200, minor = step / (step === 15 || step === 0.25 ? 3 : step === 0.1 ? 2 : 5);
+    const dec = step < 1 ? (step < 0.25 ? 1 : 2) : 0;
+    g.save();
+    g.fillStyle = 'rgba(8,10,16,.94)'; g.fillRect(0, y, W, h);
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y, W, d);
+    g.fillStyle = 'rgba(151,160,184,.55)';
+    for (let v = Math.max(0, Math.floor(t0 / minor) * minor); v <= t0 + span; v += minor) { const xv = x(v); if (xv >= 0) g.fillRect(Math.round(xv), y + d, d, 3 * d); }
+    g.font = `600 ${Math.min(10, h / d - 6) * d}px "JetBrains Mono", ui-monospace, monospace`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    for (let k = Math.max(0, Math.floor(t0 / step)); k * step <= t0 + span; k++) {
+      const v = +(k * step).toFixed(3), xv = Math.round(x(v)); if (xv < -60 * d) continue;
+      g.fillStyle = 'rgba(233,236,245,.8)'; g.fillRect(xv, y + d, d, h - 2 * d);
+      g.fillStyle = 'rgba(214,219,232,.88)'; g.fillText(rulerTime(v, dec), xv + 4 * d, y + h / 2 + d);
+    }
+    g.restore();
+  }
+
   function calm(on) { document.documentElement.classList.toggle('si-calm', !!on); }
 
   const STEPS = [
@@ -202,5 +226,5 @@
     return nav;
   }
 
-  root.SIMotion = { pop, flash, watchPages, watchValues, fader, faders, calm, stepBar, playhead, closeStepCard: closeCard, STEPS, reduced };
+  root.SIMotion = { pop, flash, watchPages, watchValues, fader, faders, calm, stepBar, playhead, timeRuler, closeStepCard: closeCard, STEPS, reduced };
 })(typeof window !== 'undefined' ? window : globalThis);
