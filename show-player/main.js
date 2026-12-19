@@ -460,8 +460,17 @@ function openHelp(section) {
 ipcMain.on('help:open', (e, section) => { if (win && e.sender === win.webContents) openHelp(section); });
 
 /* ---------- IPC: show files ---------- */
+const SIProcessed = require('./app/js/si-processed.js');
+// Songs saved by the SI Music Editor with its Audio Fixer / Mid Verb already in the sound carry a note in the
+// file (DANCE-FORMAT.md, "Sound already processed"); read it from the first part of the file.
+const processedOf = async p => {
+  if (!/\.(mp3|wav|wave)$/i.test(p)) return null;
+  let fh = null;
+  try { fh = await fs.promises.open(p, 'r'); const b = Buffer.alloc(SIProcessed.HEAD); const { bytesRead } = await fh.read(b, 0, b.length, 0); return SIProcessed.fromBytes(new Uint8Array(b.buffer, b.byteOffset, bytesRead)); }
+  catch (_) { return null; } finally { if (fh) fh.close().catch(() => {}); }
+};
 const mediaInfo = async p => {
-  try { const st = await fs.promises.stat(p); await fs.promises.access(p, fs.constants.R_OK); return { path: p, name: path.basename(p), exists: true, size: st.size, mtime: Math.round(st.mtimeMs) }; }
+  try { const st = await fs.promises.stat(p); await fs.promises.access(p, fs.constants.R_OK); return { path: p, name: path.basename(p), exists: true, size: st.size, mtime: Math.round(st.mtimeMs), processed: await processedOf(p) }; }
   catch (_) { return { path: p, name: path.basename(p), exists: false }; }
 };
 
@@ -521,7 +530,9 @@ ipcMain.handle('dance:import', async (_e, { filePath, withCues }) => {
     }
     const props = (Array.isArray(p.props) ? p.props : []).map(x => x && x.name ? String(x.name).slice(0, 60) : '').filter(Boolean);
     log('imported .dance', title, { cues: cues.length, props: props.length });
-    return { info: await mediaInfo(dest), meta: { dance: title, cls: String(p.style || '').slice(0, 60), cues, props, counts, title: p.audio && p.audio.name ? String(p.audio.name).replace(/\.[^.]+$/, '').slice(0, 120) : title } };
+    const info = await mediaInfo(dest);
+    const processed = SIProcessed.normalize(p.audio && p.audio.processed) || info.processed || null;
+    return { info, meta: { processed, dance: title, cls: String(p.style || '').slice(0, 60), cues, props, counts, title: p.audio && p.audio.name ? String(p.audio.name).replace(/\.[^.]+$/, '').slice(0, 120) : title } };
   } catch (err) { log('.dance import failed', filePath, friendly(err)); return { error: "The file couldn't be read. It may be damaged." }; }
 });
 ipcMain.handle('image:choose', async () => {

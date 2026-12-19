@@ -146,11 +146,30 @@
   const freeDeck = () => decks.find(d => d !== active && !(S.live.xfade && S.live.xfade.from === d)) || decks.find(d => d !== active);
 
   /* ---------- settings ---------- */
-  function applySettings() {
-    E.apply(S.settings);
+  /** The settings for the song about to play or playing: when the SI Music Editor already put SI Audio Fixer or SI Mid
+   *  Verb into its music (t.processed, see DANCE-FORMAT.md), those are turned off for it, so they aren't added twice.
+   *  Every other song gets the teacher's settings as they are. */
+  function soundFor(t) {
+    const p = t && t.processed; if (!p) return S.settings;
+    return { ...S.settings, fx: p.fixer ? { ...(S.settings.fx || {}), on: false } : S.settings.fx, verb: p.verb ? { ...(S.settings.verb || {}), on: false } : S.settings.verb };
+  }
+  let soundTrack = null, soundSkip = null;   // the song the effects were last set for, and what was turned off for it
+  const skipKey = t => { const p = t && t.processed; return p && (p.fixer || p.verb) ? `${!!p.fixer}${!!p.verb}` : null; };
+  function applySettings(t) {
+    if (t !== undefined) soundTrack = t; else soundTrack = active && active.track ? active.track : soundTrack;
+    soundSkip = skipKey(soundTrack);
+    E.apply(soundFor(soundTrack));
+    renderFxSkip();
     syncMaster();
     fillerBus.gain.value = E.db2g(S.show.fillerOpts.levelDb);
     if (active && active.track) E.ramp(active.trim.gain, E.db2g(gainFor(active.track)), 0.3);
+  }
+  /** Says in the effects panel when the song playing already has the Fixer or Verb in it, so it's off for that song. */
+  function renderFxSkip() {
+    const p = (soundTrack && soundTrack.processed) || {}, name = soundTrack ? label(soundTrack) : '';
+    const put = (id, on, what) => { const el = $(id); if (!el) return; el.hidden = !on; if (on) el.textContent = `Off for "${name}": the SI Music Editor already put ${what} into this song. It comes back on for the next song that doesn't have it.`; };
+    put('fxSkip', !!p.fixer, 'the Audio Fixer' + (typeof p.fixer === 'string' ? ` (${p.fixer})` : ''));
+    put('vbSkip', !!p.verb, 'the Mid Verb' + (typeof p.verb === 'string' ? ` (${p.verb})` : ''));
   }
   let settingsTimer = 0;
   function saveSettings() { clearTimeout(settingsTimer); settingsTimer = setTimeout(() => desk.writeSettings(S.settings).catch(oops), 400); }
@@ -171,7 +190,7 @@
     const base = info.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\d{1,3}[\s.\-]+/, '').trim();
     return { id: uid(), path: info.path, name: info.name, title: base || info.name, dance: '', cls: '', notes: '', type: isVideo(info.name) ? 'video' : 'audio',
       transition: S.settings.defTrans, xfade: S.settings.xfade, trimDb: 0, startAt: 0, endAt: 0, fadeIn: 0, fadeOut: 0, enabled: true, showProps: true, props: [], cues: [],
-      sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true };
+      sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true, processed: info.processed || null };
   }
   async function addFiles(list, where = 'show', index = null) {
     const picked = (list || []).filter(i => i && i.exists !== false && i.path);
@@ -198,7 +217,7 @@
     infos = infos.filter(i => {
       const m = metaFor.get(i.path), id = m && m.counts && m.counts.uid; if (!id) return true;
       const old = [...tracks(), ...S.show.filler].find(x => x.counts && x.counts.uid === id); if (!old) return true;
-      Object.assign(old, { path: i.path, name: i.name, sig: { size: i.size, mtime: i.mtime }, an: null, duration: 0, _fresh: true, dance: m.dance, cls: m.cls || old.cls, title: m.title || old.title, counts: m.counts });
+      Object.assign(old, { path: i.path, name: i.name, sig: { size: i.size, mtime: i.mtime }, an: null, duration: 0, _fresh: true, dance: m.dance, cls: m.cls || old.cls, title: m.title || old.title, counts: m.counts, processed: m.processed || i.processed || null });
       old.props = m.props.map(text => ({ id: uid(), text }));
       if (m.cues.length) old.cues = old.cues.filter(c => !c.fromDance).concat(m.cues.map(c => ({ id: uid(), ...c }))).sort((a, b) => a.t - b.t);
       queueAnalysis(old); updated++; return false;
@@ -206,7 +225,7 @@
     if (!infos.length) { changed(); renderLists(); renderInspector(); toast(`Updated ${updated} dance${updated > 1 ? 's' : ''} already in the show (same place, transition and trims). Measuring loudness…`); return; }
     const made = infos.map(i => {
       const t = makeTrack(i), m = metaFor.get(i.path);
-      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; if (m.counts) t.counts = m.counts; }
+      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; if (m.counts) t.counts = m.counts; t.processed = m.processed || t.processed; }
       return t;
     });
     if (where === 'show') {
@@ -320,6 +339,7 @@
       preload = { deck: null, id: null, promise: null };
       const outgoing = active;
       E.ramp(deck.trim.gain, E.db2g(gainFor(t)), 0.01);
+      if (skipKey(t) !== soundSkip) { applySettings(t); if (t.processed) log('effects off for this song: already in the music', label(t), SIProcessed.describe(t.processed)); } else { soundTrack = t; renderFxSkip(); }
       // The new song must be playing before the old one is touched: if it can't start, the old one carries on.
       await deck.play(1, xfade > 0 ? xfade : fadeIn);
       deck._tail = 1; // its own fade out (see tick) starts from full
@@ -618,6 +638,7 @@
       return h('li', { class: cls.join(' '), 'data-id': t.id, draggable: 'true', title: t.path },
         h('span', { class: 'n' }, mark ? icon(mark, 'mark') : null, t.enabled ? String(n) : '–'),
         h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, icon('film'), 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null,
+          t.processed ? h('span', { class: 'badge fxdone', style: 'margin-left:6px', title: `The SI Music Editor already put ${SIProcessed.describe(t.processed)} into this song, so this app turns its own off while it plays.` }, 'FX IN SONG') : null,
           t.cues && t.cues.length ? h('span', { class: 'badge cq', title: `${t.cues.length} cue${t.cues.length === 1 ? '' : 's'}: ` + [...t.cues].sort((a, b) => a.t - b.t).slice(0, 8).map(c => `${fmt(c.t)} ${c.text || CT[c.type]}`).join(', ') + (t.cues.length > 8 ? '…' : '') }, icon('flag'), String(t.cues.length)) : null),
         h('span', { class: 't2' }, t.dance ? t.title : (t.cls || t.name)),
         h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRI[t.transition] ? icon(TRI[t.transition]) : null, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)),
@@ -992,23 +1013,24 @@
     if (fxCv.width !== W || fxCv.height !== H) { fxCv.width = W; fxCv.height = H; }
     const place = `${r.left}|${r.top}|${r.width}|${r.height}`;   // touch the layer's style only when the waveform moves
     if (fxCv.dataset.place !== place || fxCv.style.display !== 'block') { fxCv.dataset.place = place; Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
-    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null;
+    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null, waveH = H - rulerH() * dpr;
     g.clearRect(0, 0, W, H);
-    playFx.sparkles(g, { x, top: 0, h: H, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
-    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height, show: waveHeld, label: fmt(pos, true) });
+    playFx.sparkles(g, { x, top: 0, h: waveH, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
+    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height - rulerH(), show: waveHeld, label: fmt(pos, true) });
   }
   function drawWave() {
     if (performance.now() - waveFullAt > 5000) { waveFullAt = performance.now(); waveKey = ''; waveCache.key = ''; }
-    const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H = Math.round(wave.clientHeight * dpr);
-    if (!W || !H) return;
-    if (wave.width !== W || wave.height !== H) { wave.width = W; wave.height = H; waveCache.key = ''; }
+    const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H0 = Math.round(wave.clientHeight * dpr);
+    if (!W || !H0) return;
+    if (wave.width !== W || wave.height !== H0) { wave.width = W; wave.height = H0; waveCache.key = ''; }
+    const tcH = rulerH() * dpr, H = H0 - tcH;   // the time ruler along the bottom, like the Music Editor's; the waveform above it
     const css = themeCss;
     const wt = waveTrack();
     // Nothing moved by a whole pixel and nothing was edited: leave the picture as it is.
     const drawKey = wt ? [wt.t.id, W, H, Math.round(wt.pos / (wt.t.duration || 1) * W), wt.t.startAt, wt.t.endAt, wt.t.fadeIn, wt.t.fadeOut, wt.t.transition, wt.t.xfade, wt.t.an ? wt.t.an.peaks.length : 0, document.documentElement.dataset.theme || '', document.documentElement.dataset.uiTheme || '', wt.t.cues.map(c => c.t + c.type + c.text).join('|')].join('~') : `none|${W}|${H}`;
     if (drawKey === waveKey) return;
     waveKey = drawKey;
-    wctx.clearRect(0, 0, W, H);
+    wctx.clearRect(0, 0, W, H0);
     if (!wt) { wctx.fillStyle = css.getPropertyValue('--muted'); wctx.font = `${13 * dpr}px Inter`; wctx.fillText('The waveform shows here', 12 * dpr, H / 2); return; }
     const { t, pos } = wt, dur = t.duration || (t.an && t.an.duration) || 0;
     if (!dur) return;
@@ -1073,9 +1095,12 @@
       wctx.fillStyle = '#111'; wctx.fillText(txt, cx + 4 * dpr, y + 11 * dpr); wctx.restore();
       lanes[lane] = cx + w;
     }
-    // playhead
-    wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H);
+    // the time ruler, then the playhead down through it
+    if (tcH) SIMotion.timeRuler(wctx, { t0: 0, span: dur, W, y: H, h: tcH, d: dpr });
+    wctx.fillStyle = css.getPropertyValue('--ink').trim(); wctx.fillRect(x(pos) - dpr, 0, 2 * dpr, H0);
   }
+  /** The time ruler's height in CSS pixels (none on a very short waveform, or without the studio kit). */
+  const rulerH = () => (window.SIMotion && SIMotion.timeRuler && wave.clientHeight >= 60 ? 16 : 0);
   const tintCache = { src: null, color: '', c: null };
   function tint(img, color) {
     if (tintCache.src === img && tintCache.color === color) return tintCache.c;
@@ -1714,8 +1739,9 @@
   }
   document.addEventListener('mousedown', e => { if (ctx.open && !ctx.el.contains(e.target)) ctxClose(); }, true);
   window.addEventListener('blur', ctxClose); window.addEventListener('resize', ctxClose);
-  // Scrolling closes the menu, but not the list scrolling itself to show the song just right-clicked.
-  document.addEventListener('scroll', e => { if (performance.now() - ctx.at > 400 && !(ctx.el && ctx.el.contains(e.target))) ctxClose(); }, true);
+  // the person scrolling closes the menu; the list scrolling itself to the song (which can take a moment on a busy
+  // computer) doesn't, or the menu vanished under the pointer
+  for (const ev of ['wheel', 'touchmove']) document.addEventListener(ev, e => { if (ctx.open && !(ctx.el && ctx.el.contains(e.target))) ctxClose(); }, { capture: true, passive: true });
   document.addEventListener('keydown', e => {
     if (!ctx.open) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ctxClose(); return; }
@@ -5092,30 +5118,28 @@
   function fxRanges() { const x = S.settings.fx.xover; return [[20, x[0]], [x[0], x[1]], [x[1], x[2]], [x[2], 20000]]; }
   function fxRender() {
     const box = $('afx'); if (!box) return;
-    const f = S.settings.fx; fx.knobs = {};
-    const K = (key, o) => (fx.knobs[key] = fxKnob({ key, ...o }));
+    const f = S.settings.fx; fx.knobs = {}; FxArt.clear('sound');
     $('fxOn').checked = !!f.on; box.classList.toggle('off', !f.on);
     fxPresetSync(); $('fxPreset').onchange = safe(() => { if ($('fxPreset').value) fxPresetApply($('fxPreset').value); else fxPresetSync(); });
     $('fxOn').onchange = safe(() => { fxSet('on', $('fxOn').checked); box.classList.toggle('off', !f.on); });
-    // simple view
-    const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
-    $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Deepens and fills out your bass: an octave below plus its harmonics', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
-    $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
+    // simple view: the SI Music Editor's tiles (kit si-fx.js), a moving picture of what each one does over its fader
+    const fv = k => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
+    const T = (key, art, o) => (fx.knobs[key] = SIFx.tile({ key, art, ...o }));
     $('afxRow').replaceChildren(
-      K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
-      K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
-      K('width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
-      K('depth', { label: 'Depth', desc: 'Deeper bass on small speakers', min: 0, max: 1, step: 0.01, def: 0, get: fv('depth'), set: fs('depth'), fmt: fxPct }).el,
-      K('volume', { label: 'Volume', desc: 'Peaks are held under the ceiling', cls: 'vol', min: -30, max: 12, step: 0.5, def: 0, zeroAt: 0, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
-    // Live tools (simple): Clean, Smooth, Level with its loudness target and a live readout
-    const lufsSel = h('select', { id: 'fxLufs', 'aria-label': 'Loudness target' }, ...[-14, -16, -18, -23].map(v => h('option', { value: v, selected: v === +f.lufs }, `${v} LUFS`)));
-    lufsSel.onchange = safe(() => fxSet('lufs', +lufsSel.value));
-    const lvl = K('level', { label: 'Level', desc: 'Keeps your loudness on target', min: 0, max: 1, step: 0.01, def: 0, get: fv('level'), set: fs('level'), fmt: fxPct });
-    lvl.el.append(h('div', { class: 'afx-sub' }, 'Target', lufsSel, h('span', { class: 'afx-lufs', id: 'fxLufsNow', title: 'Loudness right now (after the rider)' }, '')));
-    $('afxLive').replaceChildren(
-      K('clean', { label: 'Clean', desc: 'Removes rumble, hum and room noise', min: 0, max: 1, step: 0.01, def: 0, get: fv('clean'), set: fs('clean'), fmt: fxPct }).el,
-      K('smooth', { label: 'Smooth', desc: 'Softens harsh S sounds', min: 0, max: 1, step: 0.01, def: 0, get: fv('smooth'), set: fs('smooth'), fmt: fxPct }).el,
-      lvl.el);
+      T('weight', 'fixer.sub_amt', { label: 'Weight', desc: 'Deepens and fills out your bass: an octave below plus its harmonics', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el,
+      T('air', 'fixer.air_amt', { label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el,
+      T('glue', 'fixer.glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
+      T('tone', 'fixer.tone', { label: 'Tone', desc: 'Tilts the overall balance', ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
+      T('width', 'fixer.width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, zeroAt: 0, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
+      T('depth', 'fixer.depth', { label: 'Depth', desc: 'Deeper bass on small speakers', min: 0, max: 1, step: 0.01, def: 0, get: fv('depth'), set: fs('depth'), fmt: fxPct }).el,
+      T('volume', 'fixer.output', { label: 'Volume', desc: 'The master level. Peaks are held under the ceiling', min: -30, max: 12, step: 0.5, def: 0, zeroAt: -30, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
+    // Live tools: Clean, Smooth, Level and the loudness Level aims for, with the loudness right now
+    $('afxLive').replaceChildren(h('h4', null, 'Live tools', h('small', null, 'No delay. Each does nothing at 0%.'), h('small', { class: 'afx-lufs', id: 'fxLufsNow', title: 'Loudness right now (after the rider)' }, '')),
+      T('clean', 'fixer.clean', { label: 'Clean', desc: 'Removes rumble, hum and room noise', min: 0, max: 1, step: 0.01, def: 0, get: fv('clean'), set: fs('clean'), fmt: fxPct }).el,
+      T('smooth', 'fixer.smooth', { label: 'Smooth', desc: 'Softens harsh S sounds', min: 0, max: 1, step: 0.01, def: 0, get: fv('smooth'), set: fs('smooth'), fmt: fxPct }).el,
+      T('level', 'fixer.level', { label: 'Level', desc: 'Keeps your loudness on target', min: 0, max: 1, step: 0.01, def: 0, get: fv('level'), set: fs('level'), fmt: fxPct }).el,
+      T('lufs', 'fixer.lvl_tgt', { label: 'Level target', desc: 'The loudness Level aims for', options: [-14, -16, -18, -23].map(v => [v, `${v} LUFS`]), get: () => +f.lufs || -16, set: v => fxSet('lufs', +v) }).el);
+    { const sel = fx.knobs.lufs.input; sel.id = 'fxLufs'; }
     // detailed view
     const cols = S.settings.fx.bands.map((b, i) => {
       const g = k => () => S.settings.fx.bands[i][k], st = k => v => fxBandSet(i, k, v), d = E.FX_DEFAULT.bands[i];
@@ -5177,6 +5201,7 @@
       fx.raf = requestAnimationFrame(tick);
       const now = performance.now(); if (now - (fx.last || 0) < 33) return; fx.last = now;
       fxDraw(cv);
+      FxArt.frame(now, S.live.state === 'playing' ? SIFx.liveFrom((fx.lastBands || []).map(b => b.level)) : null);
     };
     fx.raf = requestAnimationFrame(tick);
   }
@@ -5231,14 +5256,16 @@
     $('vbOn').checked = !!v.on; $('vbOn').onchange = safe(() => { vbSet('on', $('vbOn').checked); box.classList.toggle('off', !S.settings.verb.on); });
     const g = k => () => S.settings.verb[k], st = k => val => vbSet(k, val);
     fx.vknobs = {};
-    const VK = (key, o) => (fx.vknobs[key] = fxKnob({ key, ...o })).el;
+    const VK = (key, art, o) => (fx.vknobs[key] = SIFx.tile({ key, art, ...o })).el;
     $('averbKnobs').replaceChildren(
-      VK('mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
-      VK('length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
-      VK('predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
-      VK('width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 1.5, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }));
+      VK('mix', 'verb.mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
+      VK('length', 'verb.length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
+      VK('predelay', 'verb.predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
+      VK('width', 'verb.width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 1.5, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }),
+      VK('lo', 'verb.lowcut', { label: 'Low cut', desc: 'Keeps the bass out of the reverb', log: true, min: 100, max: 1000, step: 1, def: E.VERB_DEFAULT.lo, get: g('lo'), set: st('lo'), fmt: fxHz }),
+      VK('hi', 'verb.highcut', { label: 'High cut', desc: 'Darker or brighter reverb', log: true, min: 2000, max: 12000, step: 10, def: E.VERB_DEFAULT.hi, get: g('hi'), set: st('hi'), fmt: fxHz }));
     const cv = $('vbBand');
-    if (!cv._wired) {
+    if (cv && !cv._wired) {
       cv._wired = true; cv.tabIndex = 0;
       let drag = null;
       const which = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, W = r.width, v2 = S.settings.verb; return Math.abs(x - vbX(v2.lo, W)) <= Math.abs(x - vbX(v2.hi, W)) ? 'lo' : 'hi'; };
@@ -6103,7 +6130,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, soundFor, get soundTrack() { return soundTrack; }, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb, sm, smS, smStart, smStop, smRender, smOnMsg, smApplyTouch, smBaseline };
 
