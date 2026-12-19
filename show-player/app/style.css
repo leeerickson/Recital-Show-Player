@@ -1006,3 +1006,17 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 
 /* studio step bar in the Show list head */
 .step-slot{margin-left:auto; display:inline-flex}
+
+/* 0.41: the Audio Fixer and Mid Verb in the SI Music Editor's layout (kit si-fx.css): a card in the module's colour,
+   the band picture, then rows of tiles, each a moving picture of what it does over its fader */
+.afx.fx-card{--acc:var(--mod)}
+.afx.fx-card .afx-vis{height:170px; margin-bottom:2px}
+.afx.fx-card #afxRow{grid-template-columns:repeat(7,minmax(0,1fr))}
+.afx.fx-card .afx-seg button[aria-pressed="true"]{background:color-mix(in srgb, var(--mod) 40%, #0A0D14)}
+.afx.fx-card .afx-lufs{font-weight:600; color:var(--ax-ink, var(--ink)); font-variant-numeric:tabular-nums; flex-basis:auto; text-align:left; margin-left:auto}
+.afx.fx-card .afx-head select{background:#0A0D14}
+.afx.fx-card #averbKnobs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.afx.fx-card #afxRow{gap:8px}
+.afx.fx-card #afxRow .fx-sl{padding:0 7px 7px; gap:3px 4px}
+.afx.fx-card #afxRow .fx-sl output{padding:2px 4px; font-size:11.5px}
+@media (max-width:1100px){ .afx.fx-card #afxRow{grid-template-columns:repeat(4,minmax(0,1fr))} .afx.fx-card #averbKnobs{grid-template-columns:repeat(3,minmax(0,1fr))} }

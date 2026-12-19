@@ -5117,30 +5117,28 @@
   function fxRanges() { const x = S.settings.fx.xover; return [[20, x[0]], [x[0], x[1]], [x[1], x[2]], [x[2], 20000]]; }
   function fxRender() {
     const box = $('afx'); if (!box) return;
-    const f = S.settings.fx; fx.knobs = {};
-    const K = (key, o) => (fx.knobs[key] = fxKnob({ key, ...o }));
+    const f = S.settings.fx; fx.knobs = {}; FxArt.clear('sound');
     $('fxOn').checked = !!f.on; box.classList.toggle('off', !f.on);
     fxPresetSync(); $('fxPreset').onchange = safe(() => { if ($('fxPreset').value) fxPresetApply($('fxPreset').value); else fxPresetSync(); });
     $('fxOn').onchange = safe(() => { fxSet('on', $('fxOn').checked); box.classList.toggle('off', !f.on); });
-    // simple view
-    const fv = (k, d) => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
-    $('afxWeight').replaceChildren(K('weight', { big: true, label: 'Weight', desc: 'Deepens and fills out your bass: an octave below plus its harmonics', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el);
-    $('afxAir').replaceChildren(K('air', { big: true, cls: 'gold', label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el);
+    // simple view: the SI Music Editor's tiles (kit si-fx.js), a moving picture of what each one does over its fader
+    const fv = k => () => S.settings.fx[k], fs = k => v => fxSet(k, v);
+    const T = (key, art, o) => (fx.knobs[key] = SIFx.tile({ key, art, ...o }));
     $('afxRow').replaceChildren(
-      K('glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
-      K('tone', { label: 'Tone', desc: 'Tilts the overall balance', bipolar: true, ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
-      K('width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
-      K('depth', { label: 'Depth', desc: 'Deeper bass on small speakers', min: 0, max: 1, step: 0.01, def: 0, get: fv('depth'), set: fs('depth'), fmt: fxPct }).el,
-      K('volume', { label: 'Volume', desc: 'Peaks are held under the ceiling', cls: 'vol', min: -30, max: 12, step: 0.5, def: 0, zeroAt: 0, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
-    // Live tools (simple): Clean, Smooth, Level with its loudness target and a live readout
-    const lufsSel = h('select', { id: 'fxLufs', 'aria-label': 'Loudness target' }, ...[-14, -16, -18, -23].map(v => h('option', { value: v, selected: v === +f.lufs }, `${v} LUFS`)));
-    lufsSel.onchange = safe(() => fxSet('lufs', +lufsSel.value));
-    const lvl = K('level', { label: 'Level', desc: 'Keeps your loudness on target', min: 0, max: 1, step: 0.01, def: 0, get: fv('level'), set: fs('level'), fmt: fxPct });
-    lvl.el.append(h('div', { class: 'afx-sub' }, 'Target', lufsSel, h('span', { class: 'afx-lufs', id: 'fxLufsNow', title: 'Loudness right now (after the rider)' }, '')));
-    $('afxLive').replaceChildren(
-      K('clean', { label: 'Clean', desc: 'Removes rumble, hum and room noise', min: 0, max: 1, step: 0.01, def: 0, get: fv('clean'), set: fs('clean'), fmt: fxPct }).el,
-      K('smooth', { label: 'Smooth', desc: 'Softens harsh S sounds', min: 0, max: 1, step: 0.01, def: 0, get: fv('smooth'), set: fs('smooth'), fmt: fxPct }).el,
-      lvl.el);
+      T('weight', 'fixer.sub_amt', { label: 'Weight', desc: 'Deepens and fills out your bass: an octave below plus its harmonics', min: 0, max: 1, step: 0.01, def: 0, get: fv('weight'), set: fs('weight'), fmt: fxPct }).el,
+      T('air', 'fixer.air_amt', { label: 'Air', desc: 'An octave up, an exciter and a gentle lift from 6 kHz', min: 0, max: 1, step: 0.01, def: 0, get: fv('air'), set: fs('air'), fmt: fxPct }).el,
+      T('glue', 'fixer.glue', { label: 'Glue', desc: 'Evens out loud and quiet parts', min: 0, max: 1, step: 0.01, def: 0.5, get: fv('glue'), set: fs('glue'), fmt: fxPct }).el,
+      T('tone', 'fixer.tone', { label: 'Tone', desc: 'Tilts the overall balance', ends: ['Darker', 'Brighter'], min: -1, max: 1, step: 0.02, def: 0, get: fv('tone'), set: fs('tone'), fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }).el,
+      T('width', 'fixer.width', { label: 'Width', desc: 'Spreads the stereo image', min: 0, max: 2, step: 0.01, def: 1, zeroAt: 0, get: fv('width'), set: fs('width'), fmt: v => v === 0 ? 'mono' : fxPct(v) }).el,
+      T('depth', 'fixer.depth', { label: 'Depth', desc: 'Deeper bass on small speakers', min: 0, max: 1, step: 0.01, def: 0, get: fv('depth'), set: fs('depth'), fmt: fxPct }).el,
+      T('volume', 'fixer.output', { label: 'Volume', desc: 'The master level. Peaks are held under the ceiling', min: -30, max: 12, step: 0.5, def: 0, zeroAt: -30, get: () => S.settings.masterDb, set: v => { S.settings.masterDb = v; applySettings(); saveSettings(); }, fmt: dbTxt }).el);
+    // Live tools: Clean, Smooth, Level and the loudness Level aims for, with the loudness right now
+    $('afxLive').replaceChildren(h('h4', null, 'Live tools', h('small', null, 'No delay. Each does nothing at 0%.'), h('small', { class: 'afx-lufs', id: 'fxLufsNow', title: 'Loudness right now (after the rider)' }, '')),
+      T('clean', 'fixer.clean', { label: 'Clean', desc: 'Removes rumble, hum and room noise', min: 0, max: 1, step: 0.01, def: 0, get: fv('clean'), set: fs('clean'), fmt: fxPct }).el,
+      T('smooth', 'fixer.smooth', { label: 'Smooth', desc: 'Softens harsh S sounds', min: 0, max: 1, step: 0.01, def: 0, get: fv('smooth'), set: fs('smooth'), fmt: fxPct }).el,
+      T('level', 'fixer.level', { label: 'Level', desc: 'Keeps your loudness on target', min: 0, max: 1, step: 0.01, def: 0, get: fv('level'), set: fs('level'), fmt: fxPct }).el,
+      T('lufs', 'fixer.lvl_tgt', { label: 'Level target', desc: 'The loudness Level aims for', options: [-14, -16, -18, -23].map(v => [v, `${v} LUFS`]), get: () => +f.lufs || -16, set: v => fxSet('lufs', +v) }).el);
+    { const sel = fx.knobs.lufs.input; sel.id = 'fxLufs'; }
     // detailed view
     const cols = S.settings.fx.bands.map((b, i) => {
       const g = k => () => S.settings.fx.bands[i][k], st = k => v => fxBandSet(i, k, v), d = E.FX_DEFAULT.bands[i];
@@ -5202,6 +5200,7 @@
       fx.raf = requestAnimationFrame(tick);
       const now = performance.now(); if (now - (fx.last || 0) < 33) return; fx.last = now;
       fxDraw(cv);
+      FxArt.frame(now, S.live.state === 'playing' ? SIFx.liveFrom((fx.lastBands || []).map(b => b.level)) : null);
     };
     fx.raf = requestAnimationFrame(tick);
   }
@@ -5256,14 +5255,16 @@
     $('vbOn').checked = !!v.on; $('vbOn').onchange = safe(() => { vbSet('on', $('vbOn').checked); box.classList.toggle('off', !S.settings.verb.on); });
     const g = k => () => S.settings.verb[k], st = k => val => vbSet(k, val);
     fx.vknobs = {};
-    const VK = (key, o) => (fx.vknobs[key] = fxKnob({ key, ...o })).el;
+    const VK = (key, art, o) => (fx.vknobs[key] = SIFx.tile({ key, art, ...o })).el;
     $('averbKnobs').replaceChildren(
-      VK('mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
-      VK('length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
-      VK('predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
-      VK('width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 1.5, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }));
+      VK('mix', 'verb.mix', { label: 'Mix', desc: 'How much reverb you hear', min: 0, max: 1, step: 0.01, def: 0.2, get: g('mix'), set: st('mix'), fmt: fxPct }),
+      VK('length', 'verb.length', { label: 'Length', desc: 'How long it rings out', min: 0.3, max: 10, step: 0.1, def: 1.8, get: g('length'), set: st('length'), fmt: val => `${val.toFixed(1)} s` }),
+      VK('predelay', 'verb.predelay', { label: 'Pre-delay', desc: 'The gap before it starts', min: 0, max: 200, step: 1, def: 20, get: g('predelay'), set: st('predelay'), fmt: val => `${val} ms` }),
+      VK('width', 'verb.width', { label: 'Width', desc: 'Stereo spread of the reverb', min: 0, max: 1.5, step: 0.01, def: 1, get: g('width'), set: st('width'), fmt: fxPct }),
+      VK('lo', 'verb.lowcut', { label: 'Low cut', desc: 'Keeps the bass out of the reverb', log: true, min: 100, max: 1000, step: 1, def: E.VERB_DEFAULT.lo, get: g('lo'), set: st('lo'), fmt: fxHz }),
+      VK('hi', 'verb.highcut', { label: 'High cut', desc: 'Darker or brighter reverb', log: true, min: 2000, max: 12000, step: 10, def: E.VERB_DEFAULT.hi, get: g('hi'), set: st('hi'), fmt: fxHz }));
     const cv = $('vbBand');
-    if (!cv._wired) {
+    if (cv && !cv._wired) {
       cv._wired = true; cv.tabIndex = 0;
       let drag = null;
       const which = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, W = r.width, v2 = S.settings.verb; return Math.abs(x - vbX(v2.lo, W)) <= Math.abs(x - vbX(v2.hi, W)) ? 'lo' : 'hi'; };

@@ -1,0 +1,45 @@
+/* SI studio kit: the effects cards and tiles from the SI Music Editor's Sound tab (see si-fx.js).
+   A card: class "fx-card", its colour in --mod (Audio Fixer teal, Mid Verb violet); class "off" greys it out.
+   Copied unchanged into each app (project files studio-tools/unify/kit). */
+.fx-card{--mod:var(--tape-3,#19A7BC); position:relative; border-radius:12px; padding:14px 16px 12px 20px; border:1px solid var(--line,#2B3246);
+  background:linear-gradient(180deg, color-mix(in srgb, var(--mod) 9%, var(--surface,#161A25)) 0%, var(--surface,#161A25) 70%); transition:box-shadow .3s, border-color .3s}
+.fx-card.fx-verb{--mod:var(--tape-6,#9A6BF7)}
+.fx-card::before{content:""; position:absolute; left:0; top:10px; bottom:10px; width:4px; border-radius:0 4px 4px 0; background:var(--mod); opacity:.35; transition:opacity .3s, box-shadow .3s}
+.fx-card:not(.off){border-color:color-mix(in srgb, var(--mod) 40%, var(--line,#2B3246)); box-shadow:0 0 0 1px color-mix(in srgb, var(--mod) 10%, transparent), 0 10px 30px -12px color-mix(in srgb, var(--mod) 45%, transparent)}
+.fx-card:not(.off)::before{opacity:1; box-shadow:0 0 12px var(--mod)}
+.fx-card select{background:#0A0D14; border:1px solid color-mix(in srgb, var(--mod) 30%, var(--line,#2B3246)); color:color-mix(in srgb, var(--mod) 55%, #fff);
+  font-family:var(--f-mono, ui-monospace, monospace); font-size:12.5px; letter-spacing:.03em; padding:6px 10px; border-radius:8px; box-shadow:inset 0 0 12px rgba(0,0,0,.6)}
+/* a row of tiles, and the small heading over one (LIVE TOOLS) */
+.fx-row{display:grid; grid-template-columns:repeat(auto-fill, minmax(var(--tile,128px), 1fr)); gap:10px; margin:12px 0 0}
+.fx-row > h4{grid-column:1/-1; margin:2px 0 0; font-size:11px; letter-spacing:.08em; text-transform:uppercase; font-weight:700; color:color-mix(in srgb, var(--mod) 60%, var(--muted,#97A0B8)); display:flex; gap:10px; align-items:baseline}
+.fx-row > h4 small{font-weight:500; letter-spacing:0; text-transform:none; color:var(--muted,#97A0B8)}
+/* one control: its picture, then its name and value right on top of its own fader */
+.fx-sl{display:grid; grid-template-columns:1fr auto; align-items:center; gap:3px 8px; font-size:13px; position:relative; min-width:0}
+.fx-sl > span{font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink,#E9ECF5)}
+.fx-sl input[type=range],.fx-sl > select{grid-column:1/-1; width:100%; margin:0}
+.fx-sl output{font-size:12px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; font-family:var(--f-mono, ui-monospace, monospace);
+  color:color-mix(in srgb, var(--mod) 50%, #fff); background:#0A0D14; border-radius:5px; padding:2px 6px; box-shadow:inset 0 0 6px rgba(0,0,0,.7)}
+.fx-sl output:empty{visibility:hidden}
+/* faders: a dark slot filled with the module's colour up to the cap's middle, and a glowing cap */
+.fx-card .fx-sl input[type=range]{-webkit-appearance:none; appearance:none; height:22px; background:transparent; cursor:grab; --a:0; --b:.5; --x:calc(8px + (100% - 16px)*var(--a)); --y:calc(8px + (100% - 16px)*var(--b))}
+.fx-card .fx-sl input[type=range]:active{cursor:grabbing}
+.fx-card .fx-sl input[type=range]::-webkit-slider-runnable-track{height:8px; border-radius:4px; box-shadow:inset 0 1px 2px rgba(0,0,0,.8); --c1:color-mix(in srgb, var(--mod) 50%, #0A0D14); --c2:var(--mod);
+  background:linear-gradient(90deg, #0A0D14 var(--x), var(--c1) var(--x), var(--c2) var(--y), #0A0D14 var(--y))}
+.fx-card .fx-sl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:16px; height:16px; margin-top:-4px; border-radius:50%; border:3px solid #F4F6FB;
+  background:var(--mod); box-shadow:0 0 0 2px rgba(0,0,0,.35), 0 0 10px color-mix(in srgb, var(--mod) 70%, transparent); transition:transform .18s cubic-bezier(.3,1.8,.5,1), box-shadow .18s}
+.fx-card .fx-sl input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.15); box-shadow:0 0 0 2px rgba(0,0,0,.35), 0 0 16px var(--mod)}
+.fx-card .fx-sl input[type=range]:focus-visible{outline:none}
+.fx-card .fx-sl input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px #fff, 0 0 16px var(--mod)}
+.fx-sl.held input[type=range]::-webkit-slider-thumb{transform:scale(1.35); box-shadow:0 0 0 5px color-mix(in srgb, var(--mod) 28%, transparent), 0 0 22px var(--mod)}
+.fx-card.off .fx-sl input[type=range]::-webkit-slider-runnable-track{--c1:#3a4157; --c2:#4a5270}
+.fx-card.off .fx-sl input[type=range]::-webkit-slider-thumb{background:#5d6785}
+/* a tile: the moving picture of what the control does, over its name, value and fader */
+.fx-sl.tile{padding:0 10px 7px; border:1px solid color-mix(in srgb, var(--mod) 18%, var(--line,#2B3246)); border-radius:12px; overflow:hidden; background:linear-gradient(180deg, rgba(10,13,20,.75), rgba(10,13,20,.3));
+  align-content:start; transition:border-color .2s, box-shadow .2s, transform .2s cubic-bezier(.2,.8,.2,1)}
+.fx-sl.tile:hover,.fx-sl.tile:focus-within{border-color:color-mix(in srgb, var(--mod) 60%, var(--line,#2B3246)); transform:translateY(-2px); box-shadow:0 8px 20px -10px var(--mod)}
+.fx-sl.tile.held{border-color:var(--mod); box-shadow:0 0 22px -4px var(--mod)}
+.fx-art{grid-column:1/-1; width:100%; height:56px; margin:8px 0 4px; display:block}
+.fx-sl .ends{position:absolute; left:10px; right:10px; top:51px; display:flex; justify-content:space-between; font-size:10px; line-height:12px; color:var(--muted,#97A0B8); pointer-events:none}
+.fx-sl output.pop{animation:valpop .4s cubic-bezier(.3,1.6,.5,1)}
+@keyframes valpop{0%{transform:scale(1)} 35%{transform:scale(1.25); box-shadow:0 0 14px var(--mod)} 100%{transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){ .fx-sl output.pop{animation:none} .fx-sl.tile,.fx-card .fx-sl input[type=range]::-webkit-slider-thumb{transition:none} .fx-sl.tile:hover,.fx-sl.tile:focus-within{transform:none} }

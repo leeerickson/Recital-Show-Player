@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="theme-streamingidiot.css">
 <link rel="stylesheet" href="overlay.css">
 <link rel="stylesheet" href="si-studio.css">
+<link rel="stylesheet" href="si-fx.css">
 </head>
 <body>
 <!-- icons:start (made by tools/build_icons.js from Lucide, ISC licence) -->
@@ -380,7 +381,7 @@
       </details>
       </section>
       <section class="set-pane" data-pane="fixer" role="tabpanel" hidden>
-      <div class="afx" id="afx">
+      <div class="afx fx-card" id="afx">
         <div class="afx-head">
           <div class="afx-title"><b>Audio Fixer</b><span class="afx-by">By StreamingIdiot.com</span></div>
           <span class="grow"></span>
@@ -390,16 +391,9 @@
         </div>
         <p class="afx-skip" id="fxSkip" hidden></p>
         <div id="afxSimple">
-          <div class="afx-top">
-            <div id="afxWeight"></div>
-            <div class="afx-vis"><div class="afx-cap"><span>Shape width is stereo width. A lid means it's compressing.</span><span id="fxSilent"></span></div><canvas id="fxVis" aria-label="Live picture of the four bands"></canvas></div>
-            <div id="afxAir"></div>
-          </div>
-          <div class="afx-row" id="afxRow"></div>
-          <div class="afx-live">
-            <div class="afx-live-head"><b>Live tools</b><span>No delay. Each does nothing at 0%.</span></div>
-            <div class="afx-row three" id="afxLive"></div>
-          </div>
+          <div class="afx-vis"><div class="afx-cap"><span>Shape width is stereo width. A lid means it's compressing.</span><span id="fxSilent"></span></div><canvas id="fxVis" aria-label="Live picture of the four bands"></canvas></div>
+          <div class="fx-row" id="afxRow"></div>
+          <div class="fx-row" id="afxLive"></div>
         </div>
         <div id="afxDetail" hidden>
           <div class="afx-bands" id="afxBands"></div>
@@ -408,23 +402,17 @@
           <div class="afx-more" id="afxLiveMore"></div>
           <div class="afx-foot"><label class="chk"><input type="checkbox" id="fxBassC"> Keep the lows centred (mono bass)</label><span class="grow"></span><button class="btn small" type="button" id="fxReset">Reset to defaults</button></div>
         </div>
-        <p class="afx-note">Glue, Tone and Width in the simple view scale the detailed settings. Volume is the master level. Off passes the sound through untouched.</p>
+        <p class="afx-note">Glue, Tone and Width in the simple view scale the detailed settings. Volume is the master level. Off passes the sound through untouched. Double-click a control to put it back.</p>
       </div>
-      <div class="afx afx-verb" id="averb">
+      <div class="afx afx-verb fx-card fx-verb" id="averb">
         <div class="afx-head">
           <div class="afx-title"><b>Mid Verb</b><span class="afx-by">By StreamingIdiot.com</span></div>
           <span class="grow"></span>
           <label class="afx-on"><input type="checkbox" id="vbOn"> On</label>
         </div>
         <p class="afx-skip" id="vbSkip" hidden></p>
-        <div class="verb-body">
-          <div class="verb-win">
-            <div class="afx-cap"><span>Drag the handles to choose where the reverb lives.</span><span id="vbLvl"></span></div>
-            <canvas id="vbBand" aria-label="Where the reverb lives: drag the two handles"></canvas>
-          </div>
-          <div class="afx-row four" id="averbKnobs"></div>
-        </div>
-        <p class="afx-note">A simple reverb that stays out of the lows and highs, so it adds space without mud or hiss. Useful when the room is very dead. Double-click a handle to reset it, or scroll over it to move it a semitone.</p>
+        <div class="fx-row" id="averbKnobs"></div>
+        <p class="afx-note">A simple reverb that stays out of the lows and highs, so it adds space without mud or hiss. Useful when the room is very dead. Low cut and High cut choose where it lives. Double-click a control to put it back.</p>
       </div>
       <div class="afx afx-room">
         <div class="afx-title"><b>Room EQ</b><span class="afx-by">By StreamingIdiot.com</span></div>
@@ -807,6 +795,7 @@
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="js/si-motion.js"></script>
 <script src="js/si-processed.js"></script>
+<script src="js/si-fx.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/launchpad.js"></script>
 <script src="js/sdkeys.js"></script>
