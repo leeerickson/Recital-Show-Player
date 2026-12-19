@@ -73,6 +73,38 @@ jobs:
           name: android-apk
           path: show-player-mobile/dist/*.apk
 
+  android-smoke:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: show-player-mobile/dist
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the app in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: show-player-mobile
+          script: ./tools/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-smoke
+          path: |
+            show-player-mobile/android-smoke.png
+            show-player-mobile/android-logcat.txt
+
   ios:
     needs: test
     runs-on: macos-latest
@@ -124,7 +156,7 @@ jobs:
           path: show-player-mobile/dist/*.ipa
 
   release:
-    needs: [android, ios]
+    needs: [android-smoke, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,6 +165,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: show-player-mobile/dist
+          pattern: '{android-apk,ios-ipa,phone-screenshots,android-smoke}'
           merge-multiple: true
       - name: Checksums
         run: (cd dist && sha256sum *.apk *.ipa > SHA256SUMS.txt && cat SHA256SUMS.txt)
@@ -147,6 +180,7 @@ jobs:
             show-player-mobile/dist/*.apk
             show-player-mobile/dist/*.ipa
             show-player-mobile/dist/03-show-playing.png
+            show-player-mobile/dist/android-smoke.png
             show-player-mobile/dist/SHA256SUMS.txt
           body: |
             **Recital Show Player for Android and iPhone** (test build from `${{ github.ref_name }}`).
@@ -157,3 +191,11 @@ jobs:
 
             What works on the phone: the playlist, GO, fades, crossfades, cues, props, hot sounds, pre-show music, Show mode, Audio Fixer, EQ and the safety limiter, .dance files from the Choreography Workbook, and .recital shows from the desktop app (songs are matched by file name).
             Desktop only: the projector video window, live streaming, the WordPress phones page, Stream Deck and Launchpad, the backup laptop and Room EQ measuring.
+      - name: Keep only the newest build of each phone version (so the releases list stays short; the desktop app's update check reads the newest 20)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOW="phone-v${{ steps.ver.outputs.v }}-build${{ github.run_number }}"
+          gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -E "^phone-v${{ steps.ver.outputs.v }}-build[0-9]+$" | grep -vx "$NOW" | while read -r t; do
+            echo "Removing older $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          done

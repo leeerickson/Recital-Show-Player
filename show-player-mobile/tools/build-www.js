@@ -28,6 +28,11 @@ fs.rmSync(out, { recursive: true, force: true });
 const skip = new Set(['splash.html', 'identify.html', path.join('js', 'identify.js')]);
 fs.cpSync(src, out, { recursive: true, filter: s => !skip.has(path.relative(src, s)) });
 fs.cpSync(path.join(root, 'phone'), path.join(out, 'phone'), { recursive: true });
+// Capacitor's runtime (no bundler: its ready-made browser build). Gives Capacitor.registerPlugin for the native
+// plugins (keep awake, back button, files, browser).
+const capJs = path.join(root, 'node_modules', '@capacitor', 'core', 'dist', 'capacitor.js');
+if (!fs.existsSync(capJs)) fail('run npm ci first (no node_modules/@capacitor/core)');
+fs.copyFileSync(capJs, path.join(out, 'phone', 'capacitor.js'));
 
 // app.js: play files from the phone's storage.
 const appJs = path.join(out, 'js', 'app.js');
@@ -42,13 +47,16 @@ html = replaceOnce(html, '<meta name="viewport" content="width=device-width, ini
   '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">\n<meta name="theme-color" content="#0E1119">', 'viewport');
 const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);
 if (!csp) fail('no Content-Security-Policy in index.html');
+// script-src gets 'unsafe-inline' because Capacitor on Android puts its bridge into the page as an inline script;
+// without it no native plugin works. The page only ever loads the app's own files.
 const policy = csp[1]
   .replace("default-src 'self'", "default-src 'self' capacitor: https://localhost")
+  .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
   .replace("connect-src 'self'", "connect-src 'self' capacitor: https://localhost")
   + (/frame-src/.test(csp[1]) ? '' : "; frame-src 'self' blob:");
 html = html.replace(csp[0], `<meta http-equiv="Content-Security-Policy" content="${policy}">`);
 html = replaceOnce(html, '<link rel="stylesheet" href="si-fx.css">', '<link rel="stylesheet" href="si-fx.css">\n<link rel="stylesheet" href="phone/phone.css">', 'stylesheets');
-html = replaceOnce(html, '<script src="js/si-motion.js"></script>', '<script src="phone/desk-phone.js"></script>\n<script src="js/si-motion.js"></script>', 'first script');
+html = replaceOnce(html, '<script src="js/si-motion.js"></script>', '<script src="phone/capacitor.js"></script>\n<script src="phone/desk-phone.js"></script>\n<script src="js/si-motion.js"></script>', 'first script');
 html = replaceOnce(html, '<script src="js/app.js"></script>', '<script src="js/app.js"></script>\n<script src="phone/phone-ui.js"></script>', 'app script');
 html = replaceOnce(html, '<body>', '<body class="phone">', 'body');
 fs.writeFileSync(idx, html);

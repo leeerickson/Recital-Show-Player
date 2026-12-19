@@ -162,8 +162,8 @@
   if (tools) tools.append(h('button', { class: 'btn ibtn', id: 'bPhoneStore', type: 'button', 'aria-label': 'Music on this phone', title: 'Music on this phone', onclick: () => storage() }, icon('package'), h('span', { class: 'lbl', text: 'Phone storage' })));
 
   /* ---------- Android back button: never closes the app (that would stop the music) ---------- */
-  const App = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
-  if (App && App.addListener) App.addListener('backButton', () => {
+  const App = P.plugin('App');
+  if (App) App.addListener('backButton', () => {
     if (sheets.length) { sheets[sheets.length - 1].close(); return; }
     const ctxEl = document.querySelector('.ctx:not([hidden])'); if (ctxEl) { const s = SP(); if (s && s.ctxClose) s.ctxClose(); else ctxEl.hidden = true; return; }
     const dlg = [...document.querySelectorAll('dialog[open]')].pop(); if (dlg) { dlg.close(); return; }

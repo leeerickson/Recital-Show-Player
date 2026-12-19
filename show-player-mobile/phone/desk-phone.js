@@ -8,8 +8,11 @@
 (() => {
   const VERSION = '__PHONE_VERSION__'; // filled in by tools/build-www.js
   const BUILD = '__PHONE_BUILD__';
+  // Native plugins, by name, only inside the Android/iPhone app (phone/capacitor.js gives registerPlugin).
   const Cap = window.Capacitor;
-  const plugin = name => (Cap && Cap.Plugins && Cap.Plugins[name]) || null;
+  const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+  const plugins = {};
+  const plugin = name => { if (!native) return null; try { return plugins[name] || (plugins[name] = Cap.registerPlugin ? Cap.registerPlugin(name) : Cap.Plugins[name] || null); } catch (_) { return null; } };
   const platform = Cap && Cap.getPlatform ? Cap.getPlatform() : 'web';
 
   /* ---------- storage: one IndexedDB with the music files and small key/value records ---------- */
@@ -259,7 +262,12 @@
     phone: true,
     platform,
     mediaUrl: p => { const u = urls.get(idOf(p)); return u || 'about:blank#missing'; },
-    bootStep: no, bootDone: () => { document.documentElement.classList.add('booted'); },
+    bootStep: no,
+    bootDone: () => {
+      document.documentElement.classList.add('booted');
+      const have = ['App', 'KeepAwake', 'Filesystem', 'Browser'].map(n => n + '=' + !!(native && Cap.isPluginAvailable && Cap.isPluginAvailable(n)));
+      console.log(`[phone] ready ${platform} ${VERSION} native=${native} ${have.join(' ')}`); // the Android smoke test looks for this
+    },
     openHelp: section => { if (window.PhoneUI) PhoneUI.help(section); },
     sdEnable: no, sdState: no, sdInstall: notHere, onSdStatus: no, onSdAction: no,
     chooseMedia: async title => keepPicked(await pick({ accept: MEDIA_ACCEPT, multiple: true, title: title || 'Add music or video' })),
@@ -314,7 +322,7 @@
     selftestGpu: async () => ({ ok: true }),
     onMenu: onFn('menu'), onIncomingShow: onFn('incoming'),
     // for the phone screens (phone-ui.js)
-    _phone: { ready, kvGet, kvSet, kvDel, filesAll, meta, urls, keep, listeners, logLines, PFX, SHOW_PFX, relink, exportShow,
+    _phone: { plugin, native, ready, kvGet, kvSet, kvDel, filesAll, meta, urls, keep, listeners, logLines, PFX, SHOW_PFX, relink, exportShow,
       async savedShows() { return ((await kvGet('shows')) || []).slice().sort(); },
       async removeFile(id) { await tx('files', 'readwrite', s => s.delete(id)); const u = urls.get(id); if (u) URL.revokeObjectURL(u); urls.delete(id); meta.delete(id); } }
   };
