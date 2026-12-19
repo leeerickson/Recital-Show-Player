@@ -1,0 +1,17 @@
+{
+  "appId": "com.streamingidiot.showplayer",
+  "appName": "Show Player",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0E1119"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0E1119",
+    "allowsLinkPreview": false
+  },
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": true, "backgroundColor": "#0E1119" }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "recital-show-player-phone",
+  "productName": "Recital Show Player",
+  "version": "0.1.0",
+  "description": "Recital Show Player for Android and iPhone: the desktop app's show page in a phone app.",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build-www.js",
+    "test": "node tools/build-www.js && node test/phone-test.js",
+    "sync": "node tools/build-www.js && npx cap sync",
+    "icons": "node tools/make-icons.js"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "9.0.0",
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/browser": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/ios": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@capacitor/assets": "4.0.0",
+    "playwright": "1.63.0"
+  }
+}

@@ -1,0 +1,140 @@
+/* Recital Show Player on a phone. Loaded after the desktop styles; only changes the layout, never the look:
+   same theme, fonts and colours (the shared studio look). Under 900 px wide the three desktop columns become
+   four screens with a tab bar at the bottom: Show (GO and the timers), Playlist, Desk (level, hot sounds, pre-show
+   music) and Song (the selected song's details, hidden in Show mode). Wider (a tablet) keeps the desktop layout. */
+
+body.phone{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); height:100dvh; -webkit-tap-highlight-color:transparent; overscroll-behavior:none; -webkit-text-size-adjust:100%}
+/* Things a phone can't do, or that need the desktop app (projector window, live stream, phones page via WordPress,
+   Stream Deck, Launchpad, system graph, backup laptop, measurement mic, effect-module folders). */
+body.phone #bWeb, body.phone #bVideo, body.phone #bStream, body.phone #bPhones, body.phone #bLp, body.phone #bSd,
+body.phone #sysBox, body.phone #bTest, body.phone #focusWarn, body.phone .phonebox, body.phone #chatBox,
+body.phone #scopeBox, body.phone #vprev, body.phone #lpBox, body.phone #sdBox, body.phone #smBox, body.phone #rqSet,
+body.phone .set-tab[data-pane="phones"], body.phone .set-tab[data-pane="stream"], body.phone .set-tab[data-pane="reliability"],
+body.phone .set-pane[data-pane="phones"], body.phone .set-pane[data-pane="stream"], body.phone .set-pane[data-pane="reliability"],
+body.phone #sLcars, body.phone .ph-desktop-only, body.phone .dropzone, body.phone #iFileDir, body.phone .ctx [data-act="reveal"]{display:none!important}
+/* keyboard hints: there's no keyboard */
+body.phone .go .go-key, body.phone .tb > span, body.phone .cp-foot kbd, body.phone .cp-foot .muted{display:none!important}
+body.phone .row{-webkit-touch-callout:none; -webkit-user-select:none; user-select:none}
+body.phone .row.ph-lift{opacity:.55; outline:2px solid var(--accent); outline-offset:-2px}
+
+.ph-tabs{display:none}
+.ph-sheet{position:fixed; inset:0; z-index:2000; background:var(--bg); display:flex; flex-direction:column; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.ph-sheet-head{display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid var(--line); background:var(--surface)}
+.ph-sheet-head b{flex:1; font-family:var(--f-display); font-stretch:112%; font-weight:750; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ph-sheet iframe{flex:1; border:0; width:100%; background:#fff}
+.ph-sheet .ph-body{flex:1; overflow:auto; padding:12px}
+.ph-log{font-family:var(--f-mono); font-size:11px; white-space:pre-wrap; word-break:break-word; color:var(--muted)}
+.ph-list{list-style:none; margin:0; padding:0; display:grid; gap:6px}
+.ph-list li{display:flex; align-items:center; gap:10px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--surface)}
+.ph-list li span{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ph-list li small{color:var(--muted); font-family:var(--f-mono)}
+
+@media (max-width: 899px){
+  body.phone{font-size:14.5px}
+  /* header: brand, show name and clock on one line; the buttons scroll sideways underneath */
+  body.phone .top{flex-wrap:wrap; gap:6px 8px; padding:6px 10px 6px}
+  body.phone .brand{order:1}
+  body.phone .showname{order:2; flex:1 1 0; width:auto; min-width:0; font-size:16px; padding:6px 4px}
+  body.phone #dirty{order:3}
+  body.phone .clock{order:4; font-size:16px; min-width:0}
+  body.phone .top .spacer{display:none}
+  body.phone .top .inline, body.phone .top .tools{order:5; display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch}
+  body.phone .top .inline{flex:0 0 auto}
+  body.phone .top .tools{flex:1 1 0; min-width:0}
+  body.phone .top .inline::-webkit-scrollbar, body.phone .top .tools::-webkit-scrollbar{display:none}
+  body.phone .top .btn{min-height:40px; padding:6px 11px; white-space:nowrap; flex:none}
+  body.phone .top .ibtn .lbl{display:none}
+  body.phone .top .ibtn{min-width:42px; justify-content:center}
+  body.phone.show-mode .clock{font-size:18px; min-width:0}
+  body.phone .toast{bottom:calc(env(safe-area-inset-bottom) + 72px)}
+  body.phone .banner{flex-wrap:wrap; font-size:13px}
+
+  /* one screen at a time */
+  body.phone .layout{display:block; position:relative; flex:1; min-height:0; overflow:hidden}
+  body.phone .col{display:none; position:absolute; inset:0; overflow:auto; border:0; padding:10px 10px 14px; -webkit-overflow-scrolling:touch}
+  body.phone[data-ph="show"] .col.center{display:flex}
+  body.phone[data-ph="list"] .col.left{display:flex}
+  body.phone[data-ph="desk"] .col.right, body.phone[data-ph="song"] .col.right{display:block}
+  body.phone[data-ph="desk"] .col.right > :not(#desk){display:none!important}
+  body.phone[data-ph="song"] #desk{display:none!important}
+  body.phone .desk{border-bottom:0; margin-bottom:0}
+
+  /* Show screen */
+  body.phone .center{gap:8px}
+  body.phone .now{padding:10px 12px; flex:none}
+  body.phone .now-dance{font-size:26px}
+  body.phone .timers{display:grid; grid-template-columns:1fr 1fr; gap:4px 14px}
+  body.phone .tm.big{grid-column:1 / -1; order:-1}
+  body.phone .tm.big b{font-size:48px}
+  body.phone .tm b{font-size:20px}
+  body.phone .cuebar{gap:6px; flex:none}
+  body.phone .cuetext{font-size:15px}
+  body.phone .wave{height:96px}
+  body.phone.show-mode .wave{height:110px}
+  body.phone .transport{display:grid; grid-template-columns:1fr; gap:8px; flex:none}
+  body.phone .go{width:100%; min-height:96px}
+  body.phone .go b{font-size:40px}
+  body.phone .go #goSub{max-width:none}
+  body.phone .tbtns{grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px}
+  body.phone .tbtns .tb{flex-direction:column; justify-content:center; gap:3px; padding:8px 4px; min-height:58px; text-align:center}
+  body.phone .tbtns .tb b{font-size:12px; line-height:1.15}
+  body.phone .tbtns .tb.danger{grid-column:1 / -1; flex-direction:row; justify-content:center; min-height:46px}
+  body.phone .transmode{display:grid; gap:4px}
+  body.phone .seg{display:grid; grid-template-columns:repeat(3, minmax(0,1fr))}
+  body.phone .seg button{padding:10px 4px; font-size:13px}
+  body.phone .nextrow{grid-template-columns:1fr; flex:none; min-height:0}
+
+  /* Playlist */
+  body.phone .left{padding-bottom:10px}
+  body.phone .tabs{flex:none}
+  body.phone .tab{padding:10px 8px; font-size:14px}
+  body.phone .list-head{flex-wrap:wrap; gap:6px}
+  body.phone .list-head .btn{min-height:40px}
+  body.phone .row{padding:12px 10px}
+  body.phone .plist{flex:1; overflow:auto}
+  body.phone .step-slot{width:100%; overflow-x:auto}
+
+  /* Desk */
+  body.phone .hots{grid-template-columns:repeat(4, minmax(0,1fr))}
+  body.phone .hots button, body.phone .hot{min-height:62px}
+  body.phone .fillstrip .inline{flex-wrap:wrap}
+  body.phone input[type=range]{min-height:32px}
+
+  /* Song details */
+  body.phone .fields{grid-template-columns:1fr 1fr}
+  body.phone input[type="text"], body.phone input[type="number"], body.phone select, body.phone textarea{min-height:40px; font-size:16px} /* 16px: iPhone doesn't zoom in */
+  body.phone .btn.small{min-height:36px; padding:6px 11px}
+
+  /* dialogs fill the screen */
+  body.phone dialog.dlg{width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border-radius:0; border:0}
+  body.phone dialog.dlg .dlg-in{height:100%; display:flex; flex-direction:column; padding:calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 10px)}
+  body.phone .dlg-head{flex-wrap:wrap; gap:6px}
+  body.phone .set-layout{display:flex; flex-direction:column; gap:10px; flex:1; min-height:0}
+  body.phone .set-nav{display:flex; gap:4px; overflow-x:auto; border-right:0; border-bottom:1px solid var(--line); padding:0 0 6px; flex:none; scrollbar-width:none}
+  body.phone .set-nav::-webkit-scrollbar{display:none}
+  body.phone .set-tab{white-space:nowrap; flex:none; padding:8px 12px}
+  body.phone .set-nav .theme-pick{flex:none; white-space:nowrap}
+  body.phone .set-panes{flex:1; min-height:0; overflow:auto}
+  body.phone .dlg-grid{grid-template-columns:1fr!important}
+  body.phone .span2{grid-column:auto!important}
+  body.phone .cuepop{bottom:auto; top:calc(env(safe-area-inset-top) + 70px)}
+  body.phone .ctx{min-width:0; width:calc(100vw - 24px); left:12px!important; right:12px; max-height:70dvh; overflow:auto}
+  body.phone .ctx button{min-height:42px}
+
+  /* the tab bar */
+  .ph-tabs{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); flex:none; border-top:1px solid var(--line); background:var(--surface); padding:0 0 env(safe-area-inset-bottom)}
+  body.phone.show-mode .ph-tabs{grid-template-columns:repeat(3, minmax(0,1fr))}
+  body.phone.show-mode .ph-tabs [data-ph="song"]{display:none}
+  .ph-tabs button{display:grid; justify-items:center; gap:2px; padding:7px 2px 6px; border:0; background:none; color:var(--muted); font:600 11.5px var(--f-body); cursor:pointer; position:relative}
+  .ph-tabs button .ic{width:22px; height:22px}
+  .ph-tabs button[aria-selected="true"]{color:var(--ink)}
+  .ph-tabs button[aria-selected="true"]::before{content:""; position:absolute; top:0; left:22%; right:22%; height:3px; border-radius:0 0 3px 3px; background:var(--app, var(--accent))}
+  .ph-tabs .ph-live{position:absolute; top:6px; right:calc(50% - 18px); width:8px; height:8px; border-radius:50%; background:var(--go); display:none}
+  body.phone.ph-playing .ph-tabs [data-ph="show"] .ph-live{display:block}
+}
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 500px){
+  /* a phone on its side: GO next to the timers */
+  body.phone[data-ph="show"] .col.center{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-content:start}
+  body.phone .now, body.phone .cuebar, body.phone .wave, body.phone .nextrow{grid-column:1}
+  body.phone .transport{grid-column:2; grid-row:1 / span 4}
+}
