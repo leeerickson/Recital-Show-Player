@@ -62,11 +62,11 @@
   }
   /** The Music Editor's playhead, for any canvas waveform. const ph = SIMotion.playhead(); then each frame, after the
    *  waveform and playhead are drawn:
-   *    ph.sparkles(g, { x, top, h, d, playing, color, beat, one, maxSparks })   stars fly off the playhead while it plays;
-   *        beat (a number that changes on each beat) adds a little burst, one (true on count 1) a big one.
+   *    ph.sparkles(g, { x, top, h, d, playing, color, beat, one, maxSparks, glow })   stars fly off the playhead while it plays;
+   *        beat (a number that changes on each beat) adds a little burst, one (true on count 1) a big one. glow: false skips the soft glow (cheaper, for phones).
    *    ph.loupe(canvas, { x, top, h, show, label, zoom })   while show (the playhead is held) a bevelled square glass floats
    *        on the playhead and shows what is under it, twice as close both ways. x, top, h are CSS pixels in the canvas (top/h:
-   *        the waveform band); lift: n puts the glass n pixels above the canvas, for touch. It magnifies the canvas itself, so it works on any waveform, even a thin one. Call it after
+   *        the waveform band); lift: n puts the glass n pixels above the canvas (below if no room), for touch. It magnifies the canvas itself, so it works on any waveform, even a thin one. Call it after
    *        each draw; show false hides it.
    *    ph.hold(el, cb)   cb(true) when the pointer presses on el, cb(false) on release; returns () => held.
    *  ph.busy() is true while stars are still flying, so a canvas that only redraws when something changes keeps going.
@@ -76,7 +76,7 @@
     function sparkles(g, o) {
       const d = o.d || 1, nowMs = performance.now(), dt = Math.min(0.05, (nowMs - (lastT || nowMs)) / 1000); lastT = nowMs;
       if (!o.playing || reduced()) { sparks = []; lastBeat = null; return; }
-      const col = o.color || '#A9A4FF', x = o.x, max = o.maxSparks || 300;
+      const col = o.color || '#A9A4FF', x = o.x, max = o.maxSparks || 300, glow = o.glow !== false;
       const emit = (k, burst) => { for (let q = 0; q < k; q++) { const a = Math.random() * Math.PI * 2, v = (burst ? 60 + Math.random() * 140 : 15 + Math.random() * 50) * d;
         sparks.push({ x, y: o.top + Math.random() * o.h, vx: Math.cos(a) * v - (burst ? 0 : 25 * d), vy: Math.sin(a) * v - 20 * d, life: 0, max: 0.5 + Math.random() * (burst ? 0.9 : 0.6), r: (1.5 + Math.random() * (burst ? 3.5 : 2.2)) * d, col: Math.random() < 0.25 ? '#fff' : col }); } };
       if (o.W == null || (x >= 0 && x <= o.W)) {
@@ -89,7 +89,7 @@
       for (const p of sparks) {
         p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 40 * d * dt; p.vx *= 0.98;
         const f = 1 - p.life / p.max, r = p.r * (0.5 + f);
-        g.globalAlpha = f; g.fillStyle = p.col; g.shadowColor = p.col; g.shadowBlur = 8 * d;
+        g.globalAlpha = f; g.fillStyle = p.col; if (glow) { g.shadowColor = p.col; g.shadowBlur = 8 * d; }
         g.beginPath(); g.moveTo(p.x, p.y - r * 2); g.quadraticCurveTo(p.x, p.y, p.x + r * 2, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y + r * 2);
         g.quadraticCurveTo(p.x, p.y, p.x - r * 2, p.y); g.quadraticCurveTo(p.x, p.y, p.x, p.y - r * 2); g.fill();
       }
@@ -104,7 +104,9 @@
       if (!over) { over = document.createElement('canvas'); over.className = 'si-loupe'; over.setAttribute('aria-hidden', 'true');
         over.style.cssText = 'position:fixed; z-index:9998; pointer-events:none; display:none; filter:drop-shadow(0 4px 12px rgba(0,0,0,.6))'; document.body.append(over); }
       if (over.width !== side * dpr) { over.width = over.height = side * dpr; over.style.width = over.style.height = side + 'px'; }
-      const cx = r.left + o.x, cy = o.lift ? r.top - side / 2 - o.lift : r.top + top + h / 2;   // lift: sit above (a finger covers the canvas)
+      const cx = r.left + o.x;
+      let cy = r.top + top + h / 2;
+      if (o.lift) { cy = r.top - side / 2 - o.lift; if (cy - side / 2 < 4) cy = r.bottom + side / 2 + o.lift; }   // lift: above the canvas (a finger covers it), or below if there's no room
       over.style.left = Math.round(Math.max(4, Math.min(innerWidth - side - 4, cx - side / 2))) + 'px';
       over.style.top = Math.round(Math.max(4, Math.min(innerHeight - side - 4, cy - side / 2))) + 'px';
       over.style.display = 'block';
