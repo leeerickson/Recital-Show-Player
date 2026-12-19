@@ -1001,3 +1001,6 @@ body.touch .afx-row .afx-knob{width:110px; height:110px}
 .sm.off .sm-grid{opacity:.55}
 .sm .sm-key{font-size:12px} .sm .sm-key .k{display:inline-block; width:14px; height:0; border-top:2px solid; vertical-align:middle; margin:0 4px 0 8px}
 .sm .sm-key .k.drift{border-color:#F5B83D} .sm .sm-key .k.sugg{border-top-style:dashed; border-color:rgba(92,150,255,.9)} .sm .sm-key .k.on{border-color:#5af0c4}
+
+/* studio step bar in the Show list head */
+.step-slot{margin-left:auto; display:inline-flex}

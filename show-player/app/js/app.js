@@ -837,17 +837,23 @@
   const setTxt = (id, v) => { const el = $(id); if (el._t !== v) { el._t = v; el.textContent = v; } };
   let intermissionToasted = 0;
   // Where a dance from a .dance file is at song time s: "Chorus · 8-count 12 · 5" (its counts, see DANCE-FORMAT.md).
-  function countText(c, s) {
+  /** Where song time s falls in a .dance's counts: beat index, 8-count, count and section index (-1 before count 1). */
+  function countPos(c, s) {
     let b;
     if (c.beats && c.beats.length > 1) {
       const B = c.beats, n = B.length;
       if (s <= B[0]) b = (s - B[0]) / (B[1] - B[0]); else if (s >= B[n - 1]) b = n - 1 + (s - B[n - 1]) / (B[n - 1] - B[n - 2]);
       else { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (B[m] <= s) lo = m; else hi = m; } b = lo + (s - B[lo]) / (B[lo + 1] - B[lo]); }
     } else b = (s - c.offset) * c.bpm / 60;
-    if (b < 0) return 'before count 1';
+    if (b < 0) return null;
     const bi = Math.floor(b + 1e-6), eight = Math.floor(bi / c.phrase) + 1, count = bi % c.phrase + 1;
-    let sec = null; for (const x of c.sections || []) if (x.start <= eight) sec = x;
-    return `${sec ? sec.name + ' · ' : ''}8-count ${eight} · ${count}`;
+    let si = -1; (c.sections || []).forEach((x, i) => { if (x.start <= eight) si = i; });
+    return { bi, eight, count, si, sec: si >= 0 ? c.sections[si] : null };
+  }
+  function countText(c, s) {
+    const p = countPos(c, s);
+    if (!p) return 'before count 1';
+    return `${p.sec ? p.sec.name + ' · ' : ''}8-count ${p.eight} · ${p.count}`;
   }
   function updateText() {
     const L = S.live;
@@ -907,6 +913,7 @@
     requestAnimationFrame(frame);
     frameN++;
     try { drawWave(); } catch (err) { if (frameN % 300 === 0) log('waveform error', String(err)); }
+    try { waveFx(); } catch (err) { if (frameN % 300 === 0) log('waveform stars error', String(err)); }
     try { if (frameN % 2 === 0) drawMeters(); } catch (err) { if (frameN % 300 === 0) log('meter error', String(err)); }
     try { if (frameN % 3 === 1) drawSpectrum(); } catch (err) { if (frameN % 300 === 0) log('spectrum error', String(err)); }
     try { if (frameN % 2 === 1) drawScope(); } catch (err) { if (frameN % 300 === 0) log('scope error', String(err)); }
@@ -966,6 +973,30 @@
   // anyway, so the waveform and cue marks can never stay blank because nothing else changed.
   wave.addEventListener('contextlost', () => { waveKey = ''; waveCache.key = ''; log('waveform: graphics context lost'); });
   wave.addEventListener('contextrestored', () => { waveKey = ''; waveCache.key = ''; log('waveform: graphics context restored'); });
+  const STUDIO_TAPES = ['#F2C200', '#E8508A', '#19A7BC', '#45A852', '#F07B24', '#9A6BF7'];
+  const playFx = window.SIMotion && SIMotion.playhead ? SIMotion.playhead() : null;
+  let waveHeld = false;   // the mouse is down on the waveform: the magnifying glass shows
+  // The Music Editor's playhead (si-motion.js): stars fly off the playhead while a song plays (in the .dance section's
+  // colour, a burst on each count, a big one on 1), and a magnifying glass while the waveform is held. The stars are on
+  // their own layer over the waveform, without glow, so the waveform itself is still only redrawn when it changes.
+  let fxCv = null, fxOn = false;
+  function waveFx() {
+    if (!playFx) return;
+    const wt = waveTrack(), t = wt && wt.t, dur = t ? t.duration || (t.an && t.an.duration) || 0 : 0;
+    const playing = !!(t && active && active.track === t && S.live.state === 'playing');
+    if (!dur || (!playing && !playFx.busy() && !waveHeld)) { if (fxOn) { fxOn = false; if (fxCv) fxCv.style.display = 'none'; playFx.clear(); playFx.loupe(wave, { show: false }); } return; }
+    fxOn = true;
+    const r = wave.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H) { if (fxCv) fxCv.style.display = 'none'; return; }
+    if (!fxCv) { fxCv = document.createElement('canvas'); fxCv.setAttribute('aria-hidden', 'true'); fxCv.style.cssText = 'position:fixed; pointer-events:none; z-index:5'; document.body.append(fxCv); }
+    if (fxCv.width !== W || fxCv.height !== H) { fxCv.width = W; fxCv.height = H; }
+    const place = `${r.left}|${r.top}|${r.width}|${r.height}`;   // touch the layer's style only when the waveform moves
+    if (fxCv.dataset.place !== place || fxCv.style.display !== 'block') { fxCv.dataset.place = place; Object.assign(fxCv.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
+    const g = fxCv.getContext('2d'), pos = wt.pos, x = pos / dur * W, cp = t.counts ? countPos(t.counts, pos) : null;
+    g.clearRect(0, 0, W, H);
+    playFx.sparkles(g, { x, top: 0, h: H, W, d: dpr, playing, maxSparks: 100, glow: false, color: cp && cp.si >= 0 ? STUDIO_TAPES[cp.si % 6] : (themeCss.getPropertyValue('--accent').trim() || '#A9A4FF'), beat: cp ? cp.bi : null, one: !!cp && cp.count === 1 });
+    playFx.loupe(wave, { x: pos / dur * r.width, top: 0, h: r.height, show: waveHeld, label: fmt(pos, true) });
+  }
   function drawWave() {
     if (performance.now() - waveFullAt > 5000) { waveFullAt = performance.now(); waveKey = ''; waveCache.key = ''; }
     const dpr = window.devicePixelRatio || 1, W = Math.round(wave.clientWidth * dpr), H = Math.round(wave.clientHeight * dpr);
@@ -1090,6 +1121,7 @@
   }
   on(wave, 'mousedown', e => {
     if (e.button !== 0) return;
+    waveHeld = true;
     const wt = waveTrack(); if (!wt) return;
     const L = S.live, isActive = !!(active && active.track === wt.t && (L.state === 'playing' || L.state === 'paused'));
     // Paused or stopped: a cue can be dragged to a new time. (Not while playing, so a slip can't move one mid-show.)
@@ -1101,6 +1133,8 @@
   });
   window.addEventListener('mousemove', safe(e => { if (cueDrag) cueDragTo(e); else if (scrub) scrubTo(e); }));
   on(wave, 'mousemove', e => { if (!cueDrag && !scrub) wave.style.cursor = S.live.state !== 'playing' && cueAt(e) ? 'ew-resize' : ''; });
+  window.addEventListener('mouseup', () => { waveHeld = false; });
+  window.addEventListener('blur', () => { waveHeld = false; });
   window.addEventListener('mouseup', safe(() => {
     if (!cueDrag) return;
     const d = cueDrag; cueDrag = null;
@@ -6042,6 +6076,15 @@
     const pending = await desk.pendingShow(); if (pending) { bootStep('show', pending.split(/[\\/]/).pop()); await openShow(pending); }
     bootStep('show', `${S.show.name || 'Untitled show'}, ${S.show.tracks.length} song${S.show.tracks.length === 1 ? '' : 's'}`);
     bootStep('controllers');
+    if (window.SIMotion && SIMotion.stepBar) { // studio step bar: where the show sits in Music, Dance, Practise, Show
+      const slot = $('stepSlot');
+      if (slot) slot.append(SIMotion.stepBar('show', {
+        music: { text: 'The music is made and cut in SI Music Editor. Its Save tab sends a .dance to the Choreography Workbook.' },
+        dance: { text: 'The dance is made in the Choreography Workbook. Use Share there, choose "The show", then add that .dance here. A newer copy updates the number and keeps your cues.', label: 'Add a .dance…', run: () => $('bAdd').click() },
+        practise: { text: 'Dancers practise with the SI Class Player on a phone, from a practice copy the teacher sends from the Workbook.' },
+        show: { text: "You're here: step 4 of 4. Add each number's .dance, set the order, then Show mode for the night." }
+      }));
+    }
     if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.set-pane, .tabpanel'); SIMotion.watchValues('.mono[id$="Txt"], #ovlOpTxt'); } // shared studio motion
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }

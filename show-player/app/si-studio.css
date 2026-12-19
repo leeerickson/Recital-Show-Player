@@ -80,6 +80,16 @@
 .si-steps .here{color:#10131c; background:var(--sc); cursor:default}
 .si-steps .here i{background:#10131c; opacity:.8}
 .si-steps :is(a,button):focus-visible{outline:2px solid var(--sc); outline-offset:1px}
+.si-steps .here{cursor:pointer}
+.si-step-card{position:fixed; z-index:9999; box-sizing:border-box; padding:12px 14px; border-radius:12px; border:1px solid color-mix(in srgb, var(--sc) 45%, var(--line));
+  background:var(--surface, #161A25); color:var(--ink, #E9ECF5); box-shadow:0 12px 32px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.2); font-size:13px; line-height:1.4}
+.si-step-card::before{content:''; position:absolute; left:0; top:12px; bottom:12px; width:3px; border-radius:0 3px 3px 0; background:var(--sc)}
+.si-step-head{display:flex; align-items:baseline; gap:8px; margin-bottom:4px}
+.si-step-head b{font-size:14px; color:var(--sc)}
+.si-step-head span{font-size:11.5px; color:var(--muted, #97A0B8)}
+.si-step-card p{margin:0}
+.si-step-go{all:unset; cursor:pointer; margin-top:10px; display:inline-block; padding:6px 12px; border-radius:8px; background:var(--sc); color:#10131c; font-weight:700; font-size:12.5px}
+.si-step-go:focus-visible{outline:2px solid var(--ink, #fff); outline-offset:2px}
 
 @media (prefers-reduced-motion: reduce){
   .si-studio *, .si-in, .si-pop, .si-flash, .si-glow, .si-float{animation:none !important; transition:none !important}
