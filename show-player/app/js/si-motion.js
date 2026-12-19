@@ -9,8 +9,9 @@
  *   SIMotion.faders(scope)      the same for every horizontal range input in scope, now and added later
  *                               (skips vertical ones and any with class no-fader)
  *   SIMotion.calm(on)           stops the looping glows (show mode)
- *   SIMotion.stepBar(here, open) the studio step bar: Music, Dance, Practise, Show. here = 'music'|'dance'|'practise'|'show';
- *                               open(step) is called when another step is clicked. Returns the element to put in a header.
+ *   SIMotion.stepBar(here, opts) the studio step bar: Music, Dance, Practise, Show. here = 'music'|'dance'|'practise'|'show';
+ *                               opts[step] = { text, label, run }: a click on a step shows a small card saying what that step
+ *                               is from this app, with a button (label) that runs run(). Returns the element to place.
  */
 (function (root) {
   'use strict';
@@ -66,20 +67,49 @@
     { id: 'practise', name: 'Practise', app: 'SI Class Player', c: 'var(--tape-3)' },
     { id: 'show', name: 'Show', app: 'Recital Show Player', c: 'var(--tape-4)' },
   ];
-  function stepBar(here, open) {
+  /* The step bar. opts (optional) says what each other step means from this app:
+       opts[step] = { text: 'what happens there', label: 'button text', run: () => {...} }
+     Clicking another step opens a small card with that text and button (nothing at all is opened by itself);
+     a function instead of opts is called with the step's id, as before. */
+  let card = null;
+  function closeCard() { if (card) { card.remove(); card = null; document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true); } }
+  function outside(e) { if (card && !card.contains(e.target) && !(e.target.closest && e.target.closest('.si-steps'))) closeCard(); }
+  function onKey(e) { if (e.key === 'Escape') { closeCard(); e.stopPropagation(); } }
+  function showCard(btn, s, o) {
+    const was = card && card.dataset.step === s.id; closeCard(); if (was) return;
+    card = document.createElement('div'); card.className = 'si-step-card si-in'; card.dataset.step = s.id; card.setAttribute('role', 'dialog');
+    card.style.setProperty('--sc', s.c);
+    const h = document.createElement('b'); h.textContent = s.name; const app = document.createElement('span'); app.textContent = s.app;
+    const head = document.createElement('div'); head.className = 'si-step-head'; head.append(h, app);
+    const p = document.createElement('p'); p.textContent = o.text || '';
+    card.append(head, p);
+    if (o.label && o.run) { const go = document.createElement('button'); go.type = 'button'; go.className = 'si-step-go'; go.textContent = o.label; go.addEventListener('click', () => { closeCard(); o.run(); }); card.append(go); }
+    document.body.append(card);
+    const r = btn.getBoundingClientRect(), w = Math.min(300, innerWidth - 16);
+    card.style.width = w + 'px'; card.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    const below = r.bottom + 8, ch = card.offsetHeight;
+    card.style.top = (below + ch > innerHeight - 8 ? Math.max(8, r.top - ch - 8) : below) + 'px';
+    setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); }, 0);
+    const f = card.querySelector('button'); if (f) f.focus({ preventScroll: true });
+  }
+  function stepBar(here, opts) {
     const nav = document.createElement('nav');
-    nav.className = 'si-steps'; nav.setAttribute('aria-label', 'Studio steps');
-    for (const s of STEPS) {
+    nav.className = 'si-steps'; nav.setAttribute('aria-label', 'Studio steps: Music, Dance, Practise, Show');
+    STEPS.forEach((s, i) => {
       const b = document.createElement('button');
       b.type = 'button'; b.style.setProperty('--sc', s.c); b.dataset.step = s.id;
-      b.title = s.id === here ? `You're in ${s.app}` : `Open ${s.app}`;
+      b.title = s.id === here ? `Step ${i + 1} of 4: you're in ${s.app}` : `Step ${i + 1} of 4: ${s.app}`;
       b.innerHTML = '<i></i>'; b.append(s.name);
       if (s.id === here) { b.classList.add('here'); b.setAttribute('aria-current', 'step'); }
-      else b.addEventListener('click', () => open && open(s.id, s));
+      b.addEventListener('click', () => {
+        if (typeof opts === 'function') { if (s.id !== here) opts(s.id, s); return; }
+        const o = (opts && opts[s.id]) || {};
+        showCard(b, s, s.id === here && !o.text ? { text: `You're here: step ${i + 1} of 4.` } : o);
+      });
       nav.append(b);
-    }
+    });
     return nav;
   }
 
-  root.SIMotion = { pop, flash, watchPages, watchValues, fader, faders, calm, stepBar, STEPS, reduced };
+  root.SIMotion = { pop, flash, watchPages, watchValues, fader, faders, calm, stepBar, closeStepCard: closeCard, STEPS, reduced };
 })(typeof window !== 'undefined' ? window : globalThis);

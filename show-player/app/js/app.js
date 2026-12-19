@@ -6042,6 +6042,15 @@
     const pending = await desk.pendingShow(); if (pending) { bootStep('show', pending.split(/[\\/]/).pop()); await openShow(pending); }
     bootStep('show', `${S.show.name || 'Untitled show'}, ${S.show.tracks.length} song${S.show.tracks.length === 1 ? '' : 's'}`);
     bootStep('controllers');
+    if (window.SIMotion && SIMotion.stepBar) { // studio step bar: where the show sits in Music, Dance, Practise, Show
+      const slot = $('stepSlot');
+      if (slot) slot.append(SIMotion.stepBar('show', {
+        music: { text: 'The music is made and cut in SI Music Editor. Its Save tab sends a .dance to the Choreography Workbook.' },
+        dance: { text: 'The dance is made in the Choreography Workbook. Use Share there, choose "The show", then add that .dance here. A newer copy updates the number and keeps your cues.', label: 'Add a .dance…', run: () => $('bAdd').click() },
+        practise: { text: 'Dancers practise with the SI Class Player on a phone, from a practice copy the teacher sends from the Workbook.' },
+        show: { text: "You're here: step 4 of 4. Add each number's .dance, set the order, then Show mode for the night." }
+      }));
+    }
     if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.set-pane, .tabpanel'); SIMotion.watchValues('.mono[id$="Txt"], #ovlOpTxt'); } // shared studio motion
     applySettings(); configureWp(); applyTheme(); applyFolds(); applyModes(); renderLp(); sdBoot(); if (S.settings.lpOn !== false) lp.start().then(renderLp).catch(() => {}); $('sUpdOn').checked = S.settings.updOn !== false;
     if (S.settings.sbRole === 'main') sbApply(true); else { if (S.settings.sbRole === 'backup' && S.settings.sbHost) sbApply(true); renderSb(); }

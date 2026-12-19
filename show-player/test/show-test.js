@@ -920,6 +920,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(dn.title === 'Spotlight Mix' && dn.cls === 'Jazz' && dn.dur === 12 && fs.existsSync(dn.path), `a .dance file adds its song with the dance name and style (${dn.title}, ${dn.cls}, ${dn.dur} s)`);
   ok(dn.cues.includes('1 note Intro') && dn.cues.includes('5 note Verse') && dn.cues.includes('9 stage Formation: Walk into V') && dn.props[0] === 'Chair A', `sections and formations come in as cues at the right times, and props too (${dn.cues.join(' | ')})`);
   ok((await win.textContent('.banner[data-id=dance-import]')).includes('has no music inside'), 'a .dance file saved without music says how to fix it');
+  // studio step bar: Show is the step we're on; Dance explains where .dance files come from
+  const bar = await win.evaluate(() => { const n = document.querySelector('#stepSlot .si-steps'); return n && { steps: [...n.querySelectorAll('button')].map(b => b.textContent), here: n.querySelector('.here') && n.querySelector('.here').textContent, shown: n.offsetParent !== null }; });
+  ok(bar && bar.steps.join() === 'Music,Dance,Practise,Show' && bar.here === 'Show' && bar.shown, `the studio step bar shows Music, Dance, Practise, Show with Show lit (${bar && bar.steps.join()})`);
+  await win.click('#stepSlot [data-step=dance]'); await sleep(150);
+  const card = await win.evaluate(() => { const c = document.querySelector('.si-step-card'); return c && { text: c.textContent, go: c.querySelector('.si-step-go') && c.querySelector('.si-step-go').textContent }; });
+  ok(card && card.text.includes('Choreography Workbook') && card.go === 'Add a .dance…', `a click on Dance says where the .dance comes from, with an add button (${card && card.go})`);
+  await win.keyboard.press('Escape'); await sleep(100);
+  ok(await win.evaluate(() => !document.querySelector('.si-step-card')), 'Escape closes the step card');
   await sp(() => { document.querySelectorAll('.banner').forEach(b => b.remove()); const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.stopNow(false); SP.cueNext(t.id); });
   await sleep(400); await sp(() => SP.go());
   await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight' && SP.active.time > 0.5, null, 8000);
