@@ -146,11 +146,30 @@
   const freeDeck = () => decks.find(d => d !== active && !(S.live.xfade && S.live.xfade.from === d)) || decks.find(d => d !== active);
 
   /* ---------- settings ---------- */
-  function applySettings() {
-    E.apply(S.settings);
+  /** The settings for the song about to play or playing: when the SI Music Editor already put SI Audio Fixer or SI Mid
+   *  Verb into its music (t.processed, see DANCE-FORMAT.md), those are turned off for it, so they aren't added twice.
+   *  Every other song gets the teacher's settings as they are. */
+  function soundFor(t) {
+    const p = t && t.processed; if (!p) return S.settings;
+    return { ...S.settings, fx: p.fixer ? { ...(S.settings.fx || {}), on: false } : S.settings.fx, verb: p.verb ? { ...(S.settings.verb || {}), on: false } : S.settings.verb };
+  }
+  let soundTrack = null, soundSkip = null;   // the song the effects were last set for, and what was turned off for it
+  const skipKey = t => { const p = t && t.processed; return p && (p.fixer || p.verb) ? `${!!p.fixer}${!!p.verb}` : null; };
+  function applySettings(t) {
+    if (t !== undefined) soundTrack = t; else soundTrack = active && active.track ? active.track : soundTrack;
+    soundSkip = skipKey(soundTrack);
+    E.apply(soundFor(soundTrack));
+    renderFxSkip();
     syncMaster();
     fillerBus.gain.value = E.db2g(S.show.fillerOpts.levelDb);
     if (active && active.track) E.ramp(active.trim.gain, E.db2g(gainFor(active.track)), 0.3);
+  }
+  /** Says in the effects panel when the song playing already has the Fixer or Verb in it, so it's off for that song. */
+  function renderFxSkip() {
+    const p = (soundTrack && soundTrack.processed) || {}, name = soundTrack ? label(soundTrack) : '';
+    const put = (id, on, what) => { const el = $(id); if (!el) return; el.hidden = !on; if (on) el.textContent = `Off for "${name}": the SI Music Editor already put ${what} into this song. It comes back on for the next song that doesn't have it.`; };
+    put('fxSkip', !!p.fixer, 'the Audio Fixer' + (typeof p.fixer === 'string' ? ` (${p.fixer})` : ''));
+    put('vbSkip', !!p.verb, 'the Mid Verb' + (typeof p.verb === 'string' ? ` (${p.verb})` : ''));
   }
   let settingsTimer = 0;
   function saveSettings() { clearTimeout(settingsTimer); settingsTimer = setTimeout(() => desk.writeSettings(S.settings).catch(oops), 400); }
@@ -171,7 +190,7 @@
     const base = info.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/^\d{1,3}[\s.\-]+/, '').trim();
     return { id: uid(), path: info.path, name: info.name, title: base || info.name, dance: '', cls: '', notes: '', type: isVideo(info.name) ? 'video' : 'audio',
       transition: S.settings.defTrans, xfade: S.settings.xfade, trimDb: 0, startAt: 0, endAt: 0, fadeIn: 0, fadeOut: 0, enabled: true, showProps: true, props: [], cues: [],
-      sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true };
+      sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true, processed: info.processed || null };
   }
   async function addFiles(list, where = 'show', index = null) {
     const picked = (list || []).filter(i => i && i.exists !== false && i.path);
@@ -198,7 +217,7 @@
     infos = infos.filter(i => {
       const m = metaFor.get(i.path), id = m && m.counts && m.counts.uid; if (!id) return true;
       const old = [...tracks(), ...S.show.filler].find(x => x.counts && x.counts.uid === id); if (!old) return true;
-      Object.assign(old, { path: i.path, name: i.name, sig: { size: i.size, mtime: i.mtime }, an: null, duration: 0, _fresh: true, dance: m.dance, cls: m.cls || old.cls, title: m.title || old.title, counts: m.counts });
+      Object.assign(old, { path: i.path, name: i.name, sig: { size: i.size, mtime: i.mtime }, an: null, duration: 0, _fresh: true, dance: m.dance, cls: m.cls || old.cls, title: m.title || old.title, counts: m.counts, processed: m.processed || i.processed || null });
       old.props = m.props.map(text => ({ id: uid(), text }));
       if (m.cues.length) old.cues = old.cues.filter(c => !c.fromDance).concat(m.cues.map(c => ({ id: uid(), ...c }))).sort((a, b) => a.t - b.t);
       queueAnalysis(old); updated++; return false;
@@ -206,7 +225,7 @@
     if (!infos.length) { changed(); renderLists(); renderInspector(); toast(`Updated ${updated} dance${updated > 1 ? 's' : ''} already in the show (same place, transition and trims). Measuring loudness…`); return; }
     const made = infos.map(i => {
       const t = makeTrack(i), m = metaFor.get(i.path);
-      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; if (m.counts) t.counts = m.counts; }
+      if (m) { t.dance = m.dance; t.cls = m.cls; t.title = m.title || t.title; t.props = m.props.map(text => ({ id: uid(), text })); t.cues = m.cues.map(c => ({ id: uid(), ...c })); t.fromDance = true; if (m.counts) t.counts = m.counts; t.processed = m.processed || t.processed; }
       return t;
     });
     if (where === 'show') {
@@ -320,6 +339,7 @@
       preload = { deck: null, id: null, promise: null };
       const outgoing = active;
       E.ramp(deck.trim.gain, E.db2g(gainFor(t)), 0.01);
+      if (skipKey(t) !== soundSkip) { applySettings(t); if (t.processed) log('effects off for this song: already in the music', label(t), SIProcessed.describe(t.processed)); } else { soundTrack = t; renderFxSkip(); }
       // The new song must be playing before the old one is touched: if it can't start, the old one carries on.
       await deck.play(1, xfade > 0 ? xfade : fadeIn);
       deck._tail = 1; // its own fade out (see tick) starts from full
@@ -618,6 +638,7 @@
       return h('li', { class: cls.join(' '), 'data-id': t.id, draggable: 'true', title: t.path },
         h('span', { class: 'n' }, mark ? icon(mark, 'mark') : null, t.enabled ? String(n) : '–'),
         h('span', { class: 't1' }, label(t), t.type === 'video' ? h('span', { class: 'badge v', style: 'margin-left:6px' }, icon('film'), 'VIDEO') : null, cantShow(t) ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)', title: `This is ${CODEC_NAMES[t.vcodec] || t.vcodec} video, which this computer can't play. Convert it in Preflight.` }, "CAN'T PLAY") : null, t.missing ? h('span', { class: 'badge', style: 'margin-left:6px;color:var(--warn)' }, 'MISSING') : null,
+          t.processed ? h('span', { class: 'badge fxdone', style: 'margin-left:6px', title: `The SI Music Editor already put ${SIProcessed.describe(t.processed)} into this song, so this app turns its own off while it plays.` }, 'FX IN SONG') : null,
           t.cues && t.cues.length ? h('span', { class: 'badge cq', title: `${t.cues.length} cue${t.cues.length === 1 ? '' : 's'}: ` + [...t.cues].sort((a, b) => a.t - b.t).slice(0, 8).map(c => `${fmt(c.t)} ${c.text || CT[c.type]}`).join(', ') + (t.cues.length > 8 ? '…' : '') }, icon('flag'), String(t.cues.length)) : null),
         h('span', { class: 't2' }, t.dance ? t.title : (t.cls || t.name)),
         h('span', { class: 'meta' }, h('span', { class: 'len' }, h('b', { class: 'eta', 'data-eta': t.id, title: 'Estimated clock time this song starts, if the show runs straight through from now' }), fmt(effLen(t))), h('span', { class: 'tr' }, TRI[t.transition] ? icon(TRI[t.transition]) : null, TRS[t.transition] || ''), h('span', { title: 'Volume change to even it out' }, g)),
@@ -6107,7 +6128,7 @@
   window.addEventListener('beforeunload', () => { snapshot(); autosave(); });
 
   // for automated tests
-  window.SP = { S, E, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
+  window.SP = { S, E, soundFor, get soundTrack() { return soundTrack; }, lp, helpTopic, openHelp, checkEffects, updateEffects, fxModRender, sdS, sdu, songEd, sdSnapshot, sdAction, fx, verbRender, rq, rqs, rqRefit, rqRender, rqMeasure, rqClear, rqCall, rqFlip, rqPolarity, RQ_TARGETS, RQ_PRESETS, FX_PRESETS, roomSave, roomLoad, renderRooms, fxMigrate, fxRender, fxClone, parseMicCal, micProfileFor, micCorrAt, renderMicProfiles, applyModes, setShowMode, renderInspector, renderLists, sbS, sbApply, sbTakeOver, sbLoadShow, checkUpdates, upd, runSheetHTML, foldToggle, drawCamFrame, camStreamWanted, updateOutTimes, startBreak, endBreak, addBreak, removeBreak, breakAfter, cam, camStart, camStop, camLiveNow, ovl, overlayData, updateOverlay, OVL_PRESETS, spec, scope, renderScope, ctx, ctxClose, trackMenu, vu, playNow, moveTrack, removeTrack, geqMarkText, renderGeqSettings, reh, rehearse, glitch, glitchStep, glitchQuiet, enc, loadEncoders, chosenEncoder, streamer, lowerQuality, runSpeedTest, recommendQ, checkOutput, switchToBackup, decks, videoCaps, testVideoCaps, cantShow, findCodec, gfx, chat, etaTimes, health, sys, runHealth, sysLag: () => sys.lag, applyTheme, streamTarget, openSettings, drawCard, videoOut: () => outWin, outFeed, streamStart, streamStop, streamer, trimSilence, collectFiles, syncMaster, updateText, closeCuePop, restart, resetShow, applySettings, openVideoDialog, get active() { return active; }, go, fadeToNext, fadeOut, stopNow, pause, cueNext, fireHot, addFiles, runPreflight, save, openShow, loadShow,
     fillerPlay, fillerFadeOut, fillerState, buildStatus, buildProgram, showRemaining, gainFor, nextAfter, setHotFile, hotBuffers, E, queue: () => queue.length + (analysing ? 1 : 0),
     web, webRows, webSnap, webOurs, webCheck, webCueChanges, openWeb, sm, smS, smStart, smStop, smRender, smOnMsg, smApplyTouch, smBaseline };
 

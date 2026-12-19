@@ -969,6 +969,29 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await win.click('#askNo'); await sleep(150);
   ok(await sp(() => SP.S.show.tracks.length >= 6) && !(await win.isVisible('#dlgAsk')), 'Cancel leaves the playlist as it was');
   await win.evaluate(() => { window.confirm = () => true; });
+  { // a song the SI Music Editor saved with its Fixer and Verb already in it: ours turn off for it, and back on after
+    await sp(() => { SP.stopNow(false); SP.S.settings.fx = { ...(SP.S.settings.fx || {}), on: true }; SP.S.settings.verb = { ...(SP.S.settings.verb || {}), on: true }; });
+    const danceFx = mkDance('Spotlight v3.dance', true, { updated: 3, audio: { name: 'Spotlight Mix.wav', duration: 12, processed: { fixer: 'Gentle Music Master', verb: 'Studio Booth', by: 'si-music-editor' } } });
+    await sp(async p => SP.addFiles(await window.desk.statMedia(p), 'show'), [danceFx]);
+    await waitFor(() => SP.queue() === 0 && SP.S.show.tracks.some(t => t.dance === 'Spotlight' && t.processed), null, 20000);
+    const pr = await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'), s = SP.soundFor(t), o = SP.soundFor(SP.S.show.tracks.find(x => x !== t && !x.processed));
+      return { p: t.processed, fx: s.fx.on, verb: s.verb.on, otherFx: o.fx.on, otherVerb: o.verb.on, badge: !!document.querySelector('#plist .badge.fxdone') }; });
+    ok(pr.p && pr.p.fixer === 'Gentle Music Master' && pr.fx === false && pr.verb === false && pr.otherFx && pr.otherVerb && pr.badge,
+      `a song with the Editor's Fixer and Verb already in it plays with ours off, other songs keep them on (${JSON.stringify(pr)})`);
+    await sp(() => { const t = SP.S.show.tracks.find(t => t.dance === 'Spotlight'); SP.cueNext(t.id); }); await sleep(300); await sp(() => SP.go());
+    await waitFor(() => SP.S.live.state === 'playing' && SP.active.track.dance === 'Spotlight', null, 8000);
+    const note = await sp(() => ({ st: SP.soundTrack && SP.soundTrack.dance, fx: !document.getElementById('fxSkip').hidden && document.getElementById('fxSkip').textContent, vb: !document.getElementById('vbSkip').hidden }));
+    ok(note.st === 'Spotlight' && /already put the Audio Fixer/.test(note.fx) && note.vb, `the effects panel says why they are off for this song (${JSON.stringify(note)})`);
+    await sp(() => { SP.stopNow(false); SP.applySettings(null); });
+    ok(await sp(() => document.getElementById('fxSkip').hidden && document.getElementById('vbSkip').hidden), 'and the note goes with the song');
+    // and from a plain MP3 with the Editor's ID3 note
+    const id3 = (() => { const j = Buffer.from(JSON.stringify({ fixer: 'Gentle Music Master', by: 'si-music-editor' })), body = Buffer.concat([Buffer.from([3]), Buffer.from('SI_PROCESSED\0'), j]);
+      const fr = Buffer.concat([Buffer.from('TXXX'), Buffer.from([0, 0, body.length >> 7, body.length & 127]), Buffer.from([0, 0]), body]); const n = fr.length;
+      return Buffer.concat([Buffer.from('ID3'), Buffer.from([4, 0, 0, 0, 0, n >> 7, n & 127]), fr]); })();
+    const SIP = require(path.join(__dirname, '..', 'app', 'js', 'si-processed.js'));
+    const got = SIP.fromBytes(new Uint8Array(Buffer.concat([id3, Buffer.alloc(64)])));
+    ok(got && got.fixer === 'Gentle Music Master' && !got.verb, `the note is read from an MP3's ID3 tag too (${JSON.stringify(got)})`);
+  }
   await sp(() => { SP.stopNow(false); SP.S.show.tracks = SP.S.show.tracks.filter(t => t.dance !== 'Spotlight'); });
 
   // Drag a cue on the waveform while paused
