@@ -24,6 +24,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'showplayer-'));
+  const danceDir = path.join(tmp, 'SI Dance Files');   // stands in for Documents/SI Dance Files, the folder every studio app shares
   const media = path.join(tmp, 'media'); fs.mkdirSync(media);
   const ff = (name, args) => { const out = path.join(media, name); execFileSync(FFMPEG, ['-v', 'error', '-y', ...args, out]); return out; };
   const tone = (name, freq, db, sec) => ff(name, ['-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=${sec}:sample_rate=48000`, '-af', `volume=${db}dB,aformat=channel_layouts=stereo`]);
@@ -85,7 +86,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const app = await electron.launch({
     executablePath: require('electron'),
     args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--user-data-dir=${path.join(tmp, 'profile')}`],
-    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases`, SHOW_PLAYER_EFFECTS_URL: `${wpUrl}/fxrelease` }
+    env: { ...process.env, SHOW_PLAYER_DATA: path.join(tmp, 'data'), SHOW_PLAYER_MAXIMIZE: '1', SHOW_PLAYER_SD_PORT: String(sdPort), SHOW_PLAYER_NO_OPEN: '1', SHOW_PLAYER_STREAM_OUT: streamOut, SHOW_PLAYER_SELFTEST_GPU: '1', SHOW_PLAYER_SPEEDTEST_URL: `${wpUrl}/speedtest`, SHOW_PLAYER_UPDATE_URL: `${wpUrl}/releases`, SHOW_PLAYER_EFFECTS_URL: `${wpUrl}/fxrelease`, SI_DANCE_DIR: danceDir }
   });
   let win = await (async a => { for (let i = 0; i < 300; i++) { const w = a.windows().find(p => /index\.html/.test(p.url())); if (w) return w; await new Promise(r => setTimeout(r, 100)); } return a.firstWindow(); })(app); // the main window, not the startup splash
   const errors = []; const watch = w => w.on('pageerror', e => errors.push(e.message));
@@ -926,6 +927,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(card && card.text.includes('Choreography Workbook') && card.go === 'Add a .dance…', `a click on Dance says where the .dance comes from, with an add button (${card && card.go})`);
   await win.keyboard.press('Escape'); await sleep(100);
   ok(await win.evaluate(() => !document.querySelector('.si-step-card')), 'Escape closes the step card');
+  { // Add a .dance: the shared SI Dance Files folder is listed first, with "Look elsewhere…" for the usual picker
+    fs.mkdirSync(path.join(danceDir, 'Saturday class'), { recursive: true });
+    fs.copyFileSync(mkDance('Folder Dance.dance', true, { uid: 'folder-1', title: 'Folder Dance' }), path.join(danceDir, 'Saturday class', 'Folder Dance.dance'));
+    await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async (_w, o) => { global.lastOpenAt = o.defaultPath; return { canceled: true, filePaths: [] }; }; });
+    await win.click('#bAddDance'); await win.waitForSelector('dialog.si-files .si-files-row', { timeout: 10000 });
+    const rows = await win.$$eval('dialog.si-files .si-files-name', r => r.map(x => x.textContent));
+    ok(rows.length === 1 && rows[0] === 'Folder DanceSaturday class', `Add a .dance lists the SI Dance Files folder first, with its class folders (${rows.join(', ')})`);
+    await win.click('dialog.si-files [data-a="browse"]'); await sleep(300);
+    ok(await app.evaluate(() => global.lastOpenAt) === danceDir, '"Look elsewhere…" opens the usual picker, starting in SI Dance Files');
+    await sp(() => { window.__conf = window.confirm; window.confirm = () => false; });
+    await win.click('#bAddDance'); await win.waitForSelector('dialog.si-files .si-files-row', { timeout: 10000 });
+    await win.dblclick('dialog.si-files .si-files-row');
+    await waitFor(() => SP.queue() === 0 && SP.S.show.tracks.some(t => t.dance === 'Folder Dance'), null, 20000);
+    ok(true, 'a .dance chosen from the folder is added to the show');
+    await sp(() => { window.confirm = window.__conf; SP.S.show.tracks = SP.S.show.tracks.filter(t => t.dance !== 'Folder Dance'); });
+  }
   { // the Music Editor's magnifying glass: shows while the waveform is held, goes on release (held at the very start so nothing moves)
     const b = await win.locator('#wave').boundingBox();
     await win.mouse.move(b.x + 1, b.y + b.height / 2); await win.mouse.down(); await sleep(250);
