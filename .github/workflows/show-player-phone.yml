@@ -1,0 +1,203 @@
+name: Recital Show Player phone build
+# The phone app (show-player-mobile/): the desktop app's show page in a Capacitor app for Android and iPhone.
+# Tests the page as a phone, builds an Android APK and an unsigned iPhone .ipa, and publishes them as a prerelease
+# tagged phone-v<version>-build<run>. The desktop app's update check only looks at show-v… tags, so these are never
+# offered to the desktop app as an update.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths: ['show-player-mobile/**', 'show-player/app/**', '.github/workflows/show-player-phone.yml']
+permissions:
+  contents: write
+defaults:
+  run:
+    working-directory: show-player-mobile
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: show-player-mobile/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Test the phone page (390 x 844, touch)
+        run: SHOTS=shots npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screenshots
+          path: show-player-mobile/shots/*.png
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: show-player-mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: node tools/build-www.js
+        env:
+          PHONE_BUILD: ${{ github.run_number }}
+      - run: npx cap add android
+      - name: SI Dance Files plugin
+        run: node tools/android-setup.js
+      - name: App icon and splash
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#1A1F33' --iconBackgroundColorDark '#1A1F33' --splashBackgroundColor '#0E1119' --splashBackgroundColorDark '#0E1119'
+      - name: Version
+        run: |
+          V=$(node -p "require('./package.json').version")
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]+\"/versionName \"$V\"/" android/app/build.gradle
+          grep -E 'versionCode|versionName' android/app/build.gradle
+      - run: npx cap sync android
+      - name: Build the APK
+        working-directory: show-player-mobile/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Name it
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p dist && cp android/app/build/outputs/apk/debug/app-debug.apk "dist/recital-show-player-phone-$V-build${{ github.run_number }}.apk"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: show-player-mobile/dist/*.apk
+
+  android-smoke:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: show-player-mobile/dist
+      - name: Enable KVM
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the app in an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: show-player-mobile
+          script: ./tools/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-smoke
+          path: |
+            show-player-mobile/android-smoke.png
+            show-player-mobile/android-logcat.txt
+
+  ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: show-player-mobile/package-lock.json
+      - name: Newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); echo "Using $X"; sudo xcode-select -s "$X"; xcodebuild -version
+      - run: npm ci
+      - run: node tools/build-www.js
+        env:
+          PHONE_BUILD: ${{ github.run_number }}
+      - run: npx cap add ios
+      - name: App icon and splash
+        run: npx capacitor-assets generate --ios --splashBackgroundColor '#0E1119' --splashBackgroundColorDark '#0E1119'
+      - name: Keep playing with the screen locked; show saved shows in the Files app; version
+        run: |
+          P=ios/App/App/Info.plist
+          V=$(node -p "require('./package.json').version")
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$P" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$P"
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$P" || /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" "$P"
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$P" || /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$P"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $V" "$P" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$P" || true
+          sed -i '' -E "s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = $V;/; s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/" ios/App/App.xcodeproj/project.pbxproj
+      - run: npx cap sync ios
+      - name: Build (unsigned)
+        working-directory: show-player-mobile/ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then SRC="-workspace App.xcworkspace"; else SRC="-project App.xcodeproj"; fi
+          xcodebuild $SRC -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          test -d build/Build/Products/Release-iphoneos/App.app
+      - name: Package the .ipa
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p dist/Payload && cp -R ios/App/build/Build/Products/Release-iphoneos/App.app dist/Payload/
+          (cd dist && zip -qry "recital-show-player-phone-$V-build${{ github.run_number }}-unsigned.ipa" Payload && rm -rf Payload)
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: show-player-mobile/dist/*.ipa
+
+  release:
+    needs: [android-smoke, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "v=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          path: show-player-mobile/dist
+          pattern: '{android-apk,ios-ipa,phone-screenshots,android-smoke}'
+          merge-multiple: true
+      - name: Checksums
+        run: (cd dist && sha256sum *.apk *.ipa > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: phone-v${{ steps.ver.outputs.v }}-build${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Recital Show Player for phones ${{ steps.ver.outputs.v }} (build ${{ github.run_number }}, ${{ github.ref_name }})
+          prerelease: true
+          make_latest: false
+          files: |
+            show-player-mobile/dist/*.apk
+            show-player-mobile/dist/*.ipa
+            show-player-mobile/dist/03-show-playing.png
+            show-player-mobile/dist/android-smoke.png
+            show-player-mobile/dist/SHA256SUMS.txt
+          body: |
+            **Recital Show Player for Android and iPhone** (test build from `${{ github.ref_name }}`).
+
+            **Android:** download the **.apk** below on the phone and open it. Android asks to allow installing from your browser or Files app the first time; allow it, then tap Install.
+
+            **iPhone:** the **.ipa** is not signed by Apple yet, so the iPhone won't install it directly. Install it with a sideloading tool that signs it with your own Apple ID (for example AltStore or Sideloadly), or wait for the signed TestFlight version.
+
+            What works on the phone: the playlist, GO, fades, crossfades, cues, props, hot sounds, pre-show music, Show mode, Audio Fixer, EQ and the safety limiter, .dance files from the Choreography Workbook, and .recital shows from the desktop app (songs are matched by file name).
+            Desktop only: the projector video window, live streaming, the WordPress phones page, Stream Deck and Launchpad, the backup laptop and Room EQ measuring.
+      - name: Keep only the newest build of each phone version (so the releases list stays short; the desktop app's update check reads the newest 20)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOW="phone-v${{ steps.ver.outputs.v }}-build${{ github.run_number }}"
+          gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -E "^phone-v${{ steps.ver.outputs.v }}-build[0-9]+$" | grep -vx "$NOW" | while read -r t; do
+            echo "Removing older $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          done
