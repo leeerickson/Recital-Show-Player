@@ -192,6 +192,15 @@
       transition: S.settings.defTrans, xfade: S.settings.xfade, trimDb: 0, startAt: 0, endAt: 0, fadeIn: 0, fadeOut: 0, enabled: true, showProps: true, props: [], cues: [],
       sig: { size: info.size, mtime: info.mtime }, an: null, duration: 0, _fresh: true, processed: info.processed || null };
   }
+  // Adding a .dance: the SI Dance Files folder every studio app saves to comes first; "Look elsewhere…" opens the usual picker.
+  async function addDance() {
+    if (!window.SIFiles || !desk.listDance) return addFiles(await desk.chooseMedia(), 'show');
+    const r = await SIFiles.pick({ title: 'Add a .dance file', list: desk.listDance, reveal: desk.revealDance });
+    if (!r) return;
+    if (r.browse) return addFiles(await desk.chooseDance(), 'show');
+    const info = await desk.danceInfo(r.file.path);
+    if (info) addFiles([info], 'show');
+  }
   async function addFiles(list, where = 'show', index = null) {
     const picked = (list || []).filter(i => i && i.exists !== false && i.path);
     if (!picked.length) return;
@@ -2305,6 +2314,7 @@
   on('bSave', 'click', () => save());
   on('showName', 'input', e => { S.show.name = e.target.value; changed(); });
   on('bAdd', 'click', async () => addFiles(await desk.chooseMedia(), 'show'));
+  on('bAddDance', 'click', () => addDance());
   on('bAddFill', 'click', async () => addFiles(await desk.chooseMedia('Add pre-show and intermission music'), 'filler'));
   desk.onIncomingShow(safe(p => openShow(p)));
   /* ---------- help guide ----------
@@ -6107,7 +6117,7 @@
       const slot = $('stepSlot');
       if (slot) slot.append(SIMotion.stepBar('show', {
         music: { text: 'The music is made and cut in SI Music Editor. Its Save tab sends a .dance to the Choreography Workbook.' },
-        dance: { text: 'The dance is made in the Choreography Workbook. Use Share there, choose "The show", then add that .dance here. A newer copy updates the number and keeps your cues.', label: 'Add a .dance…', run: () => $('bAdd').click() },
+        dance: { text: 'The dance is made in the Choreography Workbook. Use Share there, choose "The show", then add that .dance here. A newer copy updates the number and keeps your cues.', label: 'Add a .dance…', run: () => addDance() },
         practise: { text: 'Dancers practise with the SI Class Player on a phone, from a practice copy the teacher sends from the Workbook.' },
         show: { text: "You're here: step 4 of 4. Add each number's .dance, set the order, then Show mode for the night." }
       }));

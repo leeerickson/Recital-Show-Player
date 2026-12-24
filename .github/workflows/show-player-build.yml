@@ -180,6 +180,9 @@ jobs:
           path: show-player/dist/*.dmg
   release:
     needs: [windows, mac]
+    # Only main and show-v tags publish: the app offers every release as an update, so a branch build keeps its
+    # files as workflow artifacts instead.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/show-v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

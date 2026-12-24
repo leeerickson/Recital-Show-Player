@@ -96,3 +96,29 @@
   .si-studio .btn:not(:disabled):hover, .si-studio .btn:not(:disabled):active{transform:none}
 }
 .si-calm .si-glow, .si-calm .si-float, .si-calm.si-studio .chip, .si-calm.si-studio .pill{animation:none !important}
+
+/* SI Files (si-files.js): the "Open a .dance file" window, listing the shared SI Dance Files folder first */
+.si-files{width:min(560px, 94vw); max-height:min(620px, 88vh); padding:0; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink);
+  box-shadow:0 24px 60px rgba(0,0,0,.45); display:flex; flex-direction:column; overflow:hidden}
+.si-files:not([open]){display:none}
+.si-files::backdrop{background:rgba(9,11,17,.6); backdrop-filter:blur(3px)}
+.si-files-head{display:flex; align-items:baseline; gap:10px; padding:14px 16px 10px; border-top:4px solid var(--app)}
+.si-files-head b{font-size:15px}
+.si-files-where{font-size:12px; color:var(--muted); margin-left:auto}
+.si-files-where:not(:empty)::before{content:"📁 "}
+.si-files-find{margin:0 16px 8px; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font:inherit}
+.si-files-list{flex:1; min-height:150px; overflow:auto; margin:0 10px; padding:4px; border:1px solid var(--line); border-radius:10px; background:color-mix(in srgb, var(--surface-2) 60%, transparent); outline:none}
+.si-files-list:focus-visible{border-color:var(--app)}
+.si-files-row{display:grid; grid-template-columns:22px 1fr auto auto; gap:10px; align-items:center; padding:7px 9px; border-radius:8px; cursor:pointer; transition:background .15s}
+.si-files-row:hover{background:color-mix(in srgb, var(--ink) 5%, transparent)}
+.si-files-row.on{background:color-mix(in srgb, var(--app) 22%, transparent); box-shadow:inset 3px 0 0 var(--app)}
+.si-files-ic{width:18px; height:22px; border-radius:3px 7px 3px 3px; background:linear-gradient(160deg, var(--tape-2), var(--tape-4)); box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.si-files-name{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600}
+.si-files-name small{display:block; font-weight:400; font-size:11px; color:var(--muted)}
+.si-files-when, .si-files-size{font-size:12px; color:var(--muted); white-space:nowrap}
+.si-files-size{min-width:52px; text-align:right}
+.si-files-empty{padding:24px 16px; text-align:center; color:var(--muted); line-height:1.5}
+.si-files-empty .btn{margin-top:12px}
+.si-files-note{padding:8px 16px 0; font-size:12px; color:var(--muted)}
+.si-files-acts{display:flex; gap:8px; align-items:center; padding:12px 16px 14px}
+.si-studio .si-files[open]{animation:si-in .26s var(--si-ease)}
