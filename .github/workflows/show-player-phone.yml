@@ -52,6 +52,8 @@ jobs:
         env:
           PHONE_BUILD: ${{ github.run_number }}
       - run: npx cap add android
+      - name: SI Dance Files plugin
+        run: node tools/android-setup.js
       - name: App icon and splash
         run: npx capacitor-assets generate --android --iconBackgroundColor '#1A1F33' --iconBackgroundColorDark '#1A1F33' --splashBackgroundColor '#0E1119' --splashBackgroundColorDark '#0E1119'
       - name: Version

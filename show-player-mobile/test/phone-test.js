@@ -181,6 +181,30 @@ const server = http.createServer((req, res) => {
     const jt = await sp(() => { const t = SP.S.show.tracks.find(x => x.dance === 'Junior Hip Hop'); return { cues: t.cues.length, props: t.props.map(p => p.text), uid: t.counts && t.counts.uid, path: t.path }; });
     ok(jt.cues === 3 && jt.props[0] === '4 chairs' && jt.uid === 'dance-123' && jt.path.startsWith('phone:/'), 'a .dance file brings its song, cues, props and counts', JSON.stringify(jt));
 
+    // Add a .dance: the SI Dance Files folder first, then "Look elsewhere…"
+    await page.tap('#bAddDance');
+    await page.waitForSelector('dialog.si-files[open] .si-files-row', { timeout: 5000 });
+    ok(await page.isVisible('dialog.si-files >> text=Junior Hip Hop'), 'Add a .dance lists the SI Dance Files folder first');
+    ok(await page.evaluate(() => { const d = document.querySelector('dialog.si-files').getBoundingClientRect(); return d.width <= innerWidth + 1 && d.height <= innerHeight + 1; }), 'the .dance list fills the phone screen');
+    await shot('07b-dance-folder');
+    const nBefore = await sp(() => SP.S.show.tracks.length);
+    await page.tap('dialog.si-files .si-files-row');
+    await page.tap('dialog.si-files [data-a="open"]');
+    await page.waitForSelector('#dlgAsk[open]', { timeout: 5000 }); await page.click('#askYes');
+    await page.waitForTimeout(800);
+    ok(await sp(() => SP.S.show.tracks.length) === nBefore, 'opening it from the folder updates the dance already in the show');
+    await page.tap('#bAddDance');
+    await page.waitForSelector('dialog.si-files[open]');
+    const dance2 = zip(path.join(tmp, 'Senior Lyrical.dance'), [['project.json', Buffer.from(JSON.stringify({ ...project, project: { ...project.project, title: 'Senior Lyrical', uid: 'dance-456' } })), true], ['media/audio.wav', fs.readFileSync(wav(path.join(tmp, 'b.wav'), 370, 12)), false]]);
+    await pickFiles(() => page.tap('dialog.si-files [data-a="browse"]'), [dance2]);
+    await page.waitForSelector('#dlgAsk[open]', { timeout: 5000 }); await page.click('#askNo');
+    await page.waitForFunction(() => SP.S.show.tracks.some(t => t.dance === 'Senior Lyrical'), null, { timeout: 10000 });
+    ok(true, '"Look elsewhere…" opens the phone\'s file picker');
+    await page.tap('#bAddDance');
+    await page.waitForSelector('dialog.si-files[open] .si-files-row');
+    ok(await page.isVisible('dialog.si-files >> text=Senior Lyrical'), 'a .dance from elsewhere is in the folder list next time');
+    await page.tap('dialog.si-files [data-a="cancel"]');
+
     // settings fit the phone
     await page.tap('.ph-tabs [data-ph="show"]');
     await page.tap('#bSettings');

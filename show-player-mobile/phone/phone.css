@@ -118,6 +118,10 @@ body.phone .row.ph-lift{opacity:.55; outline:2px solid var(--accent); outline-of
   body.phone .dlg-grid{grid-template-columns:1fr!important}
   body.phone .span2{grid-column:auto!important}
   body.phone .cuepop{bottom:auto; top:calc(env(safe-area-inset-top) + 70px)}
+  body.phone dialog.si-files{width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border-radius:0; border:0; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom)}
+  body.phone .si-files-row{padding:12px 9px}
+  body.phone .si-files-acts{flex-wrap:wrap}
+  body.phone .si-files-acts .btn{min-height:42px}
   body.phone .ctx{min-width:0; width:calc(100vw - 24px); left:12px!important; right:12px; max-height:70dvh; overflow:auto}
   body.phone .ctx button{min-height:42px}
 

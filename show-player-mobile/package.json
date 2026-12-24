@@ -1,7 +1,7 @@
 {
   "name": "recital-show-player-phone",
   "productName": "Recital Show Player",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Recital Show Player for Android and iPhone: the desktop app's show page in a phone app.",
   "license": "GPL-3.0-only",
   "private": true,

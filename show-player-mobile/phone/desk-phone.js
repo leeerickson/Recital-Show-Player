@@ -173,6 +173,87 @@
     } catch (err) { console.error('.dance import', err); return { error: "The file couldn't be read. It may be damaged." }; }
   }
 
+  /* ---------- SI Dance Files: the one folder every studio app saves .dance files to and looks in first ----------
+   * (DANCE-FORMAT.md, "Where .dance files live"). Android: Documents/SI Dance Files, shared by all the SI apps,
+   * through the SIDanceFolder plugin (asks once to allow the folder; si-files.js wraps it). iPhone: apps can't
+   * share a folder, so it's this app's own Documents/SI Dance Files (seen in the Files app under "Show Player").
+   * In a browser (tests) it's the .dance files kept in the app's storage. A .dance added from somewhere else gets a
+   * copy in the folder, so it's there next time. */
+  const DANCE_DIR = 'SI Dance Files';
+  const danceSeen = new Map(); // path from the list -> the file's entry
+  const androidFolder = () => (window.SIFiles && SIFiles.android && SIFiles.android()) || null;
+  const iosFs = () => (platform === 'ios' && plugin('Filesystem')) || null;
+  async function listDance() {
+    danceSeen.clear();
+    const and = androidFolder();
+    if (and) {
+      const r = await and.list();
+      if (r.allow) return r;
+      for (const f of r.files) { f.path = f.uri; danceSeen.set(f.uri, f); }
+      return r;
+    }
+    const fsp = iosFs();
+    if (fsp) {
+      await fsp.mkdir({ path: DANCE_DIR, directory: 'DOCUMENTS', recursive: true }).catch(() => {});
+      const files = [];
+      const scan = async (dir, sub) => {
+        let ents = [];
+        try { ents = (await fsp.readdir({ path: dir, directory: 'DOCUMENTS' })).files || []; } catch (_) { return; }
+        for (const e of ents) {
+          const name = typeof e === 'string' ? e : e.name;
+          if (!name || name.startsWith('.')) continue;
+          if (e.type === 'directory') { if (!sub) await scan(dir + '/' + name, name); continue; }
+          if (!/\.dance$/i.test(name)) continue;
+          const f = { name: name.replace(/\.dance$/i, ''), path: 'iosdance:/' + dir + '/' + name, folder: sub || '', size: e.size || 0, mtime: e.mtime || 0, file: dir + '/' + name };
+          files.push(f); danceSeen.set(f.path, f);
+        }
+      };
+      await scan(DANCE_DIR, '');
+      files.sort((a, b) => b.mtime - a.mtime);
+      return { dir: 'On this iPhone › Show Player › ' + DANCE_DIR, files };
+    }
+    await ready;
+    const files = [...meta.values()].filter(m => /\.dance$/i.test(m.name)).map(m => ({ name: m.name.replace(/\.dance$/i, ''), path: pathOf(m), folder: '', size: m.size, mtime: m.mtime }));
+    files.sort((a, b) => b.mtime - a.mtime);
+    return { dir: 'This app › ' + DANCE_DIR, files };
+  }
+  // A file chosen in the list, brought into the app's storage like any picked file.
+  async function danceInfo(p) {
+    const f = danceSeen.get(p);
+    if (isOurs(p)) return info(p);
+    if (!f) return null;
+    let blob;
+    const and = androidFolder();
+    if (and && f.uri) blob = await and.file(f);
+    else if (iosFs() && f.file) {
+      const { uri } = await iosFs().getUri({ path: f.file, directory: 'DOCUMENTS' });
+      try { blob = await (await fetch(Cap.convertFileSrc(uri))).blob(); }
+      catch (_) { const r = await iosFs().readFile({ path: f.file, directory: 'DOCUMENTS' }); blob = new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))]); }
+    }
+    if (!blob) return null;
+    return info(await keep(blob, f.name + '.dance', f.mtime || Date.now()));
+  }
+  // A .dance from somewhere else: keep a copy in the folder (Android only once the folder is allowed, so this never
+  // pops up the phone's folder picker by itself).
+  async function copyToDanceFolder(file) {
+    try {
+      const and = androidFolder();
+      if (and) { const st = await and.status(); if (st && st.allowed) await and.save(file.name, file); return; }
+      const fsp = iosFs();
+      if (fsp) {
+        const u8 = new Uint8Array(await file.arrayBuffer()); let b = '';
+        for (let i = 0; i < u8.length; i += 0x8000) b += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        await fsp.writeFile({ path: DANCE_DIR + '/' + file.name.replace(/[\\/:*?"<>|]+/g, ' '), data: btoa(b), directory: 'DOCUMENTS', recursive: true });
+      }
+    } catch (err) { log('copy to SI Dance Files failed', String(err && err.message || err)); }
+  }
+  async function chooseDance() {
+    const files = await pick({ accept: '.dance,application/zip,application/octet-stream', multiple: true, title: 'Add a .dance file' });
+    const out = await keepPicked(files, f => /\.dance$/i.test(f.name));
+    for (const f of files) if (/\.dance$/i.test(f.name)) copyToDanceFolder(f);
+    return out;
+  }
+
   /* ---------- shows ---------- */
   // A show is kept on the phone under its name ("phoneshow:/Spring Recital"). A .recital file from the desktop app
   // can be opened too: its songs are matched by file name with the music already on the phone.
@@ -267,12 +348,13 @@
     bootStep: no,
     bootDone: () => {
       document.documentElement.classList.add('booted');
-      const have = ['App', 'KeepAwake', 'Filesystem', 'Browser'].map(n => n + '=' + !!(native && Cap.isPluginAvailable && Cap.isPluginAvailable(n)));
+      const have = ['App', 'KeepAwake', 'Filesystem', 'Browser', 'SIDanceFolder'].map(n => n + '=' + !!(native && Cap.isPluginAvailable && Cap.isPluginAvailable(n)));
       console.log(`[phone] ready ${platform} ${VERSION} native=${native} ${have.join(' ')}`); // the Android smoke test looks for this
     },
     openHelp: section => { if (window.PhoneUI) PhoneUI.help(section); },
     sdEnable: no, sdState: no, sdInstall: notHere, onSdStatus: no, onSdAction: no,
-    chooseMedia: async title => keepPicked(await pick({ accept: MEDIA_ACCEPT, multiple: true, title: title || 'Add music or video' })),
+    chooseMedia: async title => { const files = await pick({ accept: MEDIA_ACCEPT, multiple: true, title: title || 'Add music or video' }); for (const f of files) if (/\.dance$/i.test(f.name)) copyToDanceFolder(f); return keepPicked(files); },
+    chooseDance, listDance, danceInfo, revealDance: null,
     statMedia: async paths => Promise.all((paths || []).map(info)),
     chooseImage: async () => { const [f] = await pick({ accept: 'image/*' }); return f ? keep(f, f.name, f.lastModified) : null; },
     videoCodec: async files => { const o = {}; for (const f of files || []) o[f] = null; return o; },

@@ -15,7 +15,7 @@ adb exec-out screencap -p > android-smoke.png
 adb logcat -d > android-logcat.txt
 grep -E 'Capacitor/Console|chromium' android-logcat.txt | tail -60
 fail=0
-grep -q '\[phone\] ready android .* native=true App=true KeepAwake=true' android-logcat.txt || { echo 'FAIL the show page did not start with its native plugins'; fail=1; }
+grep -q '\[phone\] ready android .* native=true App=true KeepAwake=true Filesystem=true Browser=true SIDanceFolder=true' android-logcat.txt || { echo 'FAIL the show page did not start with its native plugins'; fail=1; }
 if grep -E 'Capacitor/Console' android-logcat.txt | grep -Eiq 'Uncaught|Refused to|Content Security Policy|\[show\].*(error|rejection)'; then echo 'FAIL errors on the page:'; grep -E 'Capacitor/Console' android-logcat.txt | grep -Ei 'Uncaught|Refused to|Content Security Policy|\[show\].*(error|rejection)' | head; fail=1; fi
 # the back button must not close the app
 adb shell input keyevent 4; sleep 2

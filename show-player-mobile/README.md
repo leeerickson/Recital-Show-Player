@@ -13,6 +13,7 @@ mode are the same code as on the laptop.
 - `phone/phone-ui.js` and `phone/phone.css`: under 900 px wide the three desktop columns become four screens
   (Show, Playlist, Desk, Song) with a tab bar, plus touch gestures (hold a row for its menu, hold and drag to move
   it), help and run sheet in full-screen sheets, and the Android back button (it never closes the app mid-show).
+- `native/android/SIDanceFolderPlugin.java`: the studio kit's SI Dance Files plugin, added and registered by `tools/android-setup.js` in CI. "Add a .dance" lists that shared folder first (Android: Documents/SI Dance Files, allowed once; iPhone: this app's own Documents/SI Dance Files, as iPhone apps can't share a folder), with "Look elsewhere…"; a .dance from elsewhere gets a copy in the folder.
 - `assets/` icon and splash pictures, made from the desktop icon by `tools/make-icons.js`.
 - The `android/` and `ios/` projects are made fresh by CI (`npx cap add`), not kept in the repo.
 
