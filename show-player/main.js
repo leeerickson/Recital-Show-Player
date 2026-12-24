@@ -5,6 +5,7 @@
 // crashed page is reloaded and picks up where it was.
 const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, powerSaveBlocker, powerMonitor, screen, net } = require('electron');
 const path = require('path');
+const SIDance = require('./si-dance-folder');   // the SI Dance Files folder every studio app shares (.dance files)
 const fs = require('fs');
 const os = require('os');
 const { Readable } = require('stream');
@@ -474,12 +475,16 @@ const mediaInfo = async p => {
   catch (_) { return { path: p, name: path.basename(p), exists: false }; }
 };
 
-ipcMain.handle('media:choose', async (_e, { title } = {}) => {
-  const r = await dialog.showOpenDialog(win, { title: title || 'Add music or video', properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Music, video and .dance files', extensions: ['dance', 'mp3', 'wav', 'aif', 'aiff', 'flac', 'ogg', 'opus', 'm4a', 'aac', 'mp4', 'm4v', 'mov', 'webm', 'mkv'] }, { name: 'All files', extensions: ['*'] }] });
+ipcMain.handle('media:choose', async (_e, { title, dance } = {}) => {
+  const r = await dialog.showOpenDialog(win, { title: title || 'Add music or video', properties: ['openFile', 'multiSelections'], ...(dance ? { defaultPath: SIDance.dir(app) } : {}),
+    filters: [...(dance ? [{ name: '.dance files', extensions: ['dance'] }] : []), { name: 'Music, video and .dance files', extensions: ['dance', 'mp3', 'wav', 'aif', 'aiff', 'flac', 'ogg', 'opus', 'm4a', 'aac', 'mp4', 'm4v', 'mov', 'webm', 'mkv'] }, { name: 'All files', extensions: ['*'] }] });
   if (r.canceled) return [];
   return Promise.all(r.filePaths.filter(p => MEDIA_EXT.test(p) || /\.dance$/i.test(p)).map(mediaInfo));
 });
+// The SI Dance Files folder: listed first when adding a .dance, with "Look elsewhere…" for the usual file picker.
+ipcMain.handle('dance:list', () => { const dir = SIDance.dir(app); return { dir, files: SIDance.list(dir) }; });
+ipcMain.handle('dance:info', (_e, file) => SIDance.inside(SIDance.dir(app), file) ? mediaInfo(file) : null);
+ipcMain.handle('dance:reveal', () => shell.openPath(SIDance.dir(app)));
 ipcMain.handle('media:stat', (_e, paths) => Promise.all((paths || []).map(mediaInfo)));
 // A .dance file from the Choreography Workbook: a zip with project.json and (when shared with "Everything")
 // the song. The song is copied into this app's own folder; sections and formations become cues at their times.
