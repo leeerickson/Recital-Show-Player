@@ -16,16 +16,23 @@ fs.copyFileSync(path.join(root, 'native', 'android', 'SIDanceFolderPlugin.java')
 const main = path.join(java, ...cfg.appId.split('.'), 'MainActivity.java');
 if (!fs.existsSync(main)) fail('no MainActivity at ' + main);
 let src = fs.readFileSync(main, 'utf8');
-if (!/public class MainActivity extends BridgeActivity \{\s*\}/.test(src)) fail('MainActivity changed shape; update this script:\n' + src);
-src = src.replace(/public class MainActivity extends BridgeActivity \{\s*\}/, `import android.os.Bundle;
+const reg = '        registerPlugin(SIDanceFolderPlugin.class); // SI Dance Files, the folder every studio app shares\n';
+if (/super\.onCreate\(savedInstanceState\);/.test(src)) {
+  // Capacitor 8+ template: MainActivity already has onCreate (edge to edge); register before super.onCreate.
+  src = src.replace(/(\n\s*)super\.onCreate\(savedInstanceState\);/, (m, ws) => ws + reg.trim() + ws + 'super.onCreate(savedInstanceState);');
+  src = src.replace('import com.getcapacitor.BridgeActivity;', 'import com.getcapacitor.BridgeActivity;\nimport com.streamingidiot.sidance.SIDanceFolderPlugin;');
+} else if (/public class MainActivity extends BridgeActivity \{\s*\}/.test(src)) {
+  src = src.replace(/public class MainActivity extends BridgeActivity \{\s*\}/, `import android.os.Bundle;
 import com.streamingidiot.sidance.SIDanceFolderPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(SIDanceFolderPlugin.class); // SI Dance Files, the folder every studio app shares
-        super.onCreate(savedInstanceState);
+${reg}        super.onCreate(savedInstanceState);
     }
 }`);
+} else fail('MainActivity changed shape; update this script:\n' + src);
+if (!src.includes('registerPlugin(SIDanceFolderPlugin.class)') || !src.includes('import com.streamingidiot.sidance.SIDanceFolderPlugin;')) fail('could not register the plugin:\n' + src);
+console.log(src);
 fs.writeFileSync(main, src);
 console.log('android-setup: SIDanceFolder plugin added and registered');
